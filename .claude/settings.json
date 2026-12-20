@@ -1,0 +1,10 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": { "denyRead": ["~/"], "allowRead": ["."] },
+    "network": { "allowedDomains": ["github.com", "crates.io", "index.crates.io", "static.crates.io", "pub.dev", "storage.googleapis.com"] }
+  },
+  "permissions": { "blockReadsOutsideWorkingDirectories": true }
+}
