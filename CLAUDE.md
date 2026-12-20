@@ -8,7 +8,8 @@ Cross-platform app (Linux, Windows, macOS, Android) that sends files between pai
 
 ## Hard rules
 
-- Never run `git push`. Commit locally only when the owner asks.
+- Commit and push only when the owner asks. Work on `main`, and never force-push.
+- If the sandbox blocks a push, give the owner the command to run. Do not work around it.
 - Stay inside this project folder. Do not read, or request access to, anything outside it.
 - Do not add a dependency or network host without first telling the owner which and why. This includes build tools, CI actions and transitive services. Give the license too.
 - Never put keys, tokens or secrets in the repo, including in tests, logs and examples. Tests generate their own keys.
