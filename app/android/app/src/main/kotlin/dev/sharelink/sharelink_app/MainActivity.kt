@@ -1,0 +1,209 @@
+package dev.sharelink.sharelink_app
+
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.Executors
+
+/**
+ * The core works with paths, but Android gives apps no paths to shared files. So chosen files are
+ * copied in before sending, and received files are moved to Downloads/Sharelink.
+ */
+class MainActivity : FlutterActivity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private var picking: MethodChannel.Result? = null
+    private var multicast: WifiManager.MulticastLock? = null
+
+    // Neither folder is part of backups. The real path is used, since the core refuses links.
+    private val dataFolder get() = File(noBackupFilesDir.canonicalFile, "sharelink")
+    private val receiveFolder get() = File(noBackupFilesDir.canonicalFile, "received")
+    private val sendFolder get() = File(cacheDir, "outgoing")
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sharelink/files")
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "folders" -> inBackground(result) { folders() }
+                "pick" -> pick(result)
+                "publish" -> inBackground(result) { publish(call.arguments<List<String>>().orEmpty()) }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    // Without this lock, Android drops the announcements that devices are found by.
+    override fun onStart() {
+        super.onStart()
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        multicast = wifi.createMulticastLock("sharelink").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    override fun onStop() {
+        multicast?.release()
+        multicast = null
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        worker.shutdown()
+        super.onDestroy()
+    }
+
+    private fun inBackground(result: MethodChannel.Result, work: () -> Any?) {
+        worker.execute {
+            val done = runCatching(work)
+            runOnUiThread {
+                done.fold(
+                    { result.success(it) },
+                    { result.error("files", it.message ?: "could not access the files", null) },
+                )
+            }
+        }
+    }
+
+    private fun folders(): Map<String, String> {
+        if (!cleaned) {
+            // Copies from an earlier run. Nothing is being sent yet.
+            sendFolder.deleteRecursively()
+            cleaned = true
+        }
+        receiveFolder.mkdirs()
+        return mapOf(
+            "data" to dataFolder.path,
+            "received" to receiveFolder.path,
+            "name" to Build.MODEL,
+        )
+    }
+
+    private fun pick(result: MethodChannel.Result) {
+        if (picking != null) return result.error("files", "the file picker is already open", null)
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        picking = result
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, PICK)
+        } catch (e: android.content.ActivityNotFoundException) {
+            picking = null
+            result.error("files", "this device has no file picker", null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICK) {
+            @Suppress("DEPRECATION")
+            return super.onActivityResult(requestCode, resultCode, data)
+        }
+        val result = picking ?: return
+        picking = null
+        val clip = data?.clipData
+        val uris = when {
+            resultCode != Activity.RESULT_OK -> emptyList()
+            clip != null -> (0 until clip.itemCount).map { clip.getItemAt(it).uri }
+            else -> listOfNotNull(data?.data)
+        }
+        inBackground(result) { copyIn(uris) }
+    }
+
+    private fun copyIn(uris: List<Uri>): List<String> {
+        val folder = File(sendFolder, System.nanoTime().toString())
+        if (!folder.mkdirs()) throw IOException("there is no space for a copy of the files")
+        try {
+            return uris.map { uri -> copyIn(uri, folder).path }
+        } catch (e: Exception) {
+            folder.deleteRecursively()
+            throw e
+        }
+    }
+
+    private fun copyIn(uri: Uri, folder: File): File {
+        var name: String? = null
+        var modified = 0L
+        contentResolver.query(uri, null, null, null, null)?.use { row ->
+            if (row.moveToFirst()) {
+                val nameColumn = row.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val timeColumn = row.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                if (nameColumn >= 0) name = row.getString(nameColumn)
+                if (timeColumn >= 0) modified = row.getLong(timeColumn)
+            }
+        }
+        // The name comes from another app, so it must not lead out of the folder.
+        val safe = name.orEmpty().replace('/', '_').replace('\u0000', '_')
+            .takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
+        var target = File(folder, safe)
+        var number = 1
+        while (target.exists()) target = File(folder, "${number++}-$safe")
+
+        val input = contentResolver.openInputStream(uri) ?: throw IOException("could not open $safe")
+        input.use { from -> target.outputStream().use { to -> from.copyTo(to, BUFFER) } }
+        // Sending the same file again resumes only if its time is the same.
+        if (modified > 0) target.setLastModified(modified)
+        return target
+    }
+
+    /** Moves files to Downloads, including those that an earlier run did not get to. */
+    private fun publish(paths: List<String>) {
+        val store = getSharedPreferences("files", Context.MODE_PRIVATE)
+        val waiting = store.getStringSet(WAITING, null).orEmpty() + paths
+        store.edit().putStringSet(WAITING, waiting).commit()
+        for (path in waiting) {
+            val file = File(path)
+            if (file.isFile && file.startsWith(receiveFolder)) moveToDownloads(file)
+            val left = store.getStringSet(WAITING, null).orEmpty() - path
+            store.edit().putStringSet(WAITING, left).commit()
+        }
+    }
+
+    private fun moveToDownloads(file: File) {
+        val folder = file.parentFile?.relativeTo(receiveFolder)?.path.orEmpty()
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Sharelink/$folder")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("could not save ${file.name} in Downloads")
+        try {
+            val output = contentResolver.openOutputStream(uri)
+                ?: throw IOException("could not save ${file.name} in Downloads")
+            output.use { to -> file.inputStream().use { from -> from.copyTo(to, BUFFER) } }
+            val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            contentResolver.update(uri, ready, null, null)
+        } catch (e: Exception) {
+            contentResolver.delete(uri, null, null)
+            throw e
+        }
+        file.delete()
+        // Deleting a folder that still has files in it fails, which ends the loop.
+        var parent = file.parentFile
+        while (parent != null && parent != receiveFolder && parent.delete()) parent = parent.parentFile
+    }
+
+    private companion object {
+        const val PICK = 1
+        const val BUFFER = 1 shl 20
+        const val WAITING = "waiting"
+
+        /** Once per process: the screen can be recreated while files are being sent. */
+        var cleaned = false
+    }
+}

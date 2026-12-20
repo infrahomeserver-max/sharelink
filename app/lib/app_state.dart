@@ -1,0 +1,183 @@
+import 'dart:async';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
+
+import 'src/rust/api/engine.dart';
+
+enum TransferStatus { running, waiting, finished, failed }
+
+class Transfer {
+  Transfer(AppEvent event)
+    : number = event.number,
+      incoming = event.incoming,
+      peer = event.peer,
+      label = event.text,
+      total = event.bytes.toInt(),
+      skipped = event.count;
+
+  final int number;
+  final bool incoming;
+  final String peer;
+  final String label;
+  final int total;
+  final int skipped;
+  int done = 0;
+  TransferStatus status = TransferStatus.running;
+  String message = '';
+
+  bool get active =>
+      status == TransferStatus.running || status == TransferStatus.waiting;
+
+  /// An empty transfer has no size to divide by.
+  double get fraction => total == 0 ? 0 : (done / total).clamp(0, 1).toDouble();
+}
+
+/// What the screens show. Contains no protocol or security logic.
+class AppState extends ChangeNotifier {
+  AppState(
+    this.engine, {
+    this.pickFiles = _pickFiles,
+    this.pickFolder = getDirectoryPath,
+    this.publish,
+  }) {
+    _events = engine.events().listen(_handle);
+    // Files that an earlier run did not get to. If this fails, the next
+    // start tries again.
+    unawaited(publish?.call(const []).catchError((_) {}));
+  }
+
+  final AppEngine engine;
+  final Future<List<String>> Function() pickFiles;
+
+  /// Null where folders cannot be chosen.
+  final Future<String?> Function()? pickFolder;
+
+  /// Moves received files to where the user finds them, if needed.
+  final Future<void> Function(List<String> paths)? publish;
+  late final StreamSubscription<AppEvent> _events;
+
+  List<Device> devices = const [];
+  List<Device> nearby = const [];
+
+  /// The oldest question is shown first.
+  final List<AppEvent> questions = [];
+  final Map<int, Transfer> _transfers = {};
+
+  /// Counts pairings, so that the pairing screen knows when to close.
+  int pairings = 0;
+  String lastPaired = '';
+  String pairingError = '';
+
+  Iterable<Transfer> get transfers => _transfers.values.toList().reversed;
+
+  Future<void> refreshDevices() async {
+    devices = await engine.devices();
+    notifyListeners();
+  }
+
+  Future<void> sendFiles(Device to) async {
+    final paths = await pickFiles();
+    if (paths.isNotEmpty) await engine.send(to: to.id, paths: paths);
+  }
+
+  Future<void> sendFolder(Device to) async {
+    final path = await pickFolder?.call();
+    if (path != null) await engine.send(to: to.id, paths: [path]);
+  }
+
+  Future<void> unpair(Device device) async {
+    await engine.unpair(id: device.id);
+    await refreshDevices();
+  }
+
+  void answer(AppEvent question, bool yes) {
+    questions.remove(question);
+    notifyListeners();
+    unawaited(engine.answer(question: question.number, yes: yes));
+  }
+
+  void clearFinished() {
+    _transfers.removeWhere((_, t) => !t.active);
+    notifyListeners();
+  }
+
+  void _handle(AppEvent event) {
+    final transfer = _transfers[event.number];
+    switch (event.kind) {
+      case EventKind.nearby:
+        nearby = event.devices;
+      case EventKind.pairQuestion || EventKind.offerQuestion:
+        questions.add(event);
+      case EventKind.questionClosed:
+        questions.removeWhere((q) => q.number == event.number);
+      case EventKind.paired:
+        pairings++;
+        lastPaired = event.peer;
+        pairingError = '';
+        unawaited(refreshDevices());
+      case EventKind.pairingFailed:
+        pairingError = event.text;
+      case EventKind.started:
+        // A resumed transfer keeps its place in the list.
+        _transfers[event.number] = Transfer(event)..done = transfer?.done ?? 0;
+      case EventKind.progress:
+        transfer
+          ?..done = event.bytes.toInt()
+          ..status = TransferStatus.running;
+      case EventKind.waiting:
+        transfer?.status = TransferStatus.waiting;
+      case EventKind.finished:
+        transfer?.done = transfer.total;
+        if (transfer != null) unawaited(_finish(transfer, event.items));
+      case EventKind.failed:
+        transfer
+          ?..status = TransferStatus.failed
+          ..message = event.text;
+    }
+    notifyListeners();
+  }
+
+  Future<void> _finish(Transfer transfer, List<String> paths) async {
+    final publish = this.publish;
+    if (transfer.incoming && publish != null) {
+      try {
+        await publish(paths);
+        transfer.message = ', in Downloads/Sharelink';
+      } catch (e) {
+        transfer
+          ..status = TransferStatus.failed
+          ..message = 'the files arrived, but $e';
+        if (!_disposed) notifyListeners();
+        return;
+      }
+    }
+    transfer.status = TransferStatus.finished;
+    if (!_disposed) notifyListeners();
+  }
+
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(_events.cancel());
+    super.dispose();
+  }
+}
+
+Future<List<String>> _pickFiles() async =>
+    (await openFiles()).map((file) => file.path).toList();
+
+String formatBytes(int bytes) {
+  if (bytes < 1000) return '$bytes B';
+  var value = bytes / 1000;
+  for (final unit in ['kB', 'MB', 'GB']) {
+    // Rounds up to the next unit instead of showing "1000 MB".
+    if (value < 999.5) {
+      return '${value.toStringAsFixed(value < 9.95 ? 1 : 0)} $unit';
+    }
+    value /= 1000;
+  }
+  return '${value.toStringAsFixed(1)} TB';
+}

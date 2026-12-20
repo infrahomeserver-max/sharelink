@@ -78,7 +78,7 @@ iroh-blobs 0.105.0 does BLAKE3-verified transfer, but its README says the curren
 
 ### 3.3 Proposed dependencies
 
-None are added yet. Each is confirmed with the owner in the phase that first needs it.
+Each is confirmed with the owner in the phase that first needs it. Those for Phases 4 and 6, `mdns-sd` and `keyring` are not added yet.
 
 | Crate | Version seen | License | Purpose | Phase |
 |---|---|---|---|---|
@@ -92,7 +92,11 @@ None are added yet. Each is confirmed with the owner in the phase that first nee
 | keyring | 4.2.0 | MIT OR Apache-2.0 | Desktop key storage | 2 |
 | getrandom | 0.4 | MIT OR Apache-2.0 | Random nonces and secrets. Already required by iroh | 2 |
 | iroh-relay | 1.7.0 | MIT OR Apache-2.0 | Relay server, run separately | 4 |
-| flutter_rust_bridge | 2.13.0 | MIT | UI bridge | 5 |
+| n0-future | 0.3 | MIT OR Apache-2.0 | Reading iroh's discovery stream. Already required by iroh | 5 |
+| flutter_rust_bridge | 2.13.0 | MIT | UI bridge, in Rust and Dart, with its code generator | 5 |
+| flutter_rust_bridge_hooks (Dart) | 2.13.0 | MIT | Builds the Rust core as part of the app build. Uses native_toolchain_rust 1.1.2 (MIT) | 5 |
+| file_selector (Dart) | 1.1.0 | BSD-3-Clause | System file and folder pickers | 5 |
+| qr (Dart) | 4.0.1 | BSD-3-Clause | Computes the QR code. The app draws it | 5 |
 | btleplug | 0.13.6 | MIT/Apache-2.0/BSD-3-Clause | BLE scanning (central role only) | 6 |
 
 **Rejected on license:** iroh-ble-transport 0.6.0 and its backend blew 0.6.2 are AGPL-3.0-or-later. Using them would require Sharelink to be AGPL-compatible, or a commercial license. See open question 1.
@@ -181,7 +185,7 @@ Unpairing deletes the peer's key locally and closes open connections. There is n
 | BLE advertisement | Nearby, different or no network | Carries a short tag, not data |
 | Relay | Internet | Reached by device ID and relay URL |
 
-**Privacy.** Advertising a fixed device ID lets anyone on a network track a device. From Phase 2, records carry a rotating tag: a truncated keyed MAC over the current 15-minute window, with a key shared at pairing. Only paired devices recognise it. While a pairing screen is open, the device advertises openly under a temporary name. **Not done yet:** the current code uses the iroh mDNS crate, which does expose the ID. This must change before a release.
+**Privacy.** Advertising a fixed device ID lets anyone on a network track a device. From Phase 2, records carry a rotating tag: a truncated keyed MAC over the current 15-minute window, with a key shared at pairing. Only paired devices recognise it. While a pairing screen is open, the device advertises openly under a temporary name. **Not done yet:** the current code uses the iroh mDNS crate, which does expose the ID. While a pairing screen is open it also announces the device name from the settings, not a temporary one. This must change before a release.
 
 ### 6.2 Internet rendezvous
 
@@ -244,6 +248,8 @@ The connection to the relay runs over HTTPS, so transfers still work, more slowl
 | `FileEnd` | Sender | Final BLAKE3 hash of the file |
 | `FileDone` | Receiver | File verified and in place, or failed |
 | `Pause` / `Cancel` | Both | Reason |
+
+A connection that ends early is closed with a code: 1 failed, 2 not paired, 3 replaced by a newer connection for the same transfer, 4 cancelled by the user. After code 4 the other side stops and does not reconnect.
 
 A file entry holds: index, relative path, size, modified time, executable flag and chunk size. Links, devices and other special files are skipped and reported.
 
@@ -318,6 +324,7 @@ The receiver treats every field as hostile, even from a paired device.
 
 - Local network access needs the user's permission, and mDNS counts as local network. Developer forum posts report the prompt does not always appear on macOS 15 and 26. Command-line tools can behave differently from apps.
 - Distribution outside the App Store needs an Apple Developer account, signing and notarization.
+- The app does not use the App Sandbox, which would limit the folders it can receive files in. Only the App Store requires it.
 - We plan no Wi-Fi Direct on macOS, as we know of no public API for it. **[verify, Phase 6]**
 
 ### 9.4 Android
@@ -327,7 +334,9 @@ The receiver treats every field as hostile, even from a paired device.
 - **Background work.** A `dataSync` foreground service is limited to 6 hours per 24 hours for apps targeting Android 15. The `connectedDevice` type fits device-to-device transfer better, but its use here must satisfy Google Play policy. **[verify, Phase 5]**
 - **"Automatic" has a limit.** An idle phone cannot receive unless the app is open, a foreground service with a visible notification is running, or a push service wakes it. v1 plans the first two.
 - **16 KB pages.** Native libraries must support 16 KB memory pages. NDK r28 does this by default. Google Play stops releasing updates without it from 2027-02-01.
-- Shared storage goes through system pickers, not paths, so the core must accept file descriptors.
+- Shared storage goes through system pickers, not paths. For now the app copies chosen files into its own cache before sending, and moves received files to Downloads/Sharelink when they are complete. Both need free space for a second copy. File descriptors in the core would avoid that, and allow folders.
+- The device key is in the app's private storage, excluded from backups. It is not yet encrypted with a Keystore key (section 5.1).
+- The app holds a multicast lock while it is visible, since Android otherwise drops mDNS packets.
 
 ### 9.5 Bluetooth
 
@@ -342,7 +351,7 @@ The receiver treats every field as hostile, even from a paired device.
 2. **Who runs the relays, and for whom?** Own devices only (an allowlist is enough), or the public (needs abuse limits and a budget)?
 3. **Must an idle Android phone accept transfers?** If so: a permanent notification, or Google's push service and a server to call it?
 4. **Is a 6-digit code needed over the internet,** or are QR and link enough? If needed, it requires a longer code and a mailbox server.
-5. **Which minimum versions?** Proposal: Android 10, Windows 10 22H2, macOS 13, Ubuntu 22.04.
+5. **Which minimum versions?** Android 10 is used now, as older versions need a permission to save in Downloads. Proposal for the others: Windows 10 22H2, macOS 13, Ubuntu 22.04.
 6. **Will the Android app go on Google Play?** This decides target API level and background options.
 7. **Is BLE data transfer worth building,** given its speed, or is BLE discovery plus hotspot enough? Recommendation: leave it out.
 

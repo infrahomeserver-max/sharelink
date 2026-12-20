@@ -1,0 +1,257 @@
+//! The engine behind the app, with two devices on this computer.
+
+use sharelink_core::{Engine, Event, Settings, Store};
+use sharelink_net::Invite;
+use std::fs;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+use tokio::sync::mpsc::UnboundedReceiver;
+
+struct Device {
+    engine: Engine,
+    events: UnboundedReceiver<Event>,
+    name: &'static str,
+    dir: PathBuf,
+}
+
+impl Drop for Device {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Device {
+    async fn new(name: &'static str) -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("sharelink-engine-{}-{n}", std::process::id()));
+        fs::create_dir_all(dir.join("in")).unwrap();
+        let (engine, events) = Self::start(name, &dir).await;
+        Self {
+            engine,
+            events,
+            name,
+            dir,
+        }
+    }
+
+    async fn start(name: &str, dir: &std::path::Path) -> (Engine, UnboundedReceiver<Event>) {
+        let store = Store::open(&dir.join("store")).unwrap();
+        let settings = Settings {
+            name: name.into(),
+            folder: dir.join("in"),
+        };
+        store.save_settings(&settings).unwrap();
+        Engine::start(store, false).await.unwrap()
+    }
+
+    fn address(&self) -> SocketAddr {
+        let sockets = self.engine.sockets();
+        let port = sockets.iter().find(|s| s.is_ipv4()).unwrap().port();
+        SocketAddr::from(([127, 0, 0, 1], port))
+    }
+
+    fn link(&self) -> String {
+        let mut invite: Invite = self.engine.begin_pairing().unwrap().parse().unwrap();
+        invite.addrs = vec![self.address()];
+        invite.to_string()
+    }
+
+    /// Skips events until one gives a value.
+    async fn wait<T>(&mut self, mut pick: impl FnMut(&Event) -> Option<T>) -> T {
+        let mut seen = Vec::new();
+        let search = async {
+            while let Some(event) = self.events.recv().await {
+                if let Some(value) = pick(&event) {
+                    return value;
+                }
+                seen.push(event);
+            }
+            panic!("the engine stopped");
+        };
+        match tokio::time::timeout(Duration::from_secs(30), search).await {
+            Ok(value) => value,
+            Err(_) => panic!("{} saw only {seen:?}", self.name),
+        }
+    }
+
+    async fn answer_offer(&mut self, yes: bool) {
+        let question = self.wait(offer).await;
+        self.engine.answer(question, yes);
+    }
+
+    fn file(&self, name: &str, size: usize) -> (PathBuf, Vec<u8>) {
+        let data: Vec<u8> = (0..size).map(|i| (i * 11 % 239) as u8).collect();
+        let path = self.dir.join(name);
+        fs::write(&path, &data).unwrap();
+        (path, data)
+    }
+}
+
+fn offer(e: &Event) -> Option<u32> {
+    match e {
+        Event::OfferQuestion { question, .. } => Some(*question),
+        _ => None,
+    }
+}
+
+fn finished(e: &Event) -> Option<(u32, Vec<PathBuf>)> {
+    match e {
+        Event::Finished { transfer, paths } => Some((*transfer, paths.clone())),
+        Event::Failed { message, .. } => panic!("failed: {message}"),
+        _ => None,
+    }
+}
+
+fn failed(e: &Event) -> Option<String> {
+    match e {
+        Event::Failed { message, .. } => Some(message.clone()),
+        _ => None,
+    }
+}
+
+fn progress(e: &Event) -> Option<u32> {
+    match e {
+        Event::Progress { transfer, .. } => Some(*transfer),
+        _ => None,
+    }
+}
+
+async fn paired() -> (Device, Device) {
+    let (a, mut b) = (Device::new("laptop").await, Device::new("phone").await);
+    let link = b.link();
+    let engine = a.engine.clone();
+    let join = tokio::spawn(async move { engine.pair_with_link(&link).await });
+    let question = b.wait(|e| match e {
+        Event::PairQuestion {
+            question,
+            name,
+            code,
+        } => {
+            assert_eq!((name.as_str(), code), ("laptop", &None));
+            Some(*question)
+        }
+        _ => None,
+    });
+    let question = question.await;
+    b.engine.answer(question, true);
+    assert_eq!(join.await.unwrap().unwrap(), "phone");
+    b.wait(|e| matches!(e, Event::Paired { .. }).then_some(()))
+        .await;
+    (a, b)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_go_both_ways_after_pairing_once() {
+    let (mut a, mut b) = paired().await;
+    for _ in 0..2 {
+        let (path, data) = a.file("photo.jpg", 3_000_000);
+        a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+        b.answer_offer(true).await;
+        let (_, paths) = b.wait(finished).await;
+        assert_eq!(paths, [b.dir.join("in/photo.jpg")]);
+        assert!(fs::read(&paths[0]).unwrap() == data);
+        a.wait(finished).await;
+        std::mem::swap(&mut a, &mut b);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nearby_pairing_shows_the_same_code_on_both() {
+    let (mut a, mut b) = (Device::new("a").await, Device::new("b").await);
+    b.engine.begin_pairing().unwrap();
+    a.engine.add_address(b.engine.id(), b.address());
+    let (engine, id) = (a.engine.clone(), b.engine.id());
+    let join = tokio::spawn(async move { engine.pair_nearby(id).await });
+    let pick = |e: &Event| match e {
+        Event::PairQuestion { question, code, .. } => Some((*question, code.clone().unwrap())),
+        _ => None,
+    };
+    let (ours, theirs) = (a.wait(pick).await, b.wait(pick).await);
+    assert_eq!(ours.1, theirs.1);
+    a.engine.answer(ours.0, true);
+    b.engine.answer(theirs.0, true);
+    join.await.unwrap().unwrap();
+    assert_eq!(a.engine.devices().unwrap()[0].name, "b");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_needs_an_open_pairing_screen() {
+    let (a, b) = (Device::new("a").await, Device::new("b").await);
+    let link = b.link();
+    b.engine.end_pairing();
+    assert!(a.engine.pair_with_link(&link).await.is_err());
+    assert!(a.engine.devices().unwrap().is_empty());
+    assert!(b.engine.devices().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn declining_an_offer_fails_it_for_the_sender() {
+    let (mut a, mut b) = paired().await;
+    let path = a.file("a", 10).0;
+    a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    b.answer_offer(false).await;
+    assert!(a.wait(failed).await.contains("declined"));
+    assert_eq!(fs::read_dir(b.dir.join("in")).unwrap().count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn either_side_can_cancel() {
+    for sender_cancels in [true, false] {
+        let (mut a, mut b) = paired().await;
+        let path = a.file("big", 400 << 20).0;
+        let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+        b.answer_offer(true).await;
+        let received = b.wait(progress).await;
+        if sender_cancels {
+            a.engine.cancel(sent);
+        } else {
+            b.engine.cancel(received);
+        }
+        let no_retry = |e: &Event| {
+            assert!(!matches!(e, Event::Waiting { .. }), "must not wait");
+            failed(e)
+        };
+        assert!(a.wait(no_retry).await.contains("cancelled"));
+        assert!(b.wait(no_retry).await.contains("cancelled"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_transfer_is_not_asked_about_again() {
+    let (mut a, mut b) = paired().await;
+    let (path, data) = a.file("big", 400 << 20);
+    a.engine
+        .send(b.engine.id(), vec![path.clone()])
+        .await
+        .unwrap();
+    b.answer_offer(true).await;
+    let first = b.wait(progress).await;
+    a.engine.stop().await;
+    b.wait(|e| matches!(e, Event::Waiting { .. }).then_some(()))
+        .await;
+
+    // The app is opened again, and the same file is sent.
+    (a.engine, a.events) = Device::start("laptop", &a.dir).await;
+    a.engine.add_address(b.engine.id(), b.address());
+    a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    let (second, paths) = b
+        .wait(|e| {
+            assert_eq!(offer(e), None, "asked again");
+            finished(e)
+        })
+        .await;
+    assert_eq!(first, second);
+    assert!(fs::read(&paths[0]).unwrap() == data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unpaired_device_cannot_send() {
+    let (mut a, b) = paired().await;
+    b.engine.unpair(a.engine.id()).unwrap();
+    let path = a.file("a", 10).0;
+    a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    assert!(a.wait(failed).await.contains("not paired"));
+}

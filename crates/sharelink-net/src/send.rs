@@ -2,8 +2,8 @@
 
 use crate::control::Control;
 use crate::{
-    CLOSE_FAILED, CLOSE_NOT_PAIRED, CLOSE_REPLACED, Connection, EndpointId, Error, IN_FLIGHT,
-    OnProgress, Progress, Result,
+    CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_NOT_PAIRED, CLOSE_REPLACED, Connection, EndpointId, Error,
+    IN_FLIGHT, OnProgress, Progress, Result,
 };
 use iroh::endpoint::ConnectionError;
 use sharelink_proto::{Body, ChunkHeader, ChunkRange, FileEnd, FileEntry, ManifestPart, Offer};
@@ -44,6 +44,14 @@ impl SourceFile {
             size: meta.len(),
             modified_ms: modified_ms(meta),
         }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
     }
 
     /// Lists a file, or everything in a folder. Links and special files are
@@ -120,6 +128,8 @@ pub async fn send(
     files: &[SourceFile],
     on_progress: OnProgress,
 ) -> Result<()> {
+    // Dropping this future before it ends means that the user cancelled.
+    let _guard = CancelOnDrop(conn);
     let mut result = send_inner(conn, me, files, on_progress).await;
     // If the receiver ended the transfer on purpose, trying again is no use.
     if let (Err(Error::Connection(_)), Some(ConnectionError::ApplicationClosed(close))) =
@@ -128,6 +138,7 @@ pub async fn send(
         match u64::from(close.error_code) {
             CLOSE_FAILED => result = Err(Error::Peer("the transfer failed there".into())),
             CLOSE_NOT_PAIRED => result = Err(Error::Rejected("not paired".into())),
+            CLOSE_CANCELLED => result = Err(Error::Cancelled),
             CLOSE_REPLACED => {
                 result = Err(Error::Rejected("a newer attempt took over".into()));
             }
@@ -139,6 +150,15 @@ pub async fn send(
         Err(_) => conn.close((CLOSE_FAILED as u32).into(), b"failed"),
     }
     result
+}
+
+/// Has no effect on a connection that is already closed.
+struct CancelOnDrop<'a>(&'a Connection);
+
+impl Drop for CancelOnDrop<'_> {
+    fn drop(&mut self) {
+        crate::cancel(self.0);
+    }
 }
 
 async fn send_inner(

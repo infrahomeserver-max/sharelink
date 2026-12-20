@@ -1,0 +1,580 @@
+//! Everything the app does, without any screens. The app calls methods, and
+//! shows the events it receives.
+
+use crate::{Settings, Store, send_until_done};
+use sharelink_net::{
+    Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Node, OnProgress,
+    OpenInvite, PairRequest, PairedDevice, SourceFile, answer_pairing, cancel, pair_by_code,
+    pair_by_link, peer_addresses, receive, refuse_unpaired,
+};
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::{Semaphore, oneshot};
+use tokio::task::AbortHandle;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+/// File names included with a question. The full number is given separately.
+const NAMES_SHOWN: usize = 100;
+
+type Result<T> = std::result::Result<T, String>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// Nearby devices that are ready to pair. Replaces the previous list.
+    Nearby(Vec<PairedDevice>),
+    /// Answer with `Engine::answer`. With a code, ask whether it matches.
+    PairQuestion {
+        question: u32,
+        name: String,
+        code: Option<String>,
+    },
+    /// Answer with `Engine::answer`.
+    OfferQuestion {
+        question: u32,
+        from: String,
+        names: Vec<String>,
+        file_count: u32,
+        total: u64,
+    },
+    /// The question needs no answer any more.
+    QuestionClosed {
+        question: u32,
+    },
+    Paired {
+        name: String,
+    },
+    PairingFailed {
+        message: String,
+    },
+    /// Sent again with the same number when a transfer resumes.
+    Started {
+        transfer: u32,
+        incoming: bool,
+        peer: String,
+        label: String,
+        total: u64,
+        /// Links and special files, which are not sent.
+        skipped: u32,
+    },
+    Progress {
+        transfer: u32,
+        done: u64,
+    },
+    /// The connection was lost. The transfer continues once it is back.
+    Waiting {
+        transfer: u32,
+    },
+    Finished {
+        transfer: u32,
+        paths: Vec<PathBuf>,
+    },
+    Failed {
+        transfer: u32,
+        message: String,
+    },
+}
+
+type TransferKey = (EndpointId, [u8; 16]);
+
+/// An incoming transfer the user has accepted.
+struct Accepted {
+    number: u32,
+    /// Counts connections, so that an old one cannot report over a newer one.
+    attempt: u32,
+    conn: Connection,
+}
+
+struct Inner {
+    node: Node,
+    store: Mutex<Store>,
+    settings: Mutex<Settings>,
+    events: UnboundedSender<Event>,
+    next_number: AtomicU32,
+    questions: Mutex<HashMap<u32, oneshot::Sender<bool>>>,
+    invite: Mutex<Option<Arc<OpenInvite>>>,
+    /// One pairing at a time, so that strangers cannot flood the screen.
+    pairing: tokio::sync::Mutex<()>,
+    addresses: Mutex<HashMap<EndpointId, Vec<SocketAddr>>>,
+    accepted: Mutex<HashMap<TransferKey, Accepted>>,
+    sending: Mutex<HashMap<u32, AbortHandle>>,
+}
+
+#[derive(Clone)]
+pub struct Engine(Arc<Inner>);
+
+impl Engine {
+    /// Starts listening.
+    pub async fn start(store: Store, mdns: bool) -> Result<(Self, UnboundedReceiver<Event>)> {
+        let settings = store.settings().map_err(text)?;
+        let key = store.key().map_err(text)?;
+        let node = Node::start(key, mdns).await.map_err(text)?;
+        let (events, receiver) = unbounded_channel();
+        let engine = Self(Arc::new(Inner {
+            node,
+            store: Mutex::new(store),
+            settings: Mutex::new(settings),
+            events,
+            next_number: AtomicU32::new(1),
+            questions: Mutex::default(),
+            invite: Mutex::default(),
+            pairing: tokio::sync::Mutex::default(),
+            addresses: Mutex::default(),
+            accepted: Mutex::default(),
+            sending: Mutex::default(),
+        }));
+        tokio::spawn(engine.clone().accept_all());
+        tokio::spawn({
+            let engine = engine.clone();
+            async move {
+                let node = engine.0.node.clone();
+                node.watch_nearby(|found| engine.emit(Event::Nearby(found)))
+                    .await;
+            }
+        });
+        Ok((engine, receiver))
+    }
+
+    pub fn id(&self) -> EndpointId {
+        self.0.node.id()
+    }
+
+    pub fn sockets(&self) -> Vec<SocketAddr> {
+        self.0.node.sockets()
+    }
+
+    pub fn devices(&self) -> Result<Vec<PairedDevice>> {
+        lock(&self.0.store).devices().map_err(text)
+    }
+
+    pub fn unpair(&self, id: EndpointId) -> Result<()> {
+        lock(&self.0.store).remove(id).map_err(text)?;
+        // Ends what the device is sending us right now.
+        let keys: Vec<u32> = lock(&self.0.accepted)
+            .iter()
+            .filter(|((peer, _), _)| *peer == id)
+            .map(|(_, a)| a.number)
+            .collect();
+        for number in keys {
+            self.cancel(number);
+        }
+        Ok(())
+    }
+
+    /// Adds an address to try for a device that is not found automatically.
+    pub fn add_address(&self, id: EndpointId, addr: SocketAddr) {
+        let mut all = lock(&self.0.addresses);
+        let list = all.entry(id).or_default();
+        if !list.contains(&addr) {
+            list.push(addr);
+        }
+    }
+
+    pub fn settings(&self) -> Settings {
+        lock(&self.0.settings).clone()
+    }
+
+    /// Saves the settings. They apply to the next pairing and transfer.
+    pub fn set_settings(&self, settings: Settings) -> Result<()> {
+        if !settings.folder.is_dir() {
+            return Err("this folder does not exist".into());
+        }
+        lock(&self.0.store).save_settings(&settings).map_err(text)?;
+        *lock(&self.0.settings) = settings;
+        Ok(())
+    }
+
+    /// Answers a question. A question that is gone is ignored.
+    pub fn answer(&self, question: u32, yes: bool) {
+        if let Some(answer) = lock(&self.0.questions).remove(&question) {
+            let _ = answer.send(yes);
+        }
+    }
+
+    /// Makes this device ready to pair, and returns the link to show.
+    pub fn begin_pairing(&self) -> Result<String> {
+        let node = &self.0.node;
+        let invite = Invite::new(node.id(), node.addresses()).map_err(text)?;
+        *lock(&self.0.invite) = Some(Arc::new(invite.open()));
+        node.allow_pairing(true);
+        node.announce(Some(&self.settings().name));
+        Ok(invite.to_string())
+    }
+
+    pub fn end_pairing(&self) {
+        *lock(&self.0.invite) = None;
+        self.0.node.allow_pairing(false);
+        self.0.node.announce(None);
+    }
+
+    /// Pairs using a link shown by the other device.
+    pub async fn pair_with_link(&self, link: &str) -> Result<String> {
+        let invite: Invite = link.parse().map_err(text)?;
+        let conn = self.dial(invite.id, &invite.addrs).await?;
+        let name = self.settings().name;
+        let device = pair_by_link(&conn, self.id(), &name, &invite).await;
+        self.paired(&conn, device.map_err(text)?)
+    }
+
+    /// Pairs with a nearby device. Asks the user to compare codes.
+    pub async fn pair_nearby(&self, id: EndpointId) -> Result<String> {
+        let addrs = self.known_addresses(id);
+        let conn = self.dial(id, &addrs).await?;
+        let name = self.settings().name;
+        let confirm = |request| self.ask_to_pair(&conn, request);
+        let device = pair_by_code(&conn, self.id(), &name, confirm).await;
+        self.paired(&conn, device.map_err(text)?)
+    }
+
+    /// Sends files and folders in the background. Returns the transfer number.
+    pub async fn send(&self, to: EndpointId, paths: Vec<PathBuf>) -> Result<u32> {
+        let device = self.devices()?.into_iter().find(|d| d.id == to);
+        let device = device.ok_or("this device is not paired")?;
+        let (files, skipped) = tokio::task::spawn_blocking(move || collect(&paths))
+            .await
+            .map_err(text)??;
+        let total: u64 = files.iter().map(SourceFile::size).sum();
+        let names = files.iter().map(SourceFile::name);
+        let started = |transfer| Event::Started {
+            transfer,
+            incoming: false,
+            peer: device.name,
+            label: label(names, files.len()),
+            total,
+            skipped,
+        };
+        let transfer = self.number();
+        self.emit(started(transfer));
+
+        let engine = self.clone();
+        // Held until the task is registered, so that it cannot finish first.
+        let mut sending = lock(&self.0.sending);
+        let task = tokio::spawn(async move {
+            let node = engine.0.node.clone();
+            let sizes = files.iter().map(SourceFile::size).collect();
+            let on_progress = engine.progress(transfer, sizes);
+            let addrs = engine.known_addresses(to);
+            let retry = |_: &Error| engine.emit(Event::Waiting { transfer });
+            let result = send_until_done(&node, to, &addrs, &files, on_progress, retry).await;
+            if lock(&engine.0.sending).remove(&transfer).is_none() {
+                return; // Cancelled, which has been reported.
+            }
+            let paths = Vec::new();
+            engine.emit(match result {
+                Ok(()) => Event::Finished { transfer, paths },
+                Err(e) => Event::Failed {
+                    transfer,
+                    message: e.to_string(),
+                },
+            });
+        });
+        sending.insert(transfer, task.abort_handle());
+        Ok(transfer)
+    }
+
+    /// Cancels a transfer in either direction. The other device is told.
+    pub fn cancel(&self, transfer: u32) {
+        let mut found = false;
+        if let Some(task) = lock(&self.0.sending).remove(&transfer) {
+            task.abort();
+            found = true;
+        }
+        lock(&self.0.accepted).retain(|_, accepted| {
+            if accepted.number == transfer {
+                cancel(&accepted.conn);
+                found = true;
+            }
+            accepted.number != transfer
+        });
+        if found {
+            let message = "cancelled".into();
+            self.emit(Event::Failed { transfer, message });
+        }
+    }
+
+    /// Closes all connections. Unfinished transfers can be resumed later.
+    pub async fn stop(&self) {
+        self.0.node.close().await;
+    }
+
+    fn emit(&self, event: Event) {
+        // Fails only when the app is closing.
+        let _ = self.0.events.send(event);
+    }
+
+    fn number(&self) -> u32 {
+        self.0.next_number.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn known_addresses(&self, id: EndpointId) -> Vec<SocketAddr> {
+        lock(&self.0.addresses)
+            .get(&id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn remember(&self, conn: &Connection) {
+        for addr in peer_addresses(conn) {
+            self.add_address(conn.remote_id(), addr);
+        }
+    }
+
+    async fn dial(&self, id: EndpointId, addrs: &[SocketAddr]) -> Result<Connection> {
+        let connect = self.0.node.connect_to_pair(id, addrs);
+        match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
+            Ok(result) => result.map_err(text),
+            Err(_) => Err("the other device did not answer".into()),
+        }
+    }
+
+    fn paired(&self, conn: &Connection, device: PairedDevice) -> Result<String> {
+        let name = device.name.clone();
+        self.remember(conn);
+        lock(&self.0.store).add(device).map_err(text)?;
+        self.emit(Event::Paired { name: name.clone() });
+        Ok(name)
+    }
+
+    /// Shows a question, and waits for the answer or for the other device to
+    /// go away.
+    async fn ask(&self, conn: &Connection, event: impl FnOnce(u32) -> Event) -> bool {
+        let question = self.number();
+        let (tx, rx) = oneshot::channel();
+        lock(&self.0.questions).insert(question, tx);
+        // Also runs if the caller gives up waiting.
+        let _closed = CloseQuestion(self, question);
+        self.emit(event(question));
+        tokio::select! {
+            answer = rx => answer.unwrap_or(false),
+            _ = conn.closed() => false,
+        }
+    }
+
+    async fn ask_to_pair(&self, conn: &Connection, request: PairRequest) -> bool {
+        self.ask(conn, |question| Event::PairQuestion {
+            question,
+            name: request.device.name,
+            code: request.code,
+        })
+        .await
+    }
+
+    async fn accept_all(self) {
+        // Limits what strangers on the network can make us do at once.
+        let handshakes = Arc::new(Semaphore::new(32));
+        while let Some(attempt) = self.0.node.accept().await {
+            let Ok(permit) = handshakes.clone().try_acquire_owned() else {
+                continue;
+            };
+            let engine = self.clone();
+            tokio::spawn(async move {
+                let Some(inbound) = engine.handshake(attempt).await else {
+                    return;
+                };
+                drop(permit);
+                match inbound {
+                    Inbound::Pairing(conn) => engine.answer_pairing(conn).await,
+                    Inbound::Transfer(conn) => engine.receive(conn).await,
+                }
+            });
+        }
+    }
+
+    async fn handshake(&self, attempt: Attempt) -> Option<Inbound> {
+        let result = tokio::time::timeout(HANDSHAKE_TIMEOUT, attempt.finish());
+        result.await.ok()?.ok()
+    }
+
+    async fn answer_pairing(&self, conn: Connection) {
+        let invite = lock(&self.0.invite).clone();
+        let (Some(invite), Ok(_one)) = (invite, self.0.pairing.try_lock()) else {
+            return refuse_unpaired(&conn);
+        };
+        let name = self.settings().name;
+        let confirm = |request| self.ask_to_pair(&conn, request);
+        let result = answer_pairing(&conn, self.id(), &name, Some(&invite), confirm).await;
+        let result = result.map_err(text).and_then(|d| self.paired(&conn, d));
+        match result {
+            Ok(_) => self.end_pairing(),
+            Err(message) => self.emit(Event::PairingFailed { message }),
+        }
+    }
+
+    async fn receive(&self, conn: Connection) {
+        let id = conn.remote_id();
+        let device = self.devices().ok();
+        let device = device.and_then(|all| all.into_iter().find(|d| d.id == id));
+        let Some(device) = device else {
+            return refuse_unpaired(&conn);
+        };
+        self.remember(&conn);
+
+        // Set once the user accepts: the key, number and attempt.
+        let current: Mutex<Option<(TransferKey, u32, u32)>> = Mutex::new(None);
+        let sizes: Arc<Mutex<Option<OnProgress>>> = Arc::default();
+        let decide = async |offer: IncomingOffer| {
+            let key = (id, offer.transfer_id);
+            // A transfer that was accepted before resumes without asking.
+            let known = lock(&self.0.accepted).contains_key(&key);
+            if !known && !self.ask_to_receive(&conn, &device.name, &offer).await {
+                return false;
+            }
+            let (number, attempt) = self.accept(key, &conn);
+            *lock(&current) = Some((key, number, attempt));
+            let all = offer.files.iter().map(|(_, size)| *size).collect();
+            *lock(&sizes) = Some(self.progress(number, all));
+            self.emit(Event::Started {
+                transfer: number,
+                incoming: true,
+                peer: device.name.clone(),
+                label: label(
+                    offer.files.iter().map(|(n, _)| n.as_str()),
+                    offer.files.len(),
+                ),
+                total: offer.total_size,
+                skipped: 0,
+            });
+            true
+        };
+        let on_progress: OnProgress = {
+            let sizes = sizes.clone();
+            Arc::new(move |p| {
+                let report = lock(&sizes).clone();
+                if let Some(report) = report {
+                    report(p);
+                }
+            })
+        };
+        let folder = self.settings().folder;
+        let result = receive(&conn, &folder, decide, on_progress).await;
+
+        let Some((key, transfer, attempt)) = *lock(&current) else {
+            return; // Never accepted.
+        };
+        let mut accepted = lock(&self.0.accepted);
+        if accepted.get(&key).map(|a| a.attempt) != Some(attempt) {
+            return; // Cancelled here, or replaced by a newer connection.
+        }
+        if matches!(result, Err(Error::Connection(_))) {
+            return self.emit(Event::Waiting { transfer });
+        }
+        accepted.remove(&key);
+        self.emit(match result {
+            Ok(paths) => Event::Finished { transfer, paths },
+            Err(e) => Event::Failed {
+                transfer,
+                message: e.to_string(),
+            },
+        });
+    }
+
+    async fn ask_to_receive(&self, conn: &Connection, from: &str, offer: &IncomingOffer) -> bool {
+        let names = offer.files.iter().take(NAMES_SHOWN);
+        self.ask(conn, |question| Event::OfferQuestion {
+            question,
+            from: from.into(),
+            names: names.map(|(name, _)| printable(name)).collect(),
+            file_count: offer.files.len() as u32,
+            total: offer.total_size,
+        })
+        .await
+    }
+
+    fn accept(&self, key: TransferKey, conn: &Connection) -> (u32, u32) {
+        let mut accepted = lock(&self.0.accepted);
+        let entry = accepted.entry(key).or_insert_with(|| Accepted {
+            number: self.number(),
+            attempt: 0,
+            conn: conn.clone(),
+        });
+        entry.attempt += 1;
+        entry.conn = conn.clone();
+        (entry.number, entry.attempt)
+    }
+
+    /// Turns progress per file into progress for the whole transfer, at a rate
+    /// a screen can show.
+    fn progress(&self, transfer: u32, sizes: Vec<u64>) -> OnProgress {
+        let mut before = Vec::with_capacity(sizes.len());
+        let mut total = 0;
+        for size in sizes {
+            before.push(total);
+            total += size;
+        }
+        let engine = self.clone();
+        let last: Mutex<Option<Instant>> = Mutex::new(None);
+        Arc::new(move |p| {
+            let mut last = lock(&last);
+            let done = before.get(p.file_index as usize).unwrap_or(&0) + p.file_done;
+            if done == total || last.is_none_or(|t| t.elapsed() >= PROGRESS_INTERVAL) {
+                *last = Some(Instant::now());
+                engine.emit(Event::Progress { transfer, done });
+            }
+        })
+    }
+}
+
+struct CloseQuestion<'a>(&'a Engine, u32);
+
+impl Drop for CloseQuestion<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.0.questions).remove(&self.1);
+        self.0.emit(Event::QuestionClosed { question: self.1 });
+    }
+}
+
+fn collect(paths: &[PathBuf]) -> Result<(Vec<SourceFile>, u32)> {
+    let (mut files, mut skipped) = (Vec::new(), 0);
+    for path in paths {
+        let (found, left_out) =
+            SourceFile::collect(path).map_err(|e| format!("{}: {e}", display_name(path)))?;
+        files.extend(found);
+        skipped += left_out.len() as u32;
+    }
+    if files.is_empty() {
+        return Err("there are no files to send".into());
+    }
+    Ok((files, skipped))
+}
+
+fn display_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn label<'a>(mut names: impl Iterator<Item = &'a str>, count: usize) -> String {
+    match (names.next(), count) {
+        (Some(name), 1) => printable(name),
+        _ => format!("{count} files"),
+    }
+}
+
+/// A peer chooses file names, so control and direction characters are removed
+/// before they are shown. They could make `exe.jpg` out of `gpj.exe`.
+fn printable(name: &str) -> String {
+    let direction = |c| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let clean = |c: char| {
+        if c.is_control() || direction(c) {
+            '\u{fffd}'
+        } else {
+            c
+        }
+    };
+    name.chars().map(clean).collect()
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn text(e: impl ToString) -> String {
+    e.to_string()
+}

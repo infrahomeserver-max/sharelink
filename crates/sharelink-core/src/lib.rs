@@ -1,9 +1,11 @@
 //! Device identity, paired devices, and sending with automatic reconnection.
 //! Shared by the command-line tool and the app.
 
+mod engine;
 mod store;
 
-pub use store::Store;
+pub use engine::{Engine, Event};
+pub use store::{Settings, Store, device_name};
 
 use sharelink_net::{EndpointId, Error, Node, OnProgress, Result, SourceFile, send};
 use std::net::SocketAddr;

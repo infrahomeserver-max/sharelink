@@ -16,7 +16,8 @@ Tested on Linux in the sandbox only. Windows, macOS, Android and real networks a
 | 1 | Command-line transfer, damaged chunks, hostile paths | Tests on two real machines: mDNS, speed against `iperf3`, packet capture. Parser fuzzing |
 | 2 | Links, 6-digit comparison, device list, unpairing, refusing unpaired devices | Private discovery records, OS credential store, QR image (comes with the app), security review |
 | 3 | Resume, crash recovery, automatic reconnecting, folders | Full disk test, 100,000 small files, free space check, cleanup of old transfers, pause |
-| 5, 6 | Not started | Everything |
+| 5 | Engine for the app (`sharelink-core`), bridge (`sharelink-bridge`), screens for devices, pairing, sending, questions, progress and settings | First CI builds of the Android and desktop apps, trials on real devices, background transfers, sending folders from Android, scanning QR codes, history, share sheet, drag and drop |
+| 6 | Not started | Everything |
 
 ## How phases work
 

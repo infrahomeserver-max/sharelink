@@ -1,4 +1,4 @@
-use sharelink_core::{Store, send_until_done};
+use sharelink_core::{Settings, Store, send_until_done};
 use sharelink_net::{
     Connection, Error, Inbound, Node, OnProgress, PairedDevice, SecretKey, SourceFile, receive,
     refuse_unpaired,
@@ -53,6 +53,23 @@ fn key_and_devices_are_kept() {
 
     store.add(device("laptop")).unwrap();
     assert!(store.find("laptop").is_err(), "the name is not unique");
+}
+
+#[test]
+fn settings_are_kept_and_checked() {
+    let dir = TempDir::new();
+    let store = Store::open(&dir.0).unwrap();
+    assert!(!store.settings().unwrap().name.is_empty(), "has a default");
+    let mut settings = Settings {
+        name: "Büro PC".into(),
+        folder: dir.0.join("with space"),
+    };
+    store.save_settings(&settings).unwrap();
+    assert_eq!(store.settings().unwrap(), settings);
+    for bad in ["", "  ", "a\nfolder\t/etc"] {
+        settings.name = bad.into();
+        assert!(store.save_settings(&settings).is_err());
+    }
 }
 
 #[test]

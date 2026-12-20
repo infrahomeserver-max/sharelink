@@ -49,4 +49,5 @@ Run from the project folder, after `. scripts/env.sh`:
 
 - Format and lint: `cargo fmt --all`, then `cargo clippy --workspace --all-targets -- -D warnings`
 - Tests: `cargo test --workspace`
+- App, from `app/`: `flutter analyze`, then `flutter test`. After changing `crates/sharelink-bridge/src/api`, first run `flutter_rust_bridge_codegen generate` there, then `cargo fmt --all`. Never edit the generated files.
 - Two-process speed and crash test: `cargo build --release -p sharelink-cli`, then `bash scripts/e2e.sh`. Run nothing else meanwhile.

@@ -1,0 +1,43 @@
+import 'package:flutter/services.dart';
+
+/// Files on Android, where apps get no paths to shared files.
+/// The other side is MainActivity.kt.
+class AndroidFiles {
+  AndroidFiles._(this.dataFolder, this.receiveFolder, this.deviceName);
+
+  static const _channel = MethodChannel('sharelink/files');
+
+  final String dataFolder;
+
+  /// Private to the app. [publish] moves finished files on from here.
+  final String receiveFolder;
+  final String deviceName;
+
+  static Future<AndroidFiles> open() async {
+    final folders = await _channel.invokeMapMethod<String, String>('folders');
+    return AndroidFiles._(
+      folders!['data']!,
+      folders['received']!,
+      folders['name']!,
+    );
+  }
+
+  /// Copies the chosen files, and returns the paths of the copies.
+  Future<List<String>> pickFiles() async {
+    try {
+      return await _channel.invokeListMethod<String>('pick') ?? const [];
+    } on PlatformException catch (e) {
+      throw e.message ?? 'could not open the files';
+    }
+  }
+
+  /// Moves received files to Downloads/Sharelink, also those left over from
+  /// an earlier run.
+  Future<void> publish(List<String> paths) async {
+    try {
+      await _channel.invokeMethod<void>('publish', paths);
+    } on PlatformException catch (e) {
+      throw e.message ?? 'could not save the files in Downloads';
+    }
+  }
+}

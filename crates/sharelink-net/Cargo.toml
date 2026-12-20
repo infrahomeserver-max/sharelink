@@ -12,6 +12,7 @@ blake3.workspace = true
 getrandom.workspace = true
 iroh.workspace = true
 iroh-mdns-address-lookup.workspace = true
+n0-future.workspace = true
 sharelink-proto.workspace = true
 sharelink-transfer.workspace = true
 tokio.workspace = true

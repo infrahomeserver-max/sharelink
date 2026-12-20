@@ -5,6 +5,34 @@ use std::fs::{self, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
 
+/// What the user can change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// Name other devices see when pairing.
+    pub name: String,
+    /// Where received files go.
+    pub folder: PathBuf,
+}
+
+/// The name this computer gives itself.
+pub fn device_name() -> String {
+    let from_env = ["HOSTNAME", "COMPUTERNAME"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok());
+    from_env
+        .or_else(|| fs::read_to_string("/etc/hostname").ok())
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "computer".into())
+}
+
+fn downloads_folder() -> PathBuf {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let home = home.map(PathBuf::from).unwrap_or_default();
+    let downloads = home.join("Downloads");
+    if downloads.is_dir() { downloads } else { home }
+}
+
 #[derive(Debug, Clone)]
 pub struct Store {
     folder: PathBuf,
@@ -51,6 +79,39 @@ impl Store {
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// Settings that were never saved have their default value.
+    pub fn settings(&self) -> Result<Settings> {
+        let text = match fs::read_to_string(self.folder.join("settings")) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e),
+        };
+        let get = |key: &str| {
+            text.lines()
+                .filter_map(|line| line.split_once('\t'))
+                .find(|(k, _)| *k == key)
+                .map(|(_, value)| value.to_owned())
+        };
+        Ok(Settings {
+            name: get("name").unwrap_or_else(device_name),
+            folder: get("folder").map_or_else(downloads_folder, PathBuf::from),
+        })
+    }
+
+    pub fn save_settings(&self, settings: &Settings) -> Result<()> {
+        let name = settings.name.trim();
+        // Each setting is one line of text.
+        let folder = settings
+            .folder
+            .to_str()
+            .filter(|f| !f.contains(['\n', '\r']));
+        let folder = folder.ok_or_else(|| invalid("this folder name is not supported"))?;
+        if name.is_empty() || name.contains(|c: char| c.is_control()) {
+            return Err(invalid("this name is not supported"));
+        }
+        self.replace("settings", &format!("name\t{name}\nfolder\t{folder}\n"))
     }
 
     pub fn devices(&self) -> Result<Vec<PairedDevice>> {
@@ -116,13 +177,22 @@ impl Store {
             .iter()
             .map(|d| format!("{}\t{}\n", d.id, clean(&d.name)))
             .collect();
+        self.replace("devices", &text)
+    }
+
+    /// Replaces a file in one step, so that a crash cannot leave half of it.
+    fn replace(&self, name: &str, text: &str) -> Result<()> {
         let temp = self
             .folder
-            .join(format!("devices.{}.tmp", std::process::id()));
+            .join(format!("{name}.{}.tmp", std::process::id()));
         let _ = fs::remove_file(&temp);
         write_private(&temp, text.as_bytes())?;
-        fs::rename(&temp, self.devices_path())
+        fs::rename(&temp, self.folder.join(name))
     }
+}
+
+fn invalid(message: &str) -> Error {
+    Error::new(ErrorKind::InvalidInput, message)
 }
 
 fn damaged(path: &Path) -> Error {

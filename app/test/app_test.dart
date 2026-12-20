@@ -1,0 +1,348 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:sharelink_app/app_state.dart';
+import 'package:sharelink_app/main.dart';
+import 'package:sharelink_app/pair_screen.dart';
+import 'package:sharelink_app/src/rust/api/engine.dart';
+
+/// Stands in for the Rust core, and records what the app asks of it.
+class FakeEngine implements AppEngine {
+  final sink = StreamController<AppEvent>();
+  final calls = <String>[];
+  List<Device> paired = [];
+
+  @override
+  Stream<AppEvent> events() => sink.stream;
+
+  @override
+  Future<List<Device>> devices() async => paired;
+
+  @override
+  Future<String> beginPairing() async {
+    calls.add('begin');
+    return 'sharelink://pair/1/abc/def';
+  }
+
+  @override
+  Future<void> endPairing() async => calls.add('end');
+
+  @override
+  Future<void> answer({required int question, required bool yes}) async =>
+      calls.add('answer $question $yes');
+
+  @override
+  Future<int> send({required String to, required List<String> paths}) async {
+    calls.add('send $to $paths');
+    return 1;
+  }
+
+  @override
+  Future<void> cancel({required int transfer}) async =>
+      calls.add('cancel $transfer');
+
+  @override
+  Future<void> unpair({required String id}) async {
+    calls.add('unpair $id');
+    paired = [];
+  }
+
+  @override
+  Future<String> pairWithLink({required String link}) async =>
+      throw 'this is not a valid pairing link';
+
+  @override
+  Future<String> pairNearby({required String id}) async {
+    calls.add('nearby $id');
+    return 'x';
+  }
+
+  @override
+  AppSettings settings() => const AppSettings(name: 'Desk', folder: '/in');
+
+  @override
+  Future<void> setSettings({required AppSettings settings}) async =>
+      calls.add('settings ${settings.name} ${settings.folder}');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+AppEvent event(
+  EventKind kind, {
+  int number = 0,
+  String peer = '',
+  String text = '',
+  List<String> items = const [],
+  int count = 0,
+  int bytes = 0,
+  bool incoming = false,
+  List<Device> devices = const [],
+}) => AppEvent(
+  kind: kind,
+  number: number,
+  peer: peer,
+  text: text,
+  items: items,
+  count: count,
+  bytes: bytes,
+  incoming: incoming,
+  devices: devices,
+);
+
+const phone = Device(id: 'id1', name: 'Phone');
+
+Future<FakeEngine> open(
+  WidgetTester tester, {
+  List<Device> paired = const [phone],
+  Future<void> Function(List<String>)? publish,
+}) async {
+  final engine = FakeEngine()..paired = paired;
+  final state = AppState(
+    engine,
+    pickFiles: () async => ['/a', '/b'],
+    pickFolder: publish == null ? () async => '/new' : null,
+    publish: publish,
+  );
+  addTearDown(state.dispose);
+  await tester.pumpWidget(SharelinkApp(state: state));
+  await state.refreshDevices();
+  await tester.pump();
+  return engine;
+}
+
+Future<void> emit(WidgetTester tester, FakeEngine engine, AppEvent e) async {
+  engine.sink.add(e);
+  await tester.pump();
+  await tester.pump();
+}
+
+Future<void> openPairing(WidgetTester tester) async {
+  await tester.tap(find.text('Pair a device'));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('without devices, offers to pair', (tester) async {
+    final engine = await open(tester, paired: []);
+    await openPairing(tester);
+    expect(find.byType(PairScreen), findsOneWidget);
+    expect(engine.calls, ['begin']);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['begin', 'end'], reason: 'pairing is off again');
+  });
+
+  testWidgets('sends chosen files and shows progress', (tester) async {
+    final engine = await open(tester);
+    await tester.tap(find.text('Send files'));
+    await tester.pump();
+    expect(engine.calls, ['send id1 [/a, /b]']);
+
+    final started = event(
+      EventKind.started,
+      number: 1,
+      peer: 'Phone',
+      text: '2 files',
+      bytes: 2000000,
+    );
+    final progress = event(EventKind.progress, number: 1, bytes: 500000);
+    await emit(tester, engine, started);
+    await emit(tester, engine, progress);
+    expect(find.text('500 kB of 2.0 MB'), findsOneWidget);
+    final bar = tester.widget<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator),
+    );
+    expect(bar.value, 0.25);
+
+    await emit(tester, engine, event(EventKind.waiting, number: 1));
+    expect(find.textContaining('Connection lost'), findsOneWidget);
+    await emit(tester, engine, started);
+    expect(find.text('500 kB of 2.0 MB'), findsOneWidget);
+    await tester.tap(find.byTooltip('Cancel 2 files'));
+    expect(engine.calls.last, 'cancel 1');
+
+    await emit(tester, engine, event(EventKind.finished, number: 1));
+    expect(find.text('2.0 MB sent'), findsOneWidget);
+    await tester.tap(find.text('Clear finished'));
+    await tester.pump();
+    expect(find.text('2 files'), findsNothing);
+  });
+
+  testWidgets('asks before receiving, without a preselected answer', (
+    tester,
+  ) async {
+    final engine = await open(tester);
+    final offer = event(
+      EventKind.offerQuestion,
+      number: 7,
+      peer: 'Phone',
+      items: ['one.jpg', 'two.jpg'],
+      count: 5,
+      bytes: 1234567,
+    );
+    await emit(tester, engine, offer);
+    expect(find.text('Phone wants to send you 5 files'), findsOneWidget);
+    expect(find.text('1.2 MB in total'), findsOneWidget);
+    expect(find.text('and 3 more'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump();
+    expect(engine.calls, isEmpty);
+
+    await tester.tap(find.text('Accept'));
+    await tester.pump();
+    expect(engine.calls, ['answer 7 true']);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('questions wait their turn, and close with the other device', (
+    tester,
+  ) async {
+    final engine = await open(tester);
+    for (final n in [1, 2]) {
+      final question = event(
+        EventKind.pairQuestion,
+        number: n,
+        peer: 'Device $n',
+      );
+      await emit(tester, engine, question);
+    }
+    expect(find.text('Pair with "Device 1"?'), findsOneWidget);
+    await emit(tester, engine, event(EventKind.questionClosed, number: 1));
+    expect(find.text('Pair with "Device 2"?'), findsOneWidget);
+    await tester.tap(find.text('Do not pair'));
+    await tester.pump();
+    expect(engine.calls, ['answer 2 false']);
+  });
+
+  testWidgets('pairs with a nearby device by comparing a code', (tester) async {
+    final engine = await open(tester, paired: []);
+    await openPairing(tester);
+    await emit(tester, engine, event(EventKind.nearby, devices: [phone]));
+    await tester.tap(find.text('Phone'));
+    await tester.pump();
+    expect(engine.calls, ['begin', 'nearby id1']);
+    await emit(
+      tester,
+      engine,
+      event(EventKind.pairQuestion, number: 3, peer: 'Phone', text: '123 456'),
+    );
+    expect(find.text('123 456'), findsOneWidget);
+    await tester.tap(find.text('It matches'));
+    expect(engine.calls.last, 'answer 3 true');
+
+    engine.paired = [phone];
+    await emit(tester, engine, event(EventKind.paired, peer: 'Phone'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PairScreen), findsNothing);
+    expect(find.text('Paired with Phone'), findsOneWidget);
+    expect(find.text('Send files'), findsOneWidget);
+  });
+
+  testWidgets('shows why a link does not work', (tester) async {
+    await open(tester, paired: []);
+    await openPairing(tester);
+    await tester.enterText(find.byType(TextField), 'nonsense');
+    await tester.tap(find.widgetWithText(FilledButton, 'Pair'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('not a valid pairing link'), findsOneWidget);
+  });
+
+  testWidgets('removes a device only after asking', (tester) async {
+    final engine = await open(tester);
+    await tester.tap(find.byTooltip('More for Phone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove device'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, isEmpty);
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['unpair id1']);
+    expect(find.text('Pair your first device'), findsOneWidget);
+  });
+
+  testWidgets('saves settings', (tester) async {
+    final engine = await open(tester);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Office ');
+    await tester.tap(find.text('Choose another folder'));
+    await tester.pump();
+    expect(find.text('/new'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['settings Office /new']);
+  });
+
+  testWidgets('on Android, moves received files to Downloads', (tester) async {
+    final published = <List<String>>[];
+    var works = true;
+    final engine = await open(
+      tester,
+      publish: (paths) async {
+        published.add(paths);
+        if (!works) throw 'the storage is full';
+      },
+    );
+    expect(published, [<String>[]], reason: 'left over from an earlier run');
+    for (final number in [1, 2]) {
+      works = number == 1;
+      final started = event(
+        EventKind.started,
+        number: number,
+        peer: 'Phone',
+        text: 'a.jpg',
+        bytes: 1000,
+        incoming: true,
+      );
+      await emit(tester, engine, started);
+      final paths = ['/received/$number'];
+      final finished = event(EventKind.finished, number: number, items: paths);
+      await emit(tester, engine, finished);
+      expect(published.last, paths);
+    }
+    expect(
+      find.text('1.0 kB received, in Downloads/Sharelink'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('the storage is full'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('More for Phone'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove device'), findsOneWidget);
+    expect(find.text('Send a folder'), findsNothing);
+  });
+
+  testWidgets('fits a small phone with large text', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final engine = await open(tester);
+    await emit(
+      tester,
+      engine,
+      event(EventKind.started, number: 1, peer: 'Phone', text: 'x' * 80),
+    );
+    await openPairing(tester);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -600));
+    // Anything that does not fit fails the test by itself.
+    await tester.pumpAndSettle();
+  });
+
+  test('sizes are easy to read', () {
+    expect(formatBytes(0), '0 B');
+    expect(formatBytes(999), '999 B');
+    expect(formatBytes(1500), '1.5 kB');
+    expect(formatBytes(999999), '1.0 MB');
+    expect(formatBytes(25000000), '25 MB');
+    expect(formatBytes(4200000000000), '4.2 TB');
+  });
+}

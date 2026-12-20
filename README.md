@@ -2,7 +2,7 @@
 
 Send files directly between your own devices over your local network, with end-to-end encryption. No account, and no server in between.
 
-> **Early test version.** It is a command-line tool, with no app yet. It has been tested on Linux only, and its security has not been independently reviewed. Do not rely on it for sensitive files.
+> **Early test version.** The command-line tool has been tested on Linux only. The app is a first trial, and no one has used it on a real device yet, and the security of both has not been independently reviewed. Do not rely on it for sensitive files.
 
 ## What it does
 
@@ -22,11 +22,19 @@ There is no release yet. Test builds come from GitHub Actions:
 
 | System | Needs | Before the first run |
 |---|---|---|
-| Linux | 64-bit Intel/AMD, Ubuntu 24.04 or similar | `tar -xzf sharelink-linux.tar.gz` |
-| macOS | Apple silicon | `tar -xzf sharelink-macos.tar.gz`, then `xattr -d com.apple.quarantine sharelink` |
-| Windows | 64-bit Intel/AMD | Nothing. If Windows warns about an unknown publisher, choose "More info", then "Run anyway" |
+| Linux app | 64-bit Intel/AMD, Ubuntu 24.04 or similar | `tar -xzf sharelink-app-linux.tar.gz`, then start `sharelink-app/sharelink_app` |
+| Windows app | 64-bit Intel/AMD | Unpack it, then start `sharelink_app.exe`. Keep the files beside it |
+| macOS app | macOS 12 or later | Unpack it, then `xattr -dr com.apple.quarantine sharelink_app.app` |
+| Linux command line | 64-bit Intel/AMD, Ubuntu 24.04 or similar | `tar -xzf sharelink-linux.tar.gz` |
+| macOS command line | Apple silicon | `tar -xzf sharelink-macos.tar.gz`, then `xattr -d com.apple.quarantine sharelink` |
+| Android | Android 10 or later, 64-bit ARM | Unpack the download, open `sharelink-android.apk` on the phone and allow the installation |
+| Windows command line | 64-bit Intel/AMD | Nothing. If Windows warns about an unknown publisher, choose "More info", then "Run anyway" |
 
 The warnings appear because the test builds are not signed. Only skip them for a file you downloaded from this repository.
+
+The Android test builds do not share a signing key. Remove the old version before installing a new one, then pair again.
+
+**The app** has buttons for everything below. On Android, it saves received files in Downloads/Sharelink. Keep it open there during a transfer, as Android may pause it in the background. It cannot send folders from Android yet.
 
 ## Use
 
@@ -102,7 +110,7 @@ The program is then in `target/release`.
 
 ## Plans
 
-Next are an app for Linux, Windows, macOS and Android, and transfers over a phone hotspot. See the [plan](docs/PLAN.md).
+Next are normal installers with a one-line install command, and transfers over a phone hotspot. See the [plan](docs/PLAN.md).
 
 ## License
 

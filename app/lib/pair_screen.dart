@@ -1,0 +1,251 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:qr/qr.dart';
+
+import 'app_state.dart';
+
+/// Other devices can ask to pair only while this screen is open.
+class PairScreen extends StatefulWidget {
+  const PairScreen({required this.state, super.key});
+
+  final AppState state;
+
+  @override
+  State<PairScreen> createState() => _PairScreenState();
+}
+
+class _PairScreenState extends State<PairScreen> {
+  /// Links work for 5 minutes, so a new one is made shortly before that.
+  static const _renewAfter = Duration(minutes: 4, seconds: 30);
+
+  final _link = TextEditingController();
+  late final int _pairingsBefore;
+  late final Timer _renew;
+  late Future<String> _ownLink;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.state.pairingError = '';
+    _pairingsBefore = widget.state.pairings;
+    _ownLink = widget.state.engine.beginPairing();
+    _renew = Timer.periodic(_renewAfter, (_) {
+      setState(() {
+        _ownLink = widget.state.engine.beginPairing();
+      });
+    });
+    widget.state.addListener(_closeWhenPaired);
+  }
+
+  @override
+  void dispose() {
+    widget.state.removeListener(_closeWhenPaired);
+    _renew.cancel();
+    _link.dispose();
+    unawaited(widget.state.engine.endPairing());
+    super.dispose();
+  }
+
+  void _closeWhenPaired() {
+    if (widget.state.pairings == _pairingsBefore) return;
+    widget.state.removeListener(_closeWhenPaired);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Paired with ${widget.state.lastPaired}')),
+    );
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _pair(Future<String> Function() action) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  List<Widget> _nearby(TextStyle? heading) {
+    final engine = widget.state.engine;
+    return [
+      Text('Nearby devices', style: heading),
+      const Text('Open this screen on the other device too.'),
+      for (final device in widget.state.nearby)
+        ListTile(
+          leading: const Icon(Icons.devices),
+          title: Text(device.name),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _busy
+              ? null
+              : () => _pair(() => engine.pairNearby(id: device.id)),
+        ),
+      if (widget.state.nearby.isEmpty)
+        const ListTile(
+          leading: Icon(Icons.wifi_find),
+          title: Text('Looking for devices...'),
+        ),
+    ];
+  }
+
+  List<Widget> _otherLink(TextStyle? heading) {
+    final engine = widget.state.engine;
+    return [
+      Text('Use a link from the other device', style: heading),
+      const SizedBox(height: 8),
+      TextField(
+        controller: _link,
+        decoration: const InputDecoration(
+          labelText: 'Pairing link',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerRight,
+        child: FilledButton(
+          onPressed: _busy
+              ? null
+              : () => _pair(() => engine.pairWithLink(link: _link.text)),
+          child: const Text('Pair'),
+        ),
+      ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final heading = theme.textTheme.titleMedium;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Pair a device')),
+      body: ListenableBuilder(
+        listenable: widget.state,
+        builder: (context, _) {
+          final error = _error ?? widget.state.pairingError;
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (_busy) const LinearProgressIndicator(),
+                  if (error.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        'Pairing did not work: $error',
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    ),
+                  ..._nearby(heading),
+                  const Divider(height: 32),
+                  ..._otherLink(heading),
+                  const Divider(height: 32),
+                  Text('Or let the other device use this one', style: heading),
+                  const SizedBox(height: 8),
+                  FutureBuilder(
+                    future: _ownLink,
+                    builder: (context, snapshot) {
+                      final link = snapshot.data;
+                      if (snapshot.hasError) return Text('${snapshot.error}');
+                      if (link == null) return const SizedBox(height: 260);
+                      return _OwnLink(link: link);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _OwnLink extends StatelessWidget {
+  const _OwnLink({required this.link});
+
+  final String link;
+
+  Future<void> _copy(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(ClipboardData(text: link));
+    messenger.showSnackBar(const SnackBar(content: Text('Link copied')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      spacing: 12,
+      children: [
+        QrView(data: link, size: 240),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.copy),
+          label: const Text('Copy link'),
+          onPressed: () => _copy(context),
+        ),
+        const Text(
+          'Share it privately. Anyone who has it can ask to pair with this '
+          'device. It works once, for a few minutes.',
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
+  }
+}
+
+/// Always dark on white, since many scanners cannot read the reverse.
+class QrView extends StatelessWidget {
+  const QrView({required this.data, required this.size, super.key});
+
+  final String data;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = QrImage(QrCode(payload: QrPayload.fromString(data)));
+    return Semantics(
+      label: 'QR code with the pairing link',
+      image: true,
+      child: CustomPaint(size: Size.square(size), painter: _QrPainter(image)),
+    );
+  }
+}
+
+class _QrPainter extends CustomPainter {
+  _QrPainter(this.image);
+
+  final QrImage image;
+
+  /// Empty modules around the code, which the standard requires.
+  static const _margin = 4;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    final module = size.width / (image.moduleCount + 2 * _margin);
+    final dark = Paint()
+      ..color = Colors.black
+      // Smooth edges would leave thin lines between the modules.
+      ..isAntiAlias = false;
+    for (var row = 0; row < image.moduleCount; row++) {
+      for (var col = 0; col < image.moduleCount; col++) {
+        if (!image.isDark(row, col)) continue;
+        final left = (col + _margin) * module;
+        final top = (row + _margin) * module;
+        canvas.drawRect(Rect.fromLTWH(left, top, module, module), dark);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_QrPainter old) => old.image != image;
+}

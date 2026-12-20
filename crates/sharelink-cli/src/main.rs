@@ -1,7 +1,7 @@
 //! Command-line tool for sending files between paired devices on one network.
 
 use clap::{Parser, Subcommand};
-use sharelink_core::{Store, send_until_done};
+use sharelink_core::{Store, device_name, send_until_done};
 use sharelink_net::{
     Attempt, EndpointId, Inbound, IncomingOffer, Invite, Node, OnProgress, PairRequest,
     PairedDevice, SourceFile, answer_pairing, pair_by_code, pair_by_link, receive, refuse_unpaired,
@@ -126,7 +126,7 @@ async fn run(args: Args) -> Result<()> {
                 name,
                 addr,
             } => {
-                let name = name.unwrap_or_else(default_name);
+                let name = name.unwrap_or_else(device_name);
                 let device = match (link, with) {
                     (Some(link), _) => join_by_link(&node, &name, link, addr).await?,
                     (None, Some(id)) => join_by_code(&node, &name, id, addr).await?,
@@ -333,15 +333,4 @@ fn progress() -> OnProgress {
             eprint!("\rFile {}: {percent:.0}%   ", p.file_index + 1);
         }
     })
-}
-
-fn default_name() -> String {
-    let from_env = ["HOSTNAME", "COMPUTERNAME"]
-        .iter()
-        .find_map(|v| std::env::var(v).ok());
-    from_env
-        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
-        .map(|n| n.trim().to_owned())
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "computer".into())
 }

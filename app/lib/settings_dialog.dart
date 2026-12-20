@@ -1,0 +1,90 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'app_state.dart';
+import 'src/rust/api/engine.dart';
+
+class SettingsDialog extends StatefulWidget {
+  const SettingsDialog({required this.state, super.key});
+
+  final AppState state;
+
+  @override
+  State<SettingsDialog> createState() => _SettingsDialogState();
+}
+
+class _SettingsDialogState extends State<SettingsDialog> {
+  late final AppSettings _saved = widget.state.engine.settings();
+  late final _name = TextEditingController(text: _saved.name);
+  late String _folder = _saved.folder;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _chooseFolder() async {
+    final folder = await widget.state.pickFolder?.call();
+    if (folder != null && mounted) setState(() => _folder = folder);
+  }
+
+  Future<void> _save() async {
+    final settings = AppSettings(name: _name.text.trim(), folder: _folder);
+    try {
+      await widget.state.engine.setSettings(settings: settings);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Settings'),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _name,
+              maxLength: 64,
+              decoration: const InputDecoration(
+                labelText: 'Name of this device',
+                helperText: 'Other devices see it when you pair',
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text('Save received files in'),
+            if (widget.state.pickFolder == null)
+              Text('Downloads/Sharelink', style: theme.textTheme.bodyLarge)
+            else ...[
+              Text(_folder, style: theme.textTheme.bodyLarge),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _chooseFolder,
+                child: const Text('Choose another folder'),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Save')),
+      ],
+    );
+  }
+}

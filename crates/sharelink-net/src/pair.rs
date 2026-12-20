@@ -402,7 +402,7 @@ fn device(conn: &Connection, name: &str) -> PairedDevice {
 }
 
 /// A peer chooses its own name, so it must be safe to show and store.
-fn clean_name(name: &str) -> String {
+pub(crate) fn clean_name(name: &str) -> String {
     // Also removes invisible characters that change text direction.
     let hidden = |c: char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
     let name: String = name

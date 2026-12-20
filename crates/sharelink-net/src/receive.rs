@@ -2,8 +2,8 @@
 
 use crate::control::Control;
 use crate::{
-    CLOSE_FAILED, CLOSE_REPLACED, Connection, EndpointId, Error, IN_FLIGHT, OnProgress, Progress,
-    Result,
+    CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_REPLACED, Connection, EndpointId, Error, IN_FLIGHT,
+    OnProgress, Progress, Result, closed_with,
 };
 use iroh::endpoint::RecvStream;
 use sharelink_proto::{Accept, Body, ChunkHeader, ChunkRange, FileDone, FileEntry, Reason, Want};
@@ -63,6 +63,8 @@ impl Drop for Active {
 #[derive(Debug, Clone)]
 pub struct IncomingOffer {
     pub from: EndpointId,
+    /// The same when an unfinished transfer is sent again.
+    pub transfer_id: [u8; 16],
     /// Names as sent by the peer, in order. Escape them before display.
     pub files: Vec<(String, u64)>,
     pub total_size: u64,
@@ -80,7 +82,10 @@ where
     F: FnOnce(IncomingOffer) -> Fut,
     Fut: Future<Output = bool>,
 {
-    let result = receive_inner(conn, root, decide, on_progress).await;
+    let mut result = receive_inner(conn, root, decide, on_progress).await;
+    if matches!(result, Err(Error::Connection(_))) && closed_with(conn, CLOSE_CANCELLED) {
+        result = Err(Error::Cancelled);
+    }
     match &result {
         // The sender closes once it has read our last message.
         Ok(_) | Err(Error::Rejected(_)) => {
@@ -109,6 +114,7 @@ where
 
     let offer = IncomingOffer {
         from: conn.remote_id(),
+        transfer_id,
         files: entries.iter().map(|e| (e.path.clone(), e.size)).collect(),
         total_size,
     };

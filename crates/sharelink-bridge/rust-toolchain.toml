@@ -1,0 +1,13 @@
+# The app's build hook requires an exact version and every target it builds for.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "x86_64-linux-android",
+]
