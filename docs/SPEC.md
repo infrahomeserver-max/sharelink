@@ -1,0 +1,356 @@
+# Sharelink specification
+
+Status: draft 2, 2026-12-20. Implementation has started. See PLAN.md for progress. Items marked **[verify]** are assumptions to prove in the named phase.
+
+## 1. Summary of decisions
+
+| Topic | Decision | Differs from the proposal? |
+|---|---|---|
+| Core and UI | Rust core, Flutter UI through flutter_rust_bridge | No |
+| Transport | iroh 1.x, behind a thin internal interface | Chosen over quinn |
+| Encryption | TLS 1.3 inside QUIC, as iroh provides it. No Noise layer | Narrowed to one |
+| File transfer | Our own chunk protocol, not iroh-blobs | New |
+| Pairing by QR | QR carries public key and a one-time secret. Works nearby and remotely | Extended |
+| Pairing by 6-digit code | Nearby only. Both screens show it and the users compare | Changed |
+| Internet rendezvous | No separate server in v1. The relay is enough | Simplified |
+| Relay scaling | Many relays with distinct URLs, not one load-balanced hostname | Changed |
+| Wi-Fi Direct | Android to Android only. Android hotspot for Android to desktop | Changed |
+| Bluetooth | Discovery and setup. Data fallback only for small items | Narrowed |
+| Path choice | Prefer by path class, then latency. No speed tests | Changed |
+| Parallel streams | Used, but not as a speed trick | Clarified |
+
+## 2. Requirements
+
+### 2.1 Functional
+
+- F1. Send files and folders between two paired devices on Linux, Windows, macOS and Android.
+- F2. Pair once. Later connections need no user action beyond choosing the device.
+- F3. Find the peer on the same network, nearby, or over the internet, without the user choosing how.
+- F4. Use the best available path and move to a better one during a transfer.
+- F5. Resume after a lost network, a closed app, a crash or a reboot.
+- F6. The receiver approves incoming transfers, or marks a peer as always accepted.
+- F7. Unpair a device. It can no longer connect.
+
+### 2.2 Non-functional targets
+
+These are targets to measure, not measured results.
+
+- N1. Same-network throughput: at least 80% of single-stream `iperf3` TCP on the same link, up to 1 Gbit/s.
+- N2. Paired devices on the same network connect within 1 second (p95), and within 3 seconds over the internet.
+- N3. After a clean interruption, at most the chunks in flight are sent again.
+- N4. Memory use does not grow with file size, apart from about 33 bytes per chunk for its hash (about 3 MB for a 100 GB file).
+- N5. A 100 GB file and a folder of 100,000 small files both complete.
+
+### 2.3 Out of scope for v1
+
+iOS, browsers, group transfers, folder sync, accounts, cloud storage, and delivery while the peer is offline.
+
+## 3. Library evaluation (checked 2026-12-20)
+
+### 3.1 iroh against quinn
+
+| | iroh 1.7.0 (2026-12-10) | quinn 0.11.12 (2026-09-14) |
+|---|---|---|
+| License | MIT OR Apache-2.0 | MIT OR Apache-2.0 |
+| Minimum Rust | 1.91 | 1.85 |
+| QUIC engine | noq 1.7.0, n0's fork of quinn | quinn |
+| Multipath, live migration | Yes, several paths in one connection | We found no multipath support |
+| NAT hole-punching | Built in | We would write it |
+| Relay client and server | Built in, self-hostable | We would write both |
+| Peer identity | Ed25519 public key, authenticated in TLS | We would configure it |
+| Stability | 1.0 on 2026-06-15, with wire stability within a major version | Still 0.x |
+
+**Decision: iroh.** Hole-punching, relaying and path migration are the hardest part of this project, and quinn leaves all three to us.
+
+Costs we accept:
+
+- **Pace.** Only the newest minor release gets patches, so we must upgrade regularly. A major version gets full support for one year.
+- **Single vendor.** noq and iroh both come from n0. Both are permissively licensed, so a fork is possible but expensive.
+- **n0's servers by default.** The default preset publishes to n0's DNS service and uses n0's public relays. Those relays are rate-limited, carry no uptime guarantee, and are described as suitable for development and testing. We use `presets::Minimal` and name our own relays, so no n0 host is contacted.
+- **Unstable parts.** Custom transports and custom path selection are behind an unstable feature flag. v1 must not need them.
+- **No published audit found.** iroh's documentation pages we read do not mention one.
+
+All iroh types stay inside one crate (`sharelink-net`), so a replacement would not touch the transfer, pairing or UI code.
+
+### 3.2 iroh-blobs: not used
+
+iroh-blobs 0.105.0 does BLAKE3-verified transfer, but its README says the current version is not production quality. It recommends 0.35, which predates iroh 1.0. Its content-addressed store would also sit between us and writing straight to the destination. Our protocol in section 7 is small. Revisit for group transfers.
+
+### 3.3 Proposed dependencies
+
+None are added yet. Each is confirmed with the owner in the phase that first needs it.
+
+| Crate | Version seen | License | Purpose | Phase |
+|---|---|---|---|---|
+| iroh | 1.7.0 | MIT OR Apache-2.0 | Transport, encryption, relay client | 1 |
+| iroh-mdns-address-lookup | 0.6.1 | MIT OR Apache-2.0 | Same-network discovery at first | 1 |
+| tokio | 1.54.2 | MIT | Async runtime, required by iroh | 1 |
+| blake3 | 1.8.9 | CC0-1.0 OR Apache-2.0 | Chunk and file hashes | 1 |
+| prost | 0.14.6 | Apache-2.0 | Control message encoding. Messages are declared in Rust, so `protoc` is not needed | 1 |
+| clap | 4.6.10 | MIT OR Apache-2.0 | Command-line arguments | 1 |
+| mdns-sd | 0.23.1 | Apache-2.0 OR MIT | Private discovery records | 2 |
+| keyring | 4.2.0 | MIT OR Apache-2.0 | Desktop key storage | 2 |
+| getrandom | 0.4 | MIT OR Apache-2.0 | Random nonces and secrets. Already required by iroh | 2 |
+| iroh-relay | 1.7.0 | MIT OR Apache-2.0 | Relay server, run separately | 4 |
+| flutter_rust_bridge | 2.13.0 | MIT | UI bridge | 5 |
+| btleplug | 0.13.6 | MIT/Apache-2.0/BSD-3-Clause | BLE scanning (central role only) | 6 |
+
+**Rejected on license:** iroh-ble-transport 0.6.0 and its backend blew 0.6.2 are AGPL-3.0-or-later. Using them would require Sharelink to be AGPL-compatible, or a commercial license. See open question 1.
+
+## 4. Threat model
+
+### 4.1 What we protect
+
+File contents, file names and sizes, device private keys, and the list of paired devices.
+
+### 4.2 Attackers and outcomes
+
+| Attacker | Outcome we require |
+|---|---|
+| Passive listener on Wi-Fi or the internet | Learns addresses, timing and volume only |
+| Active attacker on the network | Cannot read, alter, or impersonate. Can block traffic |
+| Relay operator, or a stolen relay | Sees ciphertext and metadata: device IDs, IP addresses, times, volumes |
+| Someone nearby during pairing | One guess per attempt at a 6-digit code, with attempts limited |
+| A paired device that turns hostile | Cannot write outside the receive folder, overwrite files, or exhaust the disk unnoticed |
+| Someone who later steals a device key | Cannot decrypt recorded past sessions. Can impersonate that device until peers unpair it |
+
+### 4.3 Not protected
+
+- A device that is already compromised, or unlocked in an attacker's hands.
+- Traffic analysis. A relay operator can see which device IDs talk to each other.
+- Denial of service by someone who controls the network.
+- Malicious file contents. We mark received files as downloaded where the OS supports it, and never open them.
+
+## 5. Identity, pairing and encryption
+
+### 5.1 Device identity
+
+Each installation creates one Ed25519 key pair. The public key is the device ID and the iroh endpoint ID.
+
+- **Desktop:** the private key is in the OS credential store. The CLI may use a file with mode 0600 when no store is available, and says so.
+- **Android:** the key is encrypted by a non-exportable Android Keystore key, and excluded from backups.
+- Private keys are never logged, exported or synced.
+
+### 5.2 Session encryption
+
+- TLS 1.3 within QUIC, with both sides authenticated by their Ed25519 keys.
+- After the handshake, the peer's device ID must be in the paired list. Otherwise the connection closes before any application data is read. Only the pairing protocol accepts unknown devices.
+- Forward secrecy comes from ephemeral key exchange. iroh 1.7.0 also enables post-quantum hybrid key exchange by default.
+- **0-RTT is not used.** Its early data can be replayed and lacks full forward secrecy.
+- **No second encryption layer.** TLS already runs end to end through relays. Adding Noise would cost CPU and add review work without covering another attacker.
+
+### 5.3 Pairing by QR code or link
+
+The displayed code contains a format version, the device ID, address hints, relay URL and a random 128-bit one-time secret. It expires after 5 minutes and works once.
+
+1. The scanner connects and requires the device ID from the code. This authenticates the displaying device.
+2. The scanner sends a keyed BLAKE3 MAC, with the one-time secret as key, over both device IDs and a value exported from the TLS session. This authenticates the scanner.
+3. Both sides show the other's name, and store the key once the user confirms.
+
+The same content as a link supports remote pairing. Anyone who obtains the link within its lifetime can pair, so the UI must say to send it over a trusted channel, and the confirmation in step 3 is required.
+
+### 5.4 Pairing by 6-digit code
+
+**Why a typed code would need a PAKE.** Six digits is about 20 bits. If the code were hashed or used directly as a key, an attacker who saw the exchange could try all million values offline. A PAKE (password-authenticated key exchange) allows only one guess per live attempt.
+
+**Why nearby only.** Over the internet the code would also have to tell a server which device to find. The server would then learn the code itself. Avoiding that needs a longer code in two parts and a mailbox server. QR or link covers remote pairing without either.
+
+**Decision (2026-12-20): compare a code instead of typing it.** No PAKE crate was good enough: `1Password/cpace` reports an audit but follows a 2022 draft and has no release, and `spake2` 0.4.0 says it is unaudited and probably not constant-time. Comparing codes needs no PAKE. It relies on both users really comparing, so the app must ask a clear question and never preselect "yes".
+
+Flow, over a new iroh connection:
+
+1. The initiator sends a commitment: a BLAKE3 hash over a random 32-byte nonce, both device IDs and a value exported from the TLS session.
+2. The responder sends its own random nonce. The initiator then reveals its nonce, and the responder checks it against the commitment.
+3. Both derive the 6 digits from both nonces, both IDs and the exported value, and show them.
+4. Both users confirm that the codes match. Each device stores the other only after its own user and the other device have confirmed.
+
+An attacker in the middle has a different session with each side, and must fix its nonces before seeing the others. The codes then match with a chance of 1 in 1,000,000 per attempt, and each attempt needs both users to agree. The time limit is 2 minutes.
+
+### 5.5 Unpairing
+
+Unpairing deletes the peer's key locally and closes open connections. There is no central revocation, so a lost device must be removed on each device that paired with it. The UI must say so.
+
+## 6. Discovery, connection and path selection
+
+### 6.1 Discovery
+
+| Method | Used for | Notes |
+|---|---|---|
+| Last known addresses | First attempt | Free and fast |
+| mDNS | Same network | Often blocked on guest and company Wi-Fi |
+| BLE advertisement | Nearby, different or no network | Carries a short tag, not data |
+| Relay | Internet | Reached by device ID and relay URL |
+
+**Privacy.** Advertising a fixed device ID lets anyone on a network track a device. From Phase 2, records carry a rotating tag: a truncated keyed MAC over the current 15-minute window, with a key shared at pairing. Only paired devices recognise it. While a pairing screen is open, the device advertises openly under a temporary name. **Not done yet:** the current code uses the iroh mDNS crate, which does expose the ID. This must change before a release.
+
+### 6.2 Internet rendezvous
+
+The proposal included a rendezvous server. v1 does not need one:
+
+- Each device stays connected to one home relay, and paired devices store each other's relay URL.
+- To connect, a device contacts the peer's relay with the peer's ID. The relay forwards the first packets, and iroh then attempts a direct connection.
+- If a peer has moved, the device tries the other relays in the configured list.
+
+When the relay list grows too long for that, we add a self-hosted `iroh-dns-server` for lookups.
+
+**Reachability.** A device must be running and connected to its relay. Android will not keep a background app connected for free. See section 9.4.
+
+### 6.3 Candidate paths
+
+All available IP paths are tried at once and share one encrypted connection.
+
+| Class | Path | v1 |
+|---|---|---|
+| 1 | Same network: Ethernet or Wi-Fi | Yes |
+| 2 | Wi-Fi Direct or Android hotspot | Phase 6. Appears as a new local network |
+| 3 | Direct internet, IPv6 or punched IPv4 | Yes |
+| 4 | Relay | Yes |
+| 5 | Bluetooth | Phase 6, small items only |
+
+### 6.4 Selection policy
+
+- Choose the best class, then the lowest latency within it. Move when a better path is validated, without restarting the transfer.
+- **Do not run speed tests.** They use the bandwidth and battery the transfer needs, and Wi-Fi speed changes too quickly for a result to last. Observed throughput is recorded and used only to leave a path that has stalled.
+- Class 2 is started only when no class 1 path exists, since it can interrupt the device's normal Wi-Fi.
+- iroh does the path handling. Its custom selector is an unstable feature, so v1 uses the built-in policy and observes it through the stable path events. **[verify, Phase 4]** that the built-in policy prefers direct paths over relay and moves during a transfer.
+
+### 6.5 Networks that block UDP
+
+The connection to the relay runs over HTTPS, so transfers still work, more slowly.
+
+## 7. Transfer protocol
+
+### 7.1 Connections and versions
+
+- Protocol identifiers (ALPN): `sharelink/1` for transfers, `sharelink-pair/1` for pairing.
+- The number changes only on incompatible changes. Everything else uses feature negotiation.
+- The first message each way is `Hello`: protocol minor version, feature names, limits and app version. The session uses only features both sides list. Unknown names are ignored.
+
+### 7.2 Streams
+
+- One bidirectional control stream carries length-prefixed Protocol Buffers messages, at most 1 MiB each. Protocol Buffers are chosen because old versions skip unknown fields.
+- Each chunk uses its own one-way stream, so a lost packet delays one chunk and not the others.
+- Streams in one QUIC connection share one congestion controller. More streams therefore do not add bandwidth. They keep the disk, hashing and network busy together. The sender starts with 8 chunks in flight and adjusts.
+
+### 7.3 Control messages
+
+| Message | Direction | Content |
+|---|---|---|
+| `Hello` | Both | Versions, features, limits |
+| `Offer` | Sender | Transfer ID, total size, file count |
+| `ManifestPart` | Sender | File entries, split over several messages |
+| `Accept` / `Reject` | Receiver | Decision and reason |
+| `Want` | Receiver | Chunk ranges needed per file. The same message starts and resumes |
+| `FileEnd` | Sender | Final BLAKE3 hash of the file |
+| `FileDone` | Receiver | File verified and in place, or failed |
+| `Pause` / `Cancel` | Both | Reason |
+
+A file entry holds: index, relative path, size, modified time, executable flag and chunk size. Links, devices and other special files are skipped and reported.
+
+### 7.4 Chunks
+
+- **Size:** 1 MiB for files up to 64 GiB, 2 MiB up to 128 GiB, 4 MiB above. Small chunks lose less work on slow links. The sender sets the size per file, and the receiver accepts only powers of two from 1 to 4 MiB.
+- **Small files:** a file under 1 MiB is a single chunk. Packing many small files into one stream is a negotiated feature, added if Phase 1 measurements justify it.
+
+Chunk stream header, 64 bytes, integers little-endian:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 16 | Transfer ID, random |
+| 16 | 4 | File index |
+| 20 | 8 | Chunk index |
+| 28 | 4 | Data length |
+| 32 | 32 | BLAKE3 hash of the chunk |
+
+### 7.5 Hashing
+
+- BLAKE3 is a tree hash. The chunk hash is the subtree value at the chunk's position, and chunk hashes combine into the standard BLAKE3 hash of the file. Sending can therefore start before the whole file has been read. **[verify, Phase 1]** using the `blake3` crate's low-level API. If it is unsuitable, use plain chunk hashes plus a hash over their list.
+- **What this protects against:** TLS already detects tampering in transit. Chunk hashes catch disk errors, a source file changing mid-transfer and our own bugs. They also make resume safe, and will let a group member check chunks that came from a third device.
+
+### 7.6 Receiving and resume
+
+Data is written to `.sharelink-<id>.part` in the destination folder, beside `.sharelink-<id>.journal`. The ID is derived from the peer, transfer and file index, so peers cannot disturb each other's files and long names still fit.
+
+- **Transfer ID:** derived with BLAKE3 from both device IDs and the manifest (paths, sizes, modified times). Sending the same unchanged files again therefore resumes by itself, and the sender needs no saved state.
+- **Journal:** a header with format version, peer ID, transfer ID, file index, modified time, size, chunk size and path, then one 44-byte record per chunk: chunk index (8), chunk hash (32), checksum (4, the start of the record's BLAKE3 hash). It is append-only. Everything from the first damaged or incomplete record on is dropped.
+- **Clean stop marker:** after flushing the data, a record with the highest possible index is added. The journal is trusted only if this is its last record.
+- **Locking:** the journal is locked while in use, so the same file cannot be received twice at once. If the same device starts the same transfer again, the new connection replaces the old one, which may be dead without the receiver knowing yet.
+- **Order of work:** verify the chunk, write it, then append the record.
+- **After a clean stop,** data and journal have been flushed, so the journal is trusted.
+- **After a crash,** the journal may be ahead of the data on disk. Recorded chunks are hashed again from the part file, and any mismatch is requested again. Chunks known to be missing are requested meanwhile. This avoids flushing the disk after every chunk.
+- **Completion:** check the final hash, flush, then rename into place without overwriting. Name conflicts get a numbered suffix.
+- **Changed source:** a different size or modified time gives a new transfer ID, so the file starts again. If the final hash does not match, the partial data is deleted, since it may mix two versions.
+- **Final hash on resume:** the sender reads the chunks the receiver already has and hashes them again. This costs disk reading but no network traffic.
+- Unfinished transfers are kept for 7 days, then removed after a notice.
+
+### 7.7 Receiver safety rules
+
+The receiver treats every field as hostile, even from a paired device.
+
+- Reject absolute paths, `..`, drive letters, NUL and paths that leave the receive folder through a link.
+- Rename names that are invalid on the platform, such as `CON` or trailing dots on Windows. Detect names that collide by case or Unicode form.
+- Check free disk space before accepting. Enforce declared sizes, file counts and message sizes.
+
+## 8. Relay and scaling
+
+- We run the unmodified `iroh-relay` server. It stores no user data, and relays only ciphertext.
+- **"Stateless" has a limit.** A relay holds live connections in memory, and both peers must be connected to the same relay. Two instances behind one load-balanced hostname could split a pair. **[verify, Phase 4]** We therefore scale by adding relays with separate URLs, and each device picks a home relay by latency.
+- Losing a relay drops only its live connections. Devices move to another relay, and transfers resume.
+- **Access control is required.** The server's default accepts everyone. It supports an allowlist, a shared token, or an HTTP check per connection. A shared token inside a public app can be extracted, so it suits private use only. See open question 2.
+- Relay traffic costs money per byte, so limits per device are needed before a public release.
+
+**Group transfers later.** Per-chunk hashes do not depend on which peer sends a chunk, so a receiver could ask several peers for different ranges. The transfer ID does depend on the pair of devices, so groups would need their own ID, added as a negotiated feature. v1 adds nothing else for this.
+
+## 9. Platform notes
+
+### 9.1 Linux
+
+- BLE goes through BlueZ. Wi-Fi Direct support varies by driver and network manager, and is not planned.
+- The credential store needs a Secret Service provider, which minimal desktops may lack.
+- Firewalls such as `ufw` and `firewalld` may block mDNS and incoming UDP.
+
+### 9.2 Windows
+
+- Windows Firewall prompts on first use. The installer should add a rule.
+- Unsigned installers trigger SmartScreen warnings. Signing needs a certificate.
+
+### 9.3 macOS
+
+- Local network access needs the user's permission, and mDNS counts as local network. Developer forum posts report the prompt does not always appear on macOS 15 and 26. Command-line tools can behave differently from apps.
+- Distribution outside the App Store needs an Apple Developer account, signing and notarization.
+- We plan no Wi-Fi Direct on macOS, as we know of no public API for it. **[verify, Phase 6]**
+
+### 9.4 Android
+
+- **Local network permission.** Apps targeting API 37 (Android 17) must hold `ACCESS_LOCAL_NETWORK`. It covers TCP, UDP and multicast, including native code. Refused UDP appears as `EPERM`.
+- **Wi-Fi Direct and hotspot** need `NEARBY_WIFI_DEVICES` from API 33. Expect a confirmation on the other device. **[verify, Phase 6]**
+- **Background work.** A `dataSync` foreground service is limited to 6 hours per 24 hours for apps targeting Android 15. The `connectedDevice` type fits device-to-device transfer better, but its use here must satisfy Google Play policy. **[verify, Phase 5]**
+- **"Automatic" has a limit.** An idle phone cannot receive unless the app is open, a foreground service with a visible notification is running, or a push service wakes it. v1 plans the first two.
+- **16 KB pages.** Native libraries must support 16 KB memory pages. NDK r28 does this by default. Google Play stops releasing updates without it from 2027-02-01.
+- Shared storage goes through system pickers, not paths, so the core must accept file descriptors.
+
+### 9.5 Bluetooth
+
+- iroh's own BLE documentation quotes about 100 kbit/s per connection. At that rate 1 MB takes about 80 seconds, and 1 GB about 22 hours.
+- BLE data transfer is therefore limited to small items (proposed limit: 1 MB) with a visible warning. For anything larger, the app uses BLE to exchange hotspot details and moves to Wi-Fi.
+- We found no permissively licensed Rust crate that clearly covers advertising on all four platforms. btleplug only scans and connects. Expect separate platform code.
+- BLE needs an application-level encrypted session, as iroh's custom transport interface is unstable. The design is decided in Phase 6.
+
+## 10. Open questions
+
+1. **What is Sharelink's license?** AGPL would allow the existing BLE transport. MIT or Apache would not. The answer also sets the CI license check.
+2. **Who runs the relays, and for whom?** Own devices only (an allowlist is enough), or the public (needs abuse limits and a budget)?
+3. **Must an idle Android phone accept transfers?** If so: a permanent notification, or Google's push service and a server to call it?
+4. **Is a 6-digit code needed over the internet,** or are QR and link enough? If needed, it requires a longer code and a mailbox server.
+5. **Which minimum versions?** Proposal: Android 10, Windows 10 22H2, macOS 13, Ubuntu 22.04.
+6. **Will the Android app go on Google Play?** This decides target API level and background options.
+7. **Is BLE data transfer worth building,** given its speed, or is BLE discovery plus hotspot enough? Recommendation: leave it out.
+
+## 11. Sources
+
+- iroh: [releases](https://github.com/n0-computer/iroh/releases), [1.0 announcement](https://www.iroh.computer/blog/v1), [release policy](https://docs.iroh.computer/about/release-policy), [relays](https://docs.iroh.computer/concepts/relays), [relay server](https://github.com/n0-computer/iroh/tree/main/iroh-relay), [discovery](https://docs.iroh.computer/concepts/discovery), [Bluetooth](https://docs.iroh.computer/transports/bluetooth), [Builder API](https://docs.rs/iroh/latest/iroh/endpoint/struct.Builder.html)
+- [iroh-blobs](https://github.com/n0-computer/iroh-blobs), [noq announcement](https://www.iroh.computer/blog/noq-announcement)
+- Crate versions and licenses: crates.io API, queried 2026-12-20
+- Pairing: [CPace draft](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/), [1Password/cpace](https://github.com/1Password/cpace), [spake2](https://docs.rs/crate/spake2/latest)
+- Android: [local network permission](https://developer.android.com/privacy-and-security/local-network-permission), [service types](https://developer.android.com/develop/background-work/services/fgs/service-types), [service timeouts](https://developer.android.com/develop/background-work/services/fgs/timeout), [Wi-Fi Direct](https://developer.android.com/develop/connectivity/wifi/wifi-direct), [16 KB pages](https://developer.android.com/guide/practices/page-sizes)
+- macOS: [TN3179, local network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) (read through search excerpts only)

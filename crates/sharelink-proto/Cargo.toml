@@ -1,0 +1,14 @@
+[package]
+name = "sharelink-proto"
+description = "Sharelink wire messages and formats. Performs no input or output."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost.workspace = true
+
+[lints]
+workspace = true

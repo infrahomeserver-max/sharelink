@@ -1,0 +1,372 @@
+//! Transfers between two nodes over real, encrypted local connections.
+
+use sharelink_net::{
+    Connection, Error, Inbound, IncomingOffer, Node, OnProgress, SecretKey, SourceFile, receive,
+    send,
+};
+use sharelink_proto::{
+    Body, ChunkHeader, FileEnd, FileEntry, Hello, ManifestPart, Offer, control_len, decode_control,
+    encode_control,
+};
+use sharelink_transfer::Layout;
+use std::fs;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+const MIB: usize = 1 << 20;
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("sharelink-net-{}-{n}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn file(&self, name: &str, size: usize) -> (SourceFile, Vec<u8>) {
+        let data: Vec<u8> = (0..size).map(|i| (i * 13 % 249) as u8).collect();
+        let path = self.0.join(name);
+        fs::write(&path, &data).unwrap();
+        (SourceFile::new(&path).unwrap(), data)
+    }
+
+    fn is_empty(&self) -> bool {
+        fs::read_dir(&self.0).unwrap().next().is_none()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn node() -> Node {
+    Node::start(SecretKey::generate(), false).await.unwrap()
+}
+
+fn address(node: &Node) -> SocketAddr {
+    let sockets = node.sockets();
+    let v4 = sockets.iter().find(|s| s.is_ipv4()).unwrap();
+    SocketAddr::from(([127, 0, 0, 1], v4.port()))
+}
+
+async fn accept(node: &Node) -> Inbound {
+    node.accept().await.unwrap().finish().await.unwrap()
+}
+
+/// Connects the first node to the second, and returns both ends.
+async fn link(from: &Node, to: &Node) -> (Connection, Connection) {
+    let addrs = [address(to)];
+    let (out, incoming) = tokio::join!(from.connect(to.id(), &addrs), accept(to));
+    match incoming {
+        Inbound::Transfer(conn) => (out.unwrap(), conn),
+        Inbound::Pairing(_) => panic!("expected a transfer"),
+    }
+}
+
+async fn yes(_: IncomingOffer) -> bool {
+    true
+}
+
+fn quiet() -> OnProgress {
+    Arc::new(|_| {})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_of_many_sizes_arrive_intact() {
+    let (src, dst) = (TempDir::new(), TempDir::new());
+    let (a, b) = (node().await, node().await);
+    let sizes = [0, 1, MIB, MIB + 1, 20 * MIB + 3];
+    let (files, data): (Vec<_>, Vec<_>) = sizes
+        .iter()
+        .map(|s| src.file(&format!("{s}.bin"), *s))
+        .unzip();
+    let (out, inc) = link(&a, &b).await;
+    let (sent, got) = tokio::join!(
+        send(&out, a.id(), &files, quiet()),
+        receive(&inc, &dst.0, yes, quiet())
+    );
+    sent.unwrap();
+    let paths = got.unwrap();
+    assert_eq!(paths.len(), sizes.len());
+    for (path, data) in paths.iter().zip(&data) {
+        assert!(fs::read(path).unwrap() == *data, "{}", path.display());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_connection_resumes_where_it_stopped() {
+    let (src, dst) = (TempDir::new(), TempDir::new());
+    let (a, b) = (node().await, node().await);
+    let (file, data) = src.file("big.bin", 40 * MIB);
+    let files = [file];
+
+    let (out, inc) = link(&a, &b).await;
+    let stored = Arc::new(AtomicU64::new(0));
+    let on_progress: OnProgress = {
+        let (inc, stored) = (inc.clone(), stored.clone());
+        Arc::new(move |p| {
+            stored.store(p.file_done, Ordering::SeqCst);
+            if p.file_done >= 15 * MIB as u64 {
+                inc.close(9u32.into(), b"simulated loss");
+            }
+        })
+    };
+    let (sent, got) = tokio::join!(
+        send(&out, a.id(), &files, quiet()),
+        receive(&inc, &dst.0, yes, on_progress)
+    );
+    assert!(sent.is_err() && got.is_err());
+    let stored = stored.load(Ordering::SeqCst);
+    assert!(stored >= 15 * MIB as u64 && stored < 40 * MIB as u64);
+
+    let (out, inc) = link(&a, &b).await;
+    let resent = Arc::new(AtomicU64::new(0));
+    let on_progress: OnProgress = {
+        let resent = resent.clone();
+        Arc::new(move |_| {
+            resent.fetch_add(MIB as u64, Ordering::SeqCst);
+        })
+    };
+    let (sent, got) = tokio::join!(
+        send(&out, a.id(), &files, quiet()),
+        receive(&inc, &dst.0, yes, on_progress)
+    );
+    sent.unwrap();
+    assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
+    assert_eq!(resent.load(Ordering::SeqCst), 40 * MIB as u64 - stored);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn declining_writes_nothing() {
+    let (src, dst) = (TempDir::new(), TempDir::new());
+    let (a, b) = (node().await, node().await);
+    let files = [src.file("a", 10).0];
+    let (out, inc) = link(&a, &b).await;
+    let no = |_: IncomingOffer| async { false };
+    let (sent, got) = tokio::join!(
+        send(&out, a.id(), &files, quiet()),
+        receive(&inc, &dst.0, no, quiet())
+    );
+    assert!(matches!(sent, Err(Error::Rejected(_))), "{sent:?}");
+    assert!(matches!(got, Err(Error::Rejected(_))), "{got:?}");
+    assert!(dst.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_with_the_wrong_key_is_not_connected() {
+    let (a, b) = (node().await, node().await);
+    let expected = SecretKey::generate().public();
+    let addrs = [address(&b)];
+    let connect = a.connect(expected, &addrs);
+    let accept = async { b.accept().await.unwrap().finish().await };
+    let (out, _) = tokio::join!(connect, accept);
+    assert!(matches!(out, Err(Error::Connection(_))));
+}
+
+/// Sends a message as a peer that follows no rules.
+async fn say(tx: &mut iroh::endpoint::SendStream, body: Body) {
+    tx.write_all(&encode_control(body).unwrap()).await.unwrap();
+}
+
+async fn hear(rx: &mut iroh::endpoint::RecvStream) -> Option<Body> {
+    let mut prefix = [0; 4];
+    rx.read_exact(&mut prefix).await.ok()?;
+    let mut bytes = vec![0; control_len(prefix).unwrap()];
+    rx.read_exact(&mut bytes).await.ok()?;
+    Some(decode_control(&bytes).unwrap())
+}
+
+async fn offer(tx: &mut iroh::endpoint::SendStream, path: &str, size: u64, claimed: u64) {
+    let hello = Hello {
+        minor: 7,
+        features: vec!["from-the-future".into()],
+        app_version: "test".into(),
+    };
+    say(tx, Body::Hello(hello)).await;
+    let offer = Offer {
+        transfer_id: vec![3; 16],
+        total_size: claimed,
+        file_count: 1,
+    };
+    say(tx, Body::Offer(offer)).await;
+    let files = vec![FileEntry {
+        index: 0,
+        path: path.into(),
+        size,
+        modified_ms: 0,
+        executable: false,
+        chunk_size: MIB as u32,
+    }];
+    say(tx, Body::ManifestPart(ManifestPart { files })).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hostile_offers_are_refused_before_the_user_is_asked() {
+    for (path, size, claimed) in [
+        ("../escape", 5, 5),
+        ("/etc/passwd", 5, 5),
+        ("a/../../b", 5, 5),
+        ("", 5, 5),
+        ("ok", 5, 6),
+        ("ok", u64::MAX, u64::MAX),
+    ] {
+        let dst = TempDir::new();
+        let (a, b) = (node().await, node().await);
+        let (out, inc) = link(&a, &b).await;
+        let asked = AtomicBool::new(false);
+        let decide = |_: IncomingOffer| async {
+            asked.store(true, Ordering::SeqCst);
+            true
+        };
+        let attack = async {
+            let (mut tx, _rx) = out.open_bi().await.unwrap();
+            offer(&mut tx, path, size, claimed).await;
+            out.closed().await;
+        };
+        let (got, ()) = tokio::join!(receive(&inc, &dst.0, decide, quiet()), attack);
+        assert!(got.is_err(), "{path:?}");
+        assert!(!asked.load(Ordering::SeqCst), "{path:?}");
+        assert!(dst.is_empty());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_chunk_is_asked_for_again() {
+    let dst = TempDir::new();
+    let (a, b) = (node().await, node().await);
+    let (out, inc) = link(&a, &b).await;
+    let data: Vec<u8> = (0..2 * MIB + 9).map(|i| (i % 241) as u8).collect();
+    let layout = Layout::from_peer(data.len() as u64, MIB as u32).unwrap();
+    let requests = Mutex::new(Vec::new());
+
+    let sender = async {
+        let (mut tx, mut rx) = out.open_bi().await.unwrap();
+        let size = data.len() as u64;
+        offer(&mut tx, "file", size, size).await;
+        while let Some(body) = hear(&mut rx).await {
+            let Body::Want(want) = body else {
+                if let Body::FileDone(done) = body {
+                    assert_eq!(done.error, "");
+                    out.close(0u32.into(), b"");
+                }
+                continue;
+            };
+            let first = requests.lock().unwrap().is_empty();
+            let wanted: Vec<u64> = want.ranges.iter().flat_map(|r| r.start..r.end).collect();
+            requests.lock().unwrap().push(wanted.clone());
+            for index in wanted {
+                let at = index as usize * MIB;
+                let mut chunk = data[at..data.len().min(at + MIB)].to_vec();
+                let header = ChunkHeader {
+                    transfer_id: [3; 16],
+                    file_index: 0,
+                    chunk_index: index,
+                    len: chunk.len() as u32,
+                    hash: layout.hash_chunk(index, &chunk),
+                };
+                if first && index == 1 {
+                    chunk[77] ^= 1;
+                }
+                let mut stream = out.open_uni().await.unwrap();
+                stream.write_all(&header.encode()).await.unwrap();
+                stream.write_all(&chunk).await.unwrap();
+                stream.finish().unwrap();
+            }
+            let hash = blake3::hash(&data).as_bytes().to_vec();
+            say(
+                &mut tx,
+                Body::FileEnd(FileEnd {
+                    file_index: 0,
+                    hash,
+                }),
+            )
+            .await;
+        }
+    };
+    let (got, ()) = tokio::join!(receive(&inc, &dst.0, yes, quiet()), sender);
+    assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
+    assert_eq!(*requests.lock().unwrap(), [vec![0, 1, 2], vec![1]]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_arrives_with_its_structure() {
+    let (src, dst) = (TempDir::new(), TempDir::new());
+    let root = src.0.join("photos");
+    fs::create_dir_all(root.join("2026/may")).unwrap();
+    fs::write(root.join("a.txt"), "a").unwrap();
+    fs::write(root.join("2026/may/b.txt"), "b").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/etc/passwd", root.join("link")).unwrap();
+
+    let (files, skipped) = SourceFile::collect(&root).unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(skipped.len(), usize::from(cfg!(unix)));
+    let (a, b) = (node().await, node().await);
+    let (out, inc) = link(&a, &b).await;
+    let (sent, got) = tokio::join!(
+        send(&out, a.id(), &files, quiet()),
+        receive(&inc, &dst.0, yes, quiet())
+    );
+    sent.unwrap();
+    got.unwrap();
+    assert_eq!(fs::read(dst.0.join("photos/a.txt")).unwrap(), b"a");
+    assert_eq!(fs::read(dst.0.join("photos/2026/may/b.txt")).unwrap(), b"b");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sending_again_replaces_a_connection_that_hangs() {
+    let dst = TempDir::new();
+    let (a, b) = (node().await, node().await);
+    let data = b"hello";
+
+    // The first sender starts, then stays connected without sending anything.
+    let (hung, hung_in) = link(&a, &b).await;
+    let folder = dst.0.clone();
+    let first =
+        tokio::spawn(async move { receive(&hung_in, &folder, yes, quiet()).await.map(|_| ()) });
+    let (mut hung_tx, mut hung_rx) = hung.open_bi().await.unwrap();
+    offer(&mut hung_tx, "file", 5, 5).await;
+    while !matches!(hear(&mut hung_rx).await, Some(Body::Want(_))) {}
+
+    let (out, inc) = link(&a, &b).await;
+    let sender = async {
+        let (mut tx, mut rx) = out.open_bi().await.unwrap();
+        offer(&mut tx, "file", 5, 5).await;
+        while !matches!(hear(&mut rx).await, Some(Body::Want(_))) {}
+        let hash = *blake3::hash(data).as_bytes();
+        let header = ChunkHeader {
+            transfer_id: [3; 16],
+            file_index: 0,
+            chunk_index: 0,
+            len: 5,
+            hash,
+        };
+        let mut stream = out.open_uni().await.unwrap();
+        stream.write_all(&header.encode()).await.unwrap();
+        stream.write_all(data).await.unwrap();
+        stream.finish().unwrap();
+        let hash = hash.to_vec();
+        say(
+            &mut tx,
+            Body::FileEnd(FileEnd {
+                file_index: 0,
+                hash,
+            }),
+        )
+        .await;
+        assert!(matches!(hear(&mut rx).await, Some(Body::FileDone(_))));
+        out.close(0u32.into(), b"");
+    };
+    let both = async { tokio::join!(receive(&inc, &dst.0, yes, quiet()), sender) };
+    let limit = std::time::Duration::from_secs(5);
+    let (got, ()) = tokio::time::timeout(limit, both).await.expect("too slow");
+    assert_eq!(fs::read(&got.unwrap()[0]).unwrap(), data);
+    assert!(first.await.unwrap().is_err());
+}

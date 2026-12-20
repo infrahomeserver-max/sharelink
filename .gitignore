@@ -1,4 +1,10 @@
+.toolchain/
 target/
+*.pem
+*.key
+*.p12
+*.pfx
+*.part
 build/
 .dart_tool/
 *.jks
@@ -6,3 +12,4 @@ build/
 .env*
 local.properties
 **/.cc-writes
+dist/

@@ -1,0 +1,333 @@
+//! The sending side of a transfer.
+
+use crate::control::Control;
+use crate::{
+    CLOSE_FAILED, CLOSE_NOT_PAIRED, CLOSE_REPLACED, Connection, EndpointId, Error, IN_FLIGHT,
+    OnProgress, Progress, Result,
+};
+use iroh::endpoint::ConnectionError;
+use sharelink_proto::{Body, ChunkHeader, ChunkRange, FileEnd, FileEntry, ManifestPart, Offer};
+use sharelink_transfer::{Hash, Layout};
+use std::fs::{File, Metadata};
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+use tokio::sync::mpsc;
+use tokio::task::{JoinSet, spawn_blocking};
+
+/// Keeps each manifest message well under the size limit.
+const ENTRIES_PER_PART: usize = 200;
+
+/// A local file to send, as it was when the transfer was prepared.
+#[derive(Debug, Clone)]
+pub struct SourceFile {
+    path: PathBuf,
+    name: String,
+    size: u64,
+    modified_ms: i64,
+}
+
+impl SourceFile {
+    pub fn new(path: &Path) -> Result<Self> {
+        let meta = std::fs::metadata(path)?;
+        if !meta.is_file() {
+            let e = std::io::Error::new(ErrorKind::InvalidInput, "only plain files can be sent");
+            return Err(e.into());
+        }
+        Ok(Self::with_name(path, file_name(path), &meta))
+    }
+
+    fn with_name(path: &Path, name: String, meta: &Metadata) -> Self {
+        Self {
+            path: path.into(),
+            name,
+            size: meta.len(),
+            modified_ms: modified_ms(meta),
+        }
+    }
+
+    /// Lists a file, or everything in a folder. Links and special files are
+    /// skipped, and returned separately. Empty folders are not sent.
+    pub fn collect(path: &Path) -> Result<(Vec<Self>, Vec<PathBuf>)> {
+        if !path.is_dir() {
+            return Ok((vec![Self::new(path)?], Vec::new()));
+        }
+        // Resolved first, so that "." has a name too.
+        let root = path.canonicalize()?;
+        let (mut files, mut skipped) = (Vec::new(), Vec::new());
+        let mut folders = vec![(root.clone(), file_name(&root))];
+        while let Some((folder, prefix)) = folders.pop() {
+            for entry in std::fs::read_dir(folder)? {
+                let path = entry?.path();
+                let name = format!("{prefix}/{}", file_name(&path));
+                let meta = std::fs::symlink_metadata(&path)?;
+                if meta.is_dir() {
+                    folders.push((path, name));
+                } else if meta.is_file() {
+                    files.push(Self::with_name(&path, name, &meta));
+                } else {
+                    skipped.push(path);
+                }
+            }
+        }
+        // A fixed order gives the same transfer ID next time.
+        files.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok((files, skipped))
+    }
+
+    fn check_unchanged(&self, file: &File) -> Result<()> {
+        let meta = file.metadata()?;
+        if meta.len() != self.size || modified_ms(&meta) != self.modified_ms {
+            return Err(Error::SourceChanged(self.name.clone()));
+        }
+        Ok(())
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+fn modified_ms(meta: &Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// The same files between the same devices give the same ID, so sending them
+/// again resumes an unfinished transfer.
+fn transfer_id(from: EndpointId, to: EndpointId, files: &[SourceFile]) -> [u8; 16] {
+    let mut hasher = blake3::Hasher::new_derive_key("sharelink 2026-12-20 transfer id v1");
+    hasher.update(from.as_bytes());
+    hasher.update(to.as_bytes());
+    for f in files {
+        hasher.update(&(f.name.len() as u64).to_le_bytes());
+        hasher.update(f.name.as_bytes());
+        hasher.update(&f.size.to_le_bytes());
+        hasher.update(&f.modified_ms.to_le_bytes());
+    }
+    let mut id = [0; 16];
+    hasher.finalize_xof().fill(&mut id);
+    id
+}
+
+/// Sends files over a connection, and returns once the receiver has them all.
+pub async fn send(
+    conn: &Connection,
+    me: EndpointId,
+    files: &[SourceFile],
+    on_progress: OnProgress,
+) -> Result<()> {
+    let mut result = send_inner(conn, me, files, on_progress).await;
+    // If the receiver ended the transfer on purpose, trying again is no use.
+    if let (Err(Error::Connection(_)), Some(ConnectionError::ApplicationClosed(close))) =
+        (&result, conn.close_reason())
+    {
+        match u64::from(close.error_code) {
+            CLOSE_FAILED => result = Err(Error::Peer("the transfer failed there".into())),
+            CLOSE_NOT_PAIRED => result = Err(Error::Rejected("not paired".into())),
+            CLOSE_REPLACED => {
+                result = Err(Error::Rejected("a newer attempt took over".into()));
+            }
+            _ => {}
+        }
+    }
+    match &result {
+        Ok(()) => conn.close(0u32.into(), b"done"),
+        Err(_) => conn.close((CLOSE_FAILED as u32).into(), b"failed"),
+    }
+    result
+}
+
+async fn send_inner(
+    conn: &Connection,
+    me: EndpointId,
+    files: &[SourceFile],
+    on_progress: OnProgress,
+) -> Result<()> {
+    let id = transfer_id(me, conn.remote_id(), files);
+    let (tx, rx) = conn.open_bi().await.map_err(Error::connection)?;
+    let mut control = Control { tx, rx };
+
+    control.send_hello().await?;
+    control
+        .send(Body::Offer(Offer {
+            transfer_id: id.to_vec(),
+            total_size: files.iter().map(|f| f.size).sum(),
+            file_count: files.len() as u32,
+        }))
+        .await?;
+    let entries: Vec<FileEntry> = files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| FileEntry {
+            index: i as u32,
+            path: f.name.clone(),
+            size: f.size,
+            modified_ms: f.modified_ms,
+            executable: false,
+            chunk_size: Layout::for_size(f.size).chunk_size(),
+        })
+        .collect();
+    for part in entries.chunks(ENTRIES_PER_PART) {
+        let files = part.to_vec();
+        control
+            .send(Body::ManifestPart(ManifestPart { files }))
+            .await?;
+    }
+
+    control.expect_hello().await?;
+    match control.next().await? {
+        Body::Accept(_) => {}
+        Body::Reject(reason) => return Err(Error::Rejected(reason.text)),
+        _ => return Err(Error::Protocol("expected an answer to the offer")),
+    }
+    for (i, file) in files.iter().enumerate() {
+        send_file(conn, &mut control, id, i as u32, file, &on_progress).await?;
+    }
+    Ok(())
+}
+
+async fn send_file(
+    conn: &Connection,
+    control: &mut Control,
+    transfer_id: [u8; 16],
+    file_index: u32,
+    source: &SourceFile,
+    on_progress: &OnProgress,
+) -> Result<()> {
+    let layout = Layout::for_size(source.size);
+    let mut file = File::open(&source.path)?;
+    source.check_unchanged(&file)?;
+    let mut hashes = vec![None; layout.chunk_count() as usize];
+
+    // The receiver asks again if a chunk arrived damaged.
+    loop {
+        let want = match control.next().await? {
+            Body::Want(want) if want.file_index == file_index => want,
+            Body::FileDone(done) if done.file_index == file_index => {
+                return match done.error.is_empty() {
+                    true => Ok(()),
+                    false => Err(Error::Peer(done.error)),
+                };
+            }
+            _ => return Err(Error::Protocol("unexpected message during a file")),
+        };
+        check_ranges(&want.ranges, layout.chunk_count())?;
+        let wanted: u64 = want.ranges.iter().map(|r| r.end - r.start).sum();
+        let mut done = source
+            .size
+            .saturating_sub(wanted * u64::from(layout.chunk_size()));
+
+        let (tx, mut rx) = mpsc::channel::<(u64, Hash, Vec<u8>)>(2);
+        let reader = spawn_blocking(move || read_chunks(file, layout, &want.ranges, hashes, &tx));
+
+        let mut streams = JoinSet::new();
+        while let Some((chunk_index, hash, data)) = rx.recv().await {
+            if streams.len() >= IN_FLIGHT {
+                done += joined(streams.join_next().await)?;
+                report(on_progress, file_index, done, source.size);
+            }
+            let conn = conn.clone();
+            let header = ChunkHeader {
+                transfer_id,
+                file_index,
+                chunk_index,
+                len: data.len() as u32,
+                hash,
+            };
+            streams.spawn(async move {
+                let len = data.len() as u64;
+                let mut stream = conn.open_uni().await.map_err(Error::connection)?;
+                stream
+                    .write_all(&header.encode())
+                    .await
+                    .map_err(Error::connection)?;
+                stream
+                    .write_chunk(data.into())
+                    .await
+                    .map_err(Error::connection)?;
+                stream.finish().map_err(Error::connection)?;
+                Ok::<u64, Error>(len)
+            });
+        }
+        while !streams.is_empty() {
+            done += joined(streams.join_next().await)?;
+            report(on_progress, file_index, done, source.size);
+        }
+
+        (file, hashes) = reader.await.map_err(Error::connection)??;
+        source.check_unchanged(&file)?;
+        let all: Option<Vec<Hash>> = hashes.iter().copied().collect();
+        let all = all.ok_or(Error::Protocol("internal: chunk hash missing"))?;
+        control
+            .send(Body::FileEnd(FileEnd {
+                file_index,
+                hash: layout.file_hash(&all)?.to_vec(),
+            }))
+            .await?;
+    }
+}
+
+fn joined(next: Option<std::result::Result<Result<u64>, tokio::task::JoinError>>) -> Result<u64> {
+    next.map_or(Ok(0), |r| r.map_err(Error::connection)?)
+}
+
+fn report(on_progress: &OnProgress, file_index: u32, done: u64, size: u64) {
+    on_progress(Progress {
+        file_index,
+        file_done: done.min(size),
+        file_size: size,
+    });
+}
+
+fn check_ranges(ranges: &[ChunkRange], count: u64) -> Result<()> {
+    let mut at = 0;
+    for r in ranges {
+        if r.start < at || r.start >= r.end || r.end > count {
+            return Err(Error::Protocol("invalid chunk range"));
+        }
+        at = r.end;
+    }
+    Ok(())
+}
+
+type ReadState = (File, Vec<Option<Hash>>);
+
+/// Reads the wanted chunks in order, then hashes any others, which the file
+/// hash also needs.
+fn read_chunks(
+    mut file: File,
+    layout: Layout,
+    ranges: &[ChunkRange],
+    mut hashes: Vec<Option<Hash>>,
+    tx: &mpsc::Sender<(u64, Hash, Vec<u8>)>,
+) -> Result<ReadState> {
+    for index in ranges.iter().flat_map(|r| r.start..r.end) {
+        let data = read_chunk(&mut file, layout, index)?;
+        let hash = layout.hash_chunk(index, &data);
+        hashes[index as usize] = Some(hash);
+        if tx.blocking_send((index, hash, data)).is_err() {
+            return Err(Error::Connection("sending stopped".into()));
+        }
+    }
+    for (i, slot) in hashes.iter_mut().enumerate() {
+        if slot.is_none() {
+            let data = read_chunk(&mut file, layout, i as u64)?;
+            *slot = Some(layout.hash_chunk(i as u64, &data));
+        }
+    }
+    Ok((file, hashes))
+}
+
+fn read_chunk(file: &mut File, layout: Layout, index: u64) -> Result<Vec<u8>> {
+    let len = layout
+        .chunk_len(index)
+        .ok_or(Error::Protocol("invalid chunk range"))?;
+    let mut data = vec![0; len as usize];
+    file.seek(SeekFrom::Start(layout.offset(index)))?;
+    file.read_exact(&mut data)?;
+    Ok(data)
+}

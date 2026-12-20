@@ -1,0 +1,347 @@
+//! Command-line tool for sending files between paired devices on one network.
+
+use clap::{Parser, Subcommand};
+use sharelink_core::{Store, send_until_done};
+use sharelink_net::{
+    Attempt, EndpointId, Inbound, IncomingOffer, Invite, Node, OnProgress, PairRequest,
+    PairedDevice, SourceFile, answer_pairing, pair_by_code, pair_by_link, receive, refuse_unpaired,
+};
+use std::error::Error;
+use std::io::Write;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::task::JoinSet;
+
+type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
+
+/// Only one question is asked at a time.
+static PROMPT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[derive(Parser)]
+#[command(
+    version,
+    about = "Send files between your devices on the same network, encrypted"
+)]
+struct Args {
+    /// Folder holding this device's key and its list of paired devices
+    #[arg(long, global = true)]
+    identity: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Show this device's ID
+    Id,
+    /// Pair with a device. Without options, shows a link for the other device
+    Pair {
+        /// Link shown by the other device
+        link: Option<Invite>,
+        /// Pair by comparing a code, with a device that is running `pair`
+        #[arg(long, conflicts_with = "link")]
+        with: Option<EndpointId>,
+        /// Name the other device will see
+        #[arg(long)]
+        name: Option<String>,
+        /// Address of the other device, if it is not found automatically
+        #[arg(long)]
+        addr: Option<SocketAddr>,
+    },
+    /// List paired devices
+    Devices,
+    /// Remove a paired device, by name or ID
+    Unpair { device: String },
+    /// Wait for files from paired devices
+    Receive {
+        /// Folder to save files in
+        folder: PathBuf,
+        /// Accept everything from paired devices without asking
+        #[arg(long)]
+        yes: bool,
+        /// Stop after one complete transfer
+        #[arg(long)]
+        once: bool,
+    },
+    /// Send files or folders. Run the same command again to resume
+    Send {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+        /// Name or ID of the receiving device
+        #[arg(long)]
+        to: String,
+        /// Address of the device, if it is not found automatically
+        #[arg(long)]
+        addr: Option<SocketAddr>,
+    },
+}
+
+#[tokio::main]
+async fn main() {
+    let code = match run(Args::parse()).await {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            1
+        }
+    };
+    // Returning would wait for a question that is still open.
+    std::process::exit(code);
+}
+
+async fn run(args: Args) -> Result<()> {
+    let folder = match args.identity {
+        Some(folder) => folder,
+        None => Store::default_folder().ok_or("no home folder found. Use --identity")?,
+    };
+    let store = Store::open(&folder)?;
+    match &args.command {
+        Command::Id => {
+            println!("{}", store.key()?.public());
+            return Ok(());
+        }
+        Command::Devices => {
+            for device in store.devices()? {
+                println!("{}  {}", device.id, device.name);
+            }
+            return Ok(());
+        }
+        Command::Unpair { device } => {
+            let device = store.find(device)?;
+            store.remove(device.id)?;
+            println!("Removed {}. Remove this device there too.", device.name);
+            return Ok(());
+        }
+        _ => {}
+    }
+
+    let node = Node::start(store.key()?, true).await?;
+    let work = async {
+        match args.command {
+            Command::Pair {
+                link,
+                with,
+                name,
+                addr,
+            } => {
+                let name = name.unwrap_or_else(default_name);
+                let device = match (link, with) {
+                    (Some(link), _) => join_by_link(&node, &name, link, addr).await?,
+                    (None, Some(id)) => join_by_code(&node, &name, id, addr).await?,
+                    (None, None) => show_link(&node, &name).await?,
+                };
+                println!("Paired with {}.", device.name);
+                Ok(store.add(device)?)
+            }
+            Command::Receive { folder, yes, once } => {
+                receive_all(&node, &store, &folder, yes, once).await
+            }
+            Command::Send { paths, to, addr } => {
+                send_paths(&node, store.find(&to)?, &paths, addr).await
+            }
+            Command::Id | Command::Devices | Command::Unpair { .. } => Ok(()),
+        }
+    };
+    tokio::pin!(work);
+    let result = tokio::select! {
+        result = &mut work => result,
+        _ = tokio::signal::ctrl_c() => {
+            eprintln!("\nStopping. An unfinished transfer resumes when sent again.");
+            // Ends transfers with an error, which makes them save their state.
+            node.close().await;
+            let _ = tokio::time::timeout(Duration::from_secs(5), work).await;
+            return Err("stopped".into());
+        }
+    };
+    node.close().await;
+    result
+}
+
+async fn join_by_link(
+    node: &Node,
+    name: &str,
+    mut link: Invite,
+    addr: Option<SocketAddr>,
+) -> Result<PairedDevice> {
+    link.addrs.extend(addr);
+    let conn = node.connect_to_pair(link.id, &link.addrs).await?;
+    eprintln!("Confirm on the other device.");
+    Ok(pair_by_link(&conn, node.id(), name, &link).await?)
+}
+
+async fn join_by_code(
+    node: &Node,
+    name: &str,
+    id: EndpointId,
+    addr: Option<SocketAddr>,
+) -> Result<PairedDevice> {
+    let addrs: Vec<SocketAddr> = addr.into_iter().collect();
+    let conn = node.connect_to_pair(id, &addrs).await?;
+    Ok(pair_by_code(&conn, node.id(), name, confirm_pairing).await?)
+}
+
+async fn show_link(node: &Node, name: &str) -> Result<PairedDevice> {
+    let invite = Invite::new(node.id(), node.addresses())?;
+    let open = invite.open();
+    node.allow_pairing(true);
+    print_sockets(node);
+    println!("On the other device, run `sharelink pair` with this link within 5 minutes.");
+    println!("Anyone who has it can ask to pair, so share it privately:\n\n{invite}\n");
+    println!("Or run: sharelink pair --with {}", node.id());
+    while let Some(attempt) = node.accept().await {
+        match attempt.finish().await {
+            Ok(Inbound::Pairing(conn)) => {
+                let me = node.id();
+                match answer_pairing(&conn, me, name, Some(&open), confirm_pairing).await {
+                    Ok(device) => return Ok(device),
+                    Err(e) => eprintln!("Pairing failed: {e}"),
+                }
+            }
+            Ok(Inbound::Transfer(conn)) => refuse_unpaired(&conn),
+            Err(e) => eprintln!("{e}"),
+        }
+    }
+    Err("stopped".into())
+}
+
+async fn confirm_pairing(request: PairRequest) -> bool {
+    let name = request.device.name;
+    match request.code {
+        Some(code) => {
+            println!("\nCode: {code}\n");
+            ask(format!("Does \"{name}\" show exactly the same code?")).await
+        }
+        None => ask(format!("Pair with \"{name}\"?")).await,
+    }
+}
+
+async fn send_paths(
+    node: &Node,
+    to: PairedDevice,
+    paths: &[PathBuf],
+    addr: Option<SocketAddr>,
+) -> Result<()> {
+    let mut files = Vec::new();
+    for path in paths {
+        let (found, skipped) =
+            SourceFile::collect(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        files.extend(found);
+        for path in skipped {
+            eprintln!("Skipped {}: not a plain file", path.display());
+        }
+    }
+    if files.is_empty() {
+        return Err("there are no files to send".into());
+    }
+    eprintln!("Connecting to {}...", to.name);
+    let addrs: Vec<SocketAddr> = addr.into_iter().collect();
+    let start = Instant::now();
+    send_until_done(node, to.id, &addrs, &files, progress(), |e| {
+        eprintln!("\n{e}. Trying again...");
+    })
+    .await?;
+    eprintln!("\nSent in {:.1} s.", start.elapsed().as_secs_f64());
+    Ok(())
+}
+
+async fn receive_all(
+    node: &Node,
+    store: &Store,
+    folder: &Path,
+    yes: bool,
+    once: bool,
+) -> Result<()> {
+    if !folder.is_dir() {
+        return Err(format!("{} is not a folder", folder.display()).into());
+    }
+    print_sockets(node);
+    let mut transfers = JoinSet::new();
+    loop {
+        tokio::select! {
+            attempt = node.accept() => {
+                let Some(attempt) = attempt else { break };
+                let (store, folder) = (store.clone(), folder.to_path_buf());
+                // Separate tasks, so one device cannot hold up the others.
+                transfers.spawn(async move { receive_one(attempt, &store, &folder, yes).await });
+            }
+            Some(done) = transfers.join_next() => match done? {
+                Ok(()) if once => return Ok(()),
+                Ok(()) => {}
+                Err(e) => eprintln!("\nTransfer failed: {e}"),
+            },
+        }
+    }
+    // Closed while transfers were running. Let them save their state.
+    while transfers.join_next().await.is_some() {}
+    Ok(())
+}
+
+async fn receive_one(attempt: Attempt, store: &Store, folder: &Path, yes: bool) -> Result<()> {
+    let Inbound::Transfer(conn) = attempt.finish().await? else {
+        return Err("unexpected pairing request".into());
+    };
+    let id = conn.remote_id();
+    let Some(device) = store.devices()?.into_iter().find(|d| d.id == id) else {
+        refuse_unpaired(&conn);
+        return Err(format!("refused {id}, which is not paired").into());
+    };
+    let decide = async |offer| yes || accept_offer(&device.name, offer).await;
+    for path in receive(&conn, folder, decide, progress()).await? {
+        println!("\nSaved {}", path.display());
+    }
+    Ok(())
+}
+
+async fn accept_offer(from: &str, offer: IncomingOffer) -> bool {
+    let mut text = format!("\n{from} wants to send {} bytes:\n", offer.total_size);
+    for (name, size) in offer.files.iter().take(20) {
+        // Escaped, since a name could contain terminal control codes.
+        text += &format!("  {} ({size} bytes)\n", name.escape_debug());
+    }
+    if offer.files.len() > 20 {
+        text += &format!("  and {} more\n", offer.files.len() - 20);
+    }
+    ask(text + "Accept?").await
+}
+
+async fn ask(question: String) -> bool {
+    let _turn = PROMPT.lock().await;
+    print!("{question} [y/N] ");
+    let _ = std::io::stdout().flush();
+    let answer = tokio::task::spawn_blocking(|| {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).map(|_| line)
+    });
+    matches!(answer.await, Ok(Ok(line)) if line.trim().eq_ignore_ascii_case("y"))
+}
+
+fn print_sockets(node: &Node) {
+    for socket in node.sockets() {
+        println!("Listening on {socket}");
+    }
+}
+
+fn progress() -> OnProgress {
+    let last = Mutex::new(Instant::now());
+    Arc::new(move |p| {
+        let Ok(mut last) = last.lock() else { return };
+        if p.file_done == p.file_size || last.elapsed() > Duration::from_millis(200) {
+            *last = Instant::now();
+            let percent = p.file_done as f64 * 100.0 / p.file_size.max(1) as f64;
+            eprint!("\rFile {}: {percent:.0}%   ", p.file_index + 1);
+        }
+    })
+}
+
+fn default_name() -> String {
+    let from_env = ["HOSTNAME", "COMPUTERNAME"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok());
+    from_env
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "computer".into())
+}

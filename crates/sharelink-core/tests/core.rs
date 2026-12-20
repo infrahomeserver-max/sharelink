@@ -1,0 +1,146 @@
+use sharelink_core::{Store, send_until_done};
+use sharelink_net::{
+    Connection, Error, Inbound, Node, OnProgress, PairedDevice, SecretKey, SourceFile, receive,
+    refuse_unpaired,
+};
+use std::fs;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("sharelink-core-{}-{n}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn device(name: &str) -> PairedDevice {
+    PairedDevice {
+        id: SecretKey::generate().public(),
+        name: name.into(),
+    }
+}
+
+#[test]
+fn key_and_devices_are_kept() {
+    let dir = TempDir::new();
+    let store = Store::open(&dir.0).unwrap();
+    let key = store.key().unwrap();
+    assert_eq!(store.key().unwrap().to_bytes(), key.to_bytes());
+
+    let (phone, laptop) = (device("phone"), device("laptop"));
+    store.add(phone.clone()).unwrap();
+    store.add(laptop.clone()).unwrap();
+    assert_eq!(store.find("phone").unwrap(), phone);
+    assert_eq!(store.find(&laptop.id.to_string()).unwrap(), laptop);
+    store.remove(phone.id).unwrap();
+    assert!(!store.is_paired(phone.id).unwrap());
+    assert!(store.is_paired(laptop.id).unwrap());
+    assert!(store.find("phone").is_err());
+
+    store.add(device("laptop")).unwrap();
+    assert!(store.find("laptop").is_err(), "the name is not unique");
+}
+
+#[test]
+fn a_name_cannot_add_a_device() {
+    let dir = TempDir::new();
+    let store = Store::open(&dir.0).unwrap();
+    let extra = device("x");
+    store
+        .add(device(&format!("evil\n{}\tfriend", extra.id)))
+        .unwrap();
+    assert_eq!(store.devices().unwrap().len(), 1);
+    assert!(!store.is_paired(extra.id).unwrap());
+}
+
+#[test]
+fn a_damaged_list_is_an_error_and_not_an_empty_list() {
+    let dir = TempDir::new();
+    let store = Store::open(&dir.0).unwrap();
+    fs::write(dir.0.join("devices"), "nonsense").unwrap();
+    assert!(store.devices().is_err());
+    assert!(store.add(device("a")).is_err());
+}
+
+async fn node() -> (Node, [SocketAddr; 1]) {
+    let node = Node::start(SecretKey::generate(), false).await.unwrap();
+    let sockets = node.sockets();
+    let port = sockets.iter().find(|s| s.is_ipv4()).unwrap().port();
+    (node, [SocketAddr::from(([127, 0, 0, 1], port))])
+}
+
+async fn accept(node: &Node) -> Connection {
+    match node.accept().await.unwrap().finish().await.unwrap() {
+        Inbound::Transfer(conn) => conn,
+        Inbound::Pairing(_) => panic!("expected a transfer"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sending_continues_by_itself_after_losing_the_connection() {
+    let (src, dst) = (TempDir::new(), TempDir::new());
+    let path = src.0.join("big.bin");
+    let data: Vec<u8> = (0..30 << 20).map(|i: u32| (i % 247) as u8).collect();
+    fs::write(&path, &data).unwrap();
+    let files = [SourceFile::new(&path).unwrap()];
+    let ((a, _), (b, addrs)) = (node().await, node().await);
+    let retries = AtomicU32::new(0);
+
+    let sender = send_until_done(&a, b.id(), &addrs, &files, Arc::new(|_| {}), |_| {
+        retries.fetch_add(1, Ordering::Relaxed);
+    });
+    let receiver = async {
+        for limit in [10u64 << 20, 20 << 20] {
+            let conn = accept(&b).await;
+            let on_progress: OnProgress = {
+                let conn = conn.clone();
+                Arc::new(move |p| {
+                    if p.file_done >= limit {
+                        conn.close(9u32.into(), b"simulated loss");
+                    }
+                })
+            };
+            let lost = receive(&conn, &dst.0, |_| async { true }, on_progress).await;
+            assert!(lost.is_err());
+        }
+        let conn = accept(&b).await;
+        receive(&conn, &dst.0, |_| async { true }, Arc::new(|_| {})).await
+    };
+    let (sent, got) = tokio::join!(sender, receiver);
+    sent.unwrap();
+    assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
+    assert_eq!(retries.load(Ordering::Relaxed), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unpaired_sender_is_refused_and_does_not_retry() {
+    let src = TempDir::new();
+    let path = src.0.join("a");
+    fs::write(&path, "a").unwrap();
+    let files = [SourceFile::new(&path).unwrap()];
+    let ((a, _), (b, addrs)) = (node().await, node().await);
+    let sender = send_until_done(&a, b.id(), &addrs, &files, Arc::new(|_| {}), |_| {
+        panic!("must not retry")
+    });
+    let receiver = async {
+        let conn = accept(&b).await;
+        refuse_unpaired(&conn);
+        conn.closed().await;
+    };
+    let (sent, ()) = tokio::join!(sender, receiver);
+    assert!(matches!(sent, Err(Error::Rejected(_))), "{sent:?}");
+}

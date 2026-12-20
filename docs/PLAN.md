@@ -1,0 +1,213 @@
+# Sharelink plan
+
+Status: draft 1, 2026-12-20. Design details are in [SPEC.md](SPEC.md).
+
+## Approved scope (2026-12-20)
+
+The owner approved same-Wi-Fi transfer, pairing and resume (Phases 0 to 3), then the app (Phase 5) and the phone hotspot (Phase 6, step 2). Phase 4, the internet relay, is on hold. Until it is approved, devices connect only on a local network, and tests that need a relay do not apply.
+
+## Progress (2026-12-20)
+
+Tested on Linux in the sandbox only. Windows, macOS, Android and real networks are untested.
+
+| Phase | Done | Still open |
+|---|---|---|
+| 0 | Workspace, CI file, toolchains | First CI run (needs a push), Android build, license check in CI |
+| 1 | Command-line transfer, damaged chunks, hostile paths | Tests on two real machines: mDNS, speed against `iperf3`, packet capture. Parser fuzzing |
+| 2 | Links, 6-digit comparison, device list, unpairing, refusing unpaired devices | Private discovery records, OS credential store, QR image (comes with the app), security review |
+| 3 | Resume, crash recovery, automatic reconnecting, folders | Full disk test, 100,000 small files, free space check, cleanup of old transfers, pause |
+| 5, 6 | Not started | Everything |
+
+## How phases work
+
+- A phase is finished when its acceptance tests pass and the owner agrees. The next phase does not start before that.
+- Each phase begins by listing the dependencies and network hosts it needs, with reasons, for approval.
+- Tests are marked **auto** (runs in CI), **sandbox** (runs in this environment) or **device** (the owner runs it on real hardware).
+- CI runs only after the owner pushes. Until then, Windows, macOS and Android results are unknown and are reported that way.
+
+## Phase 0: specification, repository and CI skeleton
+
+**Goal:** an agreed design and an empty project that builds everywhere.
+
+Work:
+
+- Agree on SPEC.md, and answer open questions 1 (license) and 2 (relay users).
+- Make a Rust toolchain available. None is visible in the sandbox, and iroh 1.7.0 needs Rust 1.91 or later.
+- Create the Cargo workspace:
+  - `sharelink-proto`: messages, formats, versions. No input or output.
+  - `sharelink-transfer`: chunks, hashing, journal, resume.
+  - `sharelink-net`: the only crate that uses iroh.
+  - `sharelink-core`: pairing, device list, public interface.
+  - `sharelink-cli`: command-line tool.
+- GitHub Actions on Linux, Windows and macOS: format, lint, test. Also an Android arm64 build of the core.
+- A dependency license and advisory check, a committed `Cargo.lock`, and workflow actions pinned to commit hashes.
+- Extend `.gitignore` to cover key and certificate files.
+
+Acceptance:
+
+- [ ] SPEC.md and PLAN.md approved by the owner.
+- [ ] auto: the empty workspace builds and passes checks on Linux, Windows and macOS.
+- [ ] auto: the core builds for Android arm64.
+- [ ] auto: a test change that adds a forbidden license fails CI.
+
+## Phase 1: command-line transfer, Linux to Linux, same Wi-Fi
+
+**Goal:** prove the transport and chunk protocol, and measure speed early.
+
+Work:
+
+- `sharelink id`, `sharelink receive <folder>` and `sharelink send <file> --to <device-id>`.
+- iroh without n0 presets, relays or lookups, and with mDNS discovery.
+- `Hello`, manifest, chunk streams, hash check on arrival, safe file names, rename on completion.
+- The connection is encrypted and authenticated from this first version. The device ID is typed by hand, as pairing comes next.
+
+Acceptance:
+
+- [ ] sandbox: two processes in one command transfer 0-byte, 1-byte, 1 MiB, 1 MiB + 1 byte and 1 GiB files with matching BLAKE3 hashes.
+- [ ] sandbox: a deliberately damaged chunk is rejected and fetched again.
+- [ ] auto: hostile paths (`../x`, absolute, links, reserved names) never write outside the receive folder.
+- [ ] auto: fuzz tests of the message and header parsers run without a crash.
+- [ ] device: two Linux machines find each other by mDNS and transfer a 1 GiB file.
+- [ ] device: median of 5 runs reaches at least 80% of `iperf3` TCP on the same link, with nothing else running.
+- [ ] device: a packet capture shows no traffic to any host other than the two machines.
+
+**Decision point:** if the speed target is missed, profile first. If QUIC itself is the limit, consider a TCP and TLS data path for local networks before going further.
+
+## Phase 2: pairing and encryption policy
+
+**Goal:** pair once, then connect automatically. Refuse everyone else.
+
+Work:
+
+- QR and link pairing, and 6-digit pairing for nearby devices.
+- Key storage, device list, unpairing, and rejection of unknown devices.
+- Discovery records with rotating tags in place of the device ID.
+
+Acceptance:
+
+- [ ] auto: both pairing methods succeed, and then reconnect with no further input.
+- [ ] auto: a device that was never paired, or has been unpaired, is refused before any transfer message is read.
+- [ ] auto: a test attacker between the two devices cannot complete either pairing method.
+- [ ] auto: if either user declines, neither device stores the other.
+- [ ] auto: a used or expired QR secret is refused.
+- [ ] device: captured mDNS records contain no fixed identifier across two time windows.
+- [ ] The pairing code gets a separate security review before Phase 3.
+
+## Phase 3: resume
+
+**Goal:** no interruption costs more than the chunks in flight.
+
+Work: journal, `Want` ranges, recovery after a crash, changed source files, folders, pause and cancel, cleanup of old transfers.
+
+Acceptance:
+
+- [ ] auto: kill the receiver at 100 random points. Every transfer completes with the right hash.
+- [ ] auto: the same for the sender.
+- [ ] auto: after a clean stop, the data sent again is at most the chunks in flight.
+- [ ] auto: a cut-off journal, a damaged journal and a damaged part file all recover.
+- [ ] auto: a source file changed during the pause never produces a mixed result.
+- [ ] auto: a full disk gives a clear error, and the transfer resumes once space is free.
+- [ ] sandbox: a folder of 100,000 small files completes, with memory use recorded.
+- [ ] device: turn Wi-Fi off for 60 seconds during a transfer. It continues without user action.
+
+## Phase 4: internet and relay
+
+**Goal:** connect paired devices anywhere, and switch paths during a transfer.
+
+Work:
+
+- Run `iroh-relay` on a host the owner provides, with access control on.
+- Relay list, home relay choice, direct connection attempts, path events shown in the CLI.
+- Check the assumptions marked Phase 4 in the spec: path preference, migration, and relays behind one hostname.
+- A short operator guide for the relay.
+
+Acceptance:
+
+- [ ] auto: transfer through a local relay with direct paths disabled.
+- [ ] device: transfer between a home network and a phone hotspot, with the chosen path reported.
+- [ ] device: start over the relay, then join the same Wi-Fi. The transfer moves to the local path without restarting.
+- [ ] device: with UDP blocked, the transfer completes through the relay.
+- [ ] device: stop the relay in use. Devices move to the second relay and the transfer resumes.
+- [ ] auto: a device without permission is refused by the relay.
+- [ ] auto: relay logs and a capture at the relay contain no file names or contents.
+- [ ] device: connection time meets target N2 over 20 attempts.
+
+## Phase 5: Flutter UI
+
+**Goal:** an app people can use on all four platforms.
+
+Work:
+
+- **First, an Android trial:** the core running on a phone, with permissions, a background transfer and the 16 KB page check. This carries the most risk in the phase.
+- Bridge interface: commands in, a stream of events out. No protocol logic in Dart.
+- Screens: devices, pairing, send, incoming request, progress, history, settings.
+- Share sheet on Android, and drag and drop on desktop.
+
+Acceptance:
+
+- [ ] auto: app builds for Linux, Windows, macOS and Android.
+- [ ] auto: native Android libraries pass the 16 KB alignment check.
+- [ ] device: all pairs among the four platforms can pair, and transfer in both directions.
+- [ ] device: an Android transfer lasting 30 minutes completes with the screen off.
+- [ ] device: refusing each permission gives a clear explanation and no crash.
+- [ ] device: a first-time user pairs and sends a file in under 2 minutes without help.
+
+## Phase 6: Bluetooth and Wi-Fi Direct
+
+**Goal:** connect nearby devices that share no network.
+
+Work, in this order, stopping when the remaining value is too low:
+
+1. BLE discovery of paired devices.
+2. Android hotspot for Android to desktop, with details exchanged over encrypted BLE.
+3. Wi-Fi Direct for Android to Android.
+4. BLE data for small items, only if open question 7 says yes.
+
+Acceptance:
+
+- [ ] device: paired devices with Wi-Fi unconnected see each other within 10 seconds.
+- [ ] device: Android to laptop with no shared network transfers 1 GiB through the hotspot.
+- [ ] device: the same between two Android phones through Wi-Fi Direct.
+- [ ] device: each device returns to its earlier Wi-Fi network afterwards, including after a crash.
+- [ ] device: captured BLE advertisements contain no fixed identifier.
+- [ ] A written table of which device pairs support which method, from real tests.
+
+## Phase 7: hardening and packaging
+
+**Goal:** safe to give to other people.
+
+Work:
+
+- External security review of pairing, key storage and parsers. Fix the findings.
+- Longer fuzzing, and tests with loss, delay and changing networks.
+- Packages: Linux (AppImage or Flatpak, and deb), Windows installer, macOS disk image, Android bundle.
+- Signing through GitHub Actions secrets held by the owner, and checksums for releases.
+- Relay limits and monitoring, a privacy statement, and an upgrade test between versions.
+
+Acceptance:
+
+- [ ] No open high-severity findings.
+- [ ] auto: 24 hours of fuzzing without a crash.
+- [ ] auto: the previous and current versions transfer in both directions.
+- [ ] device: install, upgrade and remove work on a clean system on each platform.
+- [ ] device: signed builds open without security warnings on Windows and macOS.
+- [ ] Performance targets N1 to N5 measured and published.
+
+## Build limits
+
+- This sandbox is Linux. Windows and macOS builds and tests go through GitHub Actions.
+- GitHub's hosted macOS runners cost 10 times, and Windows 2 times, the Linux minutes in a private repository. Run those two on pull requests and main only.
+- Sandbox commands cannot reach each other over the network, so network tests start both sides in one command. They do not replace tests on real devices.
+- Hosted runners cannot test Bluetooth, Wi-Fi Direct or permission prompts.
+- The sandbox allows only `github.com`, the crates.io hosts, `pub.dev` and `storage.googleapis.com`. Installing Rust normally needs `static.rust-lang.org`, and Android builds need Google's and Maven's repositories. The owner decides whether to allow them.
+
+## Main risks
+
+| Risk | Response |
+|---|---|
+| Android limits background work and network access | Trial at the start of Phase 5, or earlier if the owner prefers |
+| iroh changes quickly and has one vendor | Keep it in one crate, pin versions, upgrade monthly |
+| Users may confirm a pairing code without comparing it | Clear question in the app, no preselected answer. Links do not have this problem |
+| Bluetooth needs separate code per platform | Last feature phase, in steps that can be dropped |
+| Speed on fast networks and phones is unknown | Measured in Phase 1, with a decision point |
+| Public relay costs and abuse | Access control from the first day. Limits before release |
