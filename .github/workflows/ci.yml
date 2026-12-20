@@ -2,8 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,7 +16,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-26]
+        include:
+          - { os: ubuntu-24.04, name: linux, file: sharelink-linux.tar.gz }
+          - { os: windows-2025, name: windows, file: target/release/sharelink.exe }
+          - { os: macos-26, name: macos, file: sharelink-macos.tar.gz }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -35,3 +37,16 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
+      - name: Build the test program
+        run: cargo build --release --locked -p sharelink-cli
+      # Artifacts lose the permission to run, so the program is packed first.
+      - name: Pack
+        if: matrix.name != 'windows'
+        run: tar -czf ${{ matrix.file }} -C target/release sharelink
+      # This is v7.0.2.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sharelink-${{ matrix.name }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+          retention-days: 30

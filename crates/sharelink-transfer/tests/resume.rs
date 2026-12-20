@@ -3,7 +3,7 @@
 
 use sharelink_transfer::chunk::MIN_CHUNK;
 use sharelink_transfer::{Error, FileMeta, Hash, Layout, PartialFile};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -260,12 +260,7 @@ fn links_are_not_followed() {
     let part = dir.find("part");
     fs::remove_file(&part).unwrap();
     let target = outside.0.join("target");
-    OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(&target)
-        .unwrap();
+    fs::write(&target, "").unwrap();
     std::os::unix::fs::symlink(&target, &part).unwrap();
     assert!(PartialFile::open(&dir.0, &src.meta).is_err());
 }
