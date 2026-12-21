@@ -14,6 +14,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --version 0.21.0 --locked
+      # Licenses, known vulnerabilities and where packages come from. See deny.toml.
+      - name: Check dependencies
+        run: cargo deny --locked check
+      - name: Check that a forbidden license fails
+        run: bash scripts/license-test.sh
+
   test:
     strategy:
       fail-fast: false

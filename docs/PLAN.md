@@ -12,7 +12,7 @@ CI is green for commit `1d88247` on Linux, Windows, macOS and Android, reported 
 
 | Phase | Done | Still open |
 |---|---|---|
-| 0 | Workspace, CI file, toolchains | License and advisory check in CI |
+| 0 | Workspace, CI file, toolchains, license and advisory check (`deny.toml`, `scripts/license-test.sh`) | First CI run of that check |
 | 1 | Command-line transfer, damaged chunks, hostile paths, parser tests with random and damaged input | Tests on two real machines: mDNS, speed against `iperf3`, packet capture |
 | 2 | Links, 6-digit comparison, device list, unpairing, refusing unpaired devices | Private discovery records, OS credential store, QR image (comes with the app), security review |
 | 3 | Resume, crash recovery, automatic reconnecting, folders without receiving finished files again, free space check, clear error when the disk is full (`scripts/disk-full.sh`). 100,000 small files took 296 s with about 40 MB of memory on each side (`scripts/many-files.sh`) | First CI run of the full disk test, faster small files, cleanup of old transfers, pause |
