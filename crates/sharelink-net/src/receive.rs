@@ -7,7 +7,7 @@ use crate::{
 };
 use iroh::endpoint::RecvStream;
 use sharelink_proto::{Accept, Body, ChunkHeader, ChunkRange, FileDone, FileEntry, Reason, Want};
-use sharelink_transfer::{FileMeta, Finished, Hash, Layout, PartialFile, name};
+use sharelink_transfer::{FileMeta, Finished, Hash, Layout, PartialFile, check_space, name};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::ErrorKind;
@@ -135,11 +135,15 @@ where
             })
         })
         .collect::<Result<_>>()?;
+    // Checked first, since accepting would be of no use.
     let folder = root.to_path_buf();
     let (files, mut finished) = blocking(move || {
         let finished = Finished::load(&folder, &peer, &transfer_id)?;
-        let files = files.into_iter().map(|f| (finished.find(&f), f));
-        Ok((files.collect::<Vec<_>>(), finished))
+        let files: Vec<_> = files.into_iter().map(|f| (finished.find(&f), f)).collect();
+        let left = files.iter().filter(|(saved, _)| saved.is_none());
+        let left: Vec<FileMeta> = left.map(|(_, meta)| meta.clone()).collect();
+        check_space(&folder, &left)?;
+        Ok((files, finished))
     })
     .await?;
     if !decide(offer).await {
@@ -189,7 +193,7 @@ fn reason(e: &Error) -> &'static str {
     };
     match e.kind() {
         ErrorKind::StorageFull | ErrorKind::QuotaExceeded => {
-            "its disk is full. Free some space there, then send again to continue"
+            "it has too little free space. Free some there, then send again to continue"
         }
         ErrorKind::FileTooLarge => "the file is too large for its disk",
         _ => "the file could not be saved",

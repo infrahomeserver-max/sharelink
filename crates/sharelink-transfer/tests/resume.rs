@@ -2,7 +2,7 @@
 #![allow(clippy::single_range_in_vec_init)] // `missing` really returns ranges.
 
 use sharelink_transfer::chunk::MIN_CHUNK;
-use sharelink_transfer::{Error, FileMeta, Finished, Hash, Layout, PartialFile};
+use sharelink_transfer::{Error, FileMeta, Finished, Hash, Layout, PartialFile, check_space};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -308,6 +308,18 @@ fn finished_files_are_remembered_unless_the_record_is_damaged() {
     assert_eq!(load().find(&meta), None);
     load().clear().unwrap();
     assert!(!record.exists());
+}
+
+#[test]
+fn a_transfer_larger_than_the_disk_is_refused() {
+    let dir = TempDir::new();
+    let mut meta = Source::new("sub/a", 10).meta;
+    check_space(&dir.0, std::slice::from_ref(&meta)).unwrap();
+    // The largest file allowed, 16 TiB, many times over.
+    meta.layout = Layout::from_peer(1 << 44, 4 << 20).unwrap();
+    let result = check_space(&dir.0, &vec![meta; 1000]);
+    assert!(matches!(result, Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::StorageFull));
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
 }
 
 /// Small repeatable random numbers (xorshift), so that a failure can be repeated.

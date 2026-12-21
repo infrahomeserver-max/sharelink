@@ -97,6 +97,7 @@ Each is confirmed with the owner in the phase that first needs it. Those for Pha
 | flutter_rust_bridge_hooks (Dart) | 2.13.0 | MIT | Builds the Rust core as part of the app build. Uses native_toolchain_rust 1.1.2 (MIT) | 5 |
 | file_selector (Dart) | 1.1.0 | BSD-3-Clause | System file and folder pickers | 5 |
 | qr (Dart) | 4.0.1 | BSD-3-Clause | Computes the QR code. The app draws it | 5 |
+| fs4 | 1.1.1 | MIT OR Apache-2.0 | Free disk space. Brings rustix, linux-raw-sys and windows-sys | 3 |
 | btleplug | 0.13.6 | MIT/Apache-2.0/BSD-3-Clause | BLE scanning (central role only) | 6 |
 
 **Rejected on license:** iroh-ble-transport 0.6.0 and its backend blew 0.6.2 are AGPL-3.0-or-later. Using them would require Sharelink to be AGPL-compatible, or a commercial license. See open question 1.
@@ -296,7 +297,7 @@ The receiver treats every field as hostile, even from a paired device.
 
 - Reject absolute paths, `..`, drive letters, NUL and paths that leave the receive folder through a link.
 - Rename names that are invalid on the platform, such as `CON` or trailing dots on Windows, and names that start with `.sharelink-`, which are ours. Detect names that collide by case or Unicode form.
-- Check free disk space before accepting. Enforce declared sizes, file counts and message sizes. **Not done yet:** the check of free space. A disk that fills up ends the transfer with a clear message, and sending again resumes it.
+- Check free disk space before accepting. Enforce declared sizes, file counts and message sizes. Data stored by an earlier attempt counts as space already used. A disk that fills up later ends the transfer with a clear message, and sending again resumes it.
 - Limits per transfer: 200,000 files, 64 MiB for all paths together, and 4,194,304 chunks per file (16 TiB with 4 MiB chunks). They bound the memory a peer can make the receiver use.
 
 ## 8. Relay and scaling

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Checks that a full disk gives a clear error, and that the transfer resumes.
 # Usage, from the project folder, after `cargo build --release -p sharelink-cli`:
-#   bash scripts/disk-full.sh            limits the size of files instead of the disk
-#   bash scripts/disk-full.sh <folder>   uses an empty 64 MB disk mounted there
+#   bash scripts/disk-full.sh            writing fails halfway, by a limit on file size
+#   bash scripts/disk-full.sh <folder>   refused at the start, with an empty 64 MB disk
+#                                        mounted there
 set -eu
 BIN="$PWD/target/release/sharelink"
-WORK="$(mktemp -d)"
+WORK="$PWD/target/logs/disk-full"; rm -rf "$WORK"; mkdir -p "$WORK"
 IN="${1:-$WORK/in}"
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$WORK"' EXIT
 mkdir -p "$IN"
@@ -43,7 +44,7 @@ wait $!
 head -c 40M /dev/urandom > "$WORK/file"
 if [ $# -gt 0 ]; then
   head -c 40M /dev/zero > "$IN/filler"
-  LIMIT=unlimited; EXPECTED='its disk is full'
+  LIMIT=unlimited; EXPECTED='too little free space'
 else
   LIMIT=20480; EXPECTED='too large for its disk'
 fi
@@ -55,8 +56,13 @@ echo "PASS  the sender is told: $(grep -o 'Error:.*' "$WORK/send1.log")"
 kill $RECEIVER 2>/dev/null || true
 wait $RECEIVER 2>/dev/null || true
 
-KEPT="$(stat -c %s "$IN"/.sharelink-*.part)"
-[ "$KEPT" -gt 1000000 ] || fail "nothing was kept"
+if [ $# -gt 0 ]; then
+  KEPT=0
+  [ "$(ls -A "$IN")" = filler ] || fail "something was written"
+else
+  KEPT="$(stat -c %s "$IN"/.sharelink-*.part)"
+  [ "$KEPT" -gt 1000000 ] || fail "nothing was kept"
+fi
 echo "PASS  $KEPT bytes were kept"
 rm -f "$IN/filler"
 
@@ -70,5 +76,5 @@ MISSING=$((40 * 1048576 - KEPT))
 [ "$SENT" -ge "$MISSING" ] || fail "measured only $SENT bytes, which cannot be right"
 # Up to 5 MB more for headers, answers and chunks in flight.
 [ "$SENT" -lt $((MISSING + 5000000)) ] || fail "it sent $SENT bytes, so it did not resume"
-echo "PASS  it resumed with $SENT bytes on the network, and the file is identical"
+echo "PASS  it completed with $SENT bytes on the network, and the file is identical"
 rm -f "$IN/file"

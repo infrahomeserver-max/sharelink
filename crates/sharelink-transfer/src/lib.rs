@@ -9,7 +9,7 @@ pub mod partial;
 
 pub use chunk::{Hash, Layout};
 pub use finished::Finished;
-pub use partial::{FileMeta, PartialFile};
+pub use partial::{FileMeta, PartialFile, check_space};
 
 #[derive(Debug)]
 pub enum Error {

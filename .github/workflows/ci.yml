@@ -47,6 +47,7 @@ jobs:
           mkdir "$RUNNER_TEMP/small"
           sudo mount -t tmpfs -o "size=64m,uid=$(id -u)" none "$RUNNER_TEMP/small"
           bash scripts/disk-full.sh "$RUNNER_TEMP/small"
+          bash scripts/disk-full.sh
       # Artifacts lose the permission to run, so the program is packed first.
       - name: Pack
         if: matrix.name != 'windows'

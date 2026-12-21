@@ -53,6 +53,33 @@ pub struct PartialFile {
     journal_path: PathBuf,
 }
 
+/// Bytes still needed on the disk for these files, less what is stored already.
+fn space_needed(root: &Path, files: &[FileMeta]) -> u64 {
+    let stored = |meta: &FileMeta| {
+        let mut path = root.to_path_buf();
+        path.extend(name::safe_components(&meta.path).ok()?);
+        path.set_file_name(format!("{}.part", meta.temp_name()));
+        Some(fs::symlink_metadata(path).ok()?.len())
+    };
+    files.iter().fold(0, |sum: u64, meta| {
+        let left = meta.layout.size().saturating_sub(stored(meta).unwrap_or(0));
+        sum.saturating_add(left)
+    })
+}
+
+/// Fails if the disk has too little free space for these files. Passes if the
+/// system cannot say, since writing then reports a full disk.
+pub fn check_space(root: &Path, files: &[FileMeta]) -> Result<()> {
+    match fs4::available_space(root) {
+        Ok(free) if free < space_needed(root, files) => Err(std::io::Error::new(
+            ErrorKind::StorageFull,
+            "there is not enough free space for these files",
+        )
+        .into()),
+        _ => Ok(()),
+    }
+}
+
 impl PartialFile {
     /// Starts receiving a file, or continues where an earlier attempt stopped.
     pub fn open(root: &Path, meta: &FileMeta) -> Result<Self> {
