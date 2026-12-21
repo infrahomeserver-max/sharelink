@@ -136,7 +136,10 @@ pub async fn send(
         (&result, conn.close_reason())
     {
         match u64::from(close.error_code) {
-            CLOSE_FAILED => result = Err(Error::Peer("the transfer failed there".into())),
+            CLOSE_FAILED => {
+                let why = String::from_utf8_lossy(&close.reason).into_owned();
+                result = Err(Error::Peer(why));
+            }
             CLOSE_NOT_PAIRED => result = Err(Error::Rejected("not paired".into())),
             CLOSE_CANCELLED => result = Err(Error::Cancelled),
             CLOSE_REPLACED => {

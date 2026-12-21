@@ -10,6 +10,9 @@ pub type Hash = [u8; 32];
 
 pub const MIN_CHUNK: u32 = 1 << 20;
 pub const MAX_CHUNK: u32 = 4 << 20;
+/// Limits the memory a peer can make us reserve for hashes. At the largest
+/// chunk size this allows 16 TiB.
+const MAX_CHUNKS: u64 = 1 << 22;
 
 const GIB: u64 = 1 << 30;
 
@@ -35,11 +38,11 @@ impl Layout {
         if !chunk_size.is_power_of_two() || !(MIN_CHUNK..=MAX_CHUNK).contains(&chunk_size) {
             return Err(Error::Invalid("chunk size"));
         }
-        // File offsets are signed 64-bit on every platform.
-        if size > i64::MAX as u64 {
+        let layout = Self { size, chunk_size };
+        if layout.chunk_count() > MAX_CHUNKS {
             return Err(Error::Invalid("file size"));
         }
-        Ok(Self { size, chunk_size })
+        Ok(layout)
     }
 
     pub fn size(&self) -> u64 {
@@ -166,5 +169,9 @@ mod tests {
             assert!(Layout::from_peer(10, chunk_size).is_err());
         }
         assert!(Layout::from_peer(u64::MAX, MIN_CHUNK).is_err());
+        assert!(Layout::from_peer(i64::MAX as u64, MAX_CHUNK).is_err());
+        let largest = MAX_CHUNKS * u64::from(MAX_CHUNK);
+        assert!(Layout::from_peer(largest, MAX_CHUNK).is_ok());
+        assert!(Layout::from_peer(largest + 1, MAX_CHUNK).is_err());
     }
 }

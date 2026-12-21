@@ -464,6 +464,25 @@ mod tests {
     }
 
     #[test]
+    fn damaged_links_never_crash() {
+        let id = iroh::SecretKey::generate().public();
+        let addrs = vec!["192.168.1.2:5000".parse().unwrap()];
+        let good = Invite::new(id, addrs).unwrap().to_string();
+        let good: Vec<char> = good.chars().collect();
+        let odd = ['/', ',', ':', '[', '0', 'g', ' ', '\0', 'é', '\u{1f600}'];
+        for at in 0..good.len() {
+            let _ = good[..at].iter().collect::<String>().parse::<Invite>();
+            for c in odd {
+                let mut link = good.clone();
+                link[at] = c;
+                let _ = link.iter().collect::<String>().parse::<Invite>();
+                link.insert(at, c);
+                let _ = link.iter().collect::<String>().parse::<Invite>();
+            }
+        }
+    }
+
+    #[test]
     fn names_are_cleaned() {
         assert_eq!(clean_name("My\x1b[31m phone\n"), "My[31m phone");
         assert_eq!(clean_name("a\u{202e}b"), "ab");

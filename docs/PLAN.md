@@ -6,17 +6,17 @@ Status: draft 1, 2026-12-20. Design details are in [SPEC.md](SPEC.md).
 
 The owner approved same-Wi-Fi transfer, pairing and resume (Phases 0 to 3), then the app (Phase 5) and the phone hotspot (Phase 6, step 2). Phase 4, the internet relay, is on hold. Until it is approved, devices connect only on a local network, and tests that need a relay do not apply.
 
-## Progress (2026-12-20)
+## Progress (2026-12-21)
 
-Tested on Linux in the sandbox only. Windows, macOS, Android and real networks are untested.
+CI is green for commit `1d88247` on Linux, Windows, macOS and Android, reported by the owner. Later changes are tested on Linux in the sandbox only. Real devices and networks are untested.
 
 | Phase | Done | Still open |
 |---|---|---|
-| 0 | Workspace, CI file, toolchains | First CI run (needs a push), Android build, license check in CI |
-| 1 | Command-line transfer, damaged chunks, hostile paths | Tests on two real machines: mDNS, speed against `iperf3`, packet capture. Parser fuzzing |
+| 0 | Workspace, CI file, toolchains | License and advisory check in CI |
+| 1 | Command-line transfer, damaged chunks, hostile paths, parser tests with random and damaged input | Tests on two real machines: mDNS, speed against `iperf3`, packet capture |
 | 2 | Links, 6-digit comparison, device list, unpairing, refusing unpaired devices | Private discovery records, OS credential store, QR image (comes with the app), security review |
-| 3 | Resume, crash recovery, automatic reconnecting, folders | Full disk test, 100,000 small files, free space check, cleanup of old transfers, pause |
-| 5 | Engine for the app (`sharelink-core`), bridge (`sharelink-bridge`), screens for devices, pairing, sending, questions, progress and settings | First CI builds of the Android and desktop apps, trials on real devices, background transfers, sending folders from Android, scanning QR codes, history, share sheet, drag and drop |
+| 3 | Resume, crash recovery, automatic reconnecting, folders, clear error when the disk is full (`scripts/disk-full.sh`). 100,000 small files took 296 s with about 40 MB of memory on each side (`scripts/many-files.sh`) | First CI run of the full disk test, faster small files, free space check, cleanup of old transfers, pause |
+| 5 | Engine for the app (`sharelink-core`), bridge (`sharelink-bridge`), screens for devices, pairing, sending, questions, progress and settings | Trials on real devices, background transfers, sending folders from Android, scanning QR codes, history, share sheet, drag and drop |
 | 6 | Not started | Everything |
 
 ## How phases work

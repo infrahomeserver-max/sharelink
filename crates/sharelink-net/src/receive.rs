@@ -10,6 +10,7 @@ use sharelink_proto::{Accept, Body, ChunkHeader, ChunkRange, FileDone, FileEntry
 use sharelink_transfer::{FileMeta, Hash, Layout, PartialFile, name};
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -17,6 +18,8 @@ use tokio::sync::mpsc;
 use tokio::task::{JoinSet, spawn_blocking};
 
 const MAX_FILES: u32 = 200_000;
+/// All paths of one transfer together, in bytes.
+const MAX_PATHS_LEN: usize = 64 << 20;
 /// Keeps a request under the message size limit. The rest is asked for next.
 const MAX_RANGES: usize = 40_000;
 /// Rounds in a row without a single good chunk before giving up.
@@ -91,7 +94,7 @@ where
         Ok(_) | Err(Error::Rejected(_)) => {
             conn.closed().await;
         }
-        Err(_) => conn.close((CLOSE_FAILED as u32).into(), b"failed"),
+        Err(e) => conn.close((CLOSE_FAILED as u32).into(), reason(e).as_bytes()),
     }
     result
 }
@@ -143,8 +146,7 @@ where
         let error = match &received {
             Ok(_) => String::new(),
             Err(Error::Connection(_)) => return received.map(|p| vec![p]),
-            // Details stay here, since they can contain local paths.
-            Err(_) => String::from("the file could not be received"),
+            Err(e) => reason(e).into(),
         };
         control
             .send(Body::FileDone(FileDone { file_index, error }))
@@ -152,6 +154,21 @@ where
         paths.push(received?);
     }
     Ok(paths)
+}
+
+/// What the sender is told. Other details stay here, since they can contain
+/// local paths.
+fn reason(e: &Error) -> &'static str {
+    let Error::Transfer(sharelink_transfer::Error::Io(e)) = e else {
+        return "the file could not be received";
+    };
+    match e.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => {
+            "its disk is full. Free some space there, then send again to continue"
+        }
+        ErrorKind::FileTooLarge => "the file is too large for its disk",
+        _ => "the file could not be saved",
+    }
 }
 
 async fn read_manifest(control: &mut Control) -> Result<([u8; 16], u64, Vec<FileEntry>)> {
@@ -165,6 +182,7 @@ async fn read_manifest(control: &mut Control) -> Result<([u8; 16], u64, Vec<File
     }
     let mut entries: Vec<FileEntry> = Vec::new();
     let mut total = 0u64;
+    let mut paths_len = 0;
     while entries.len() < offer.file_count as usize {
         let Body::ManifestPart(part) = control.next().await? else {
             return Err(Error::Protocol("expected the file list"));
@@ -175,6 +193,10 @@ async fn read_manifest(control: &mut Control) -> Result<([u8; 16], u64, Vec<File
         for entry in part.files {
             if entry.index as usize != entries.len() || entry.index >= offer.file_count {
                 return Err(Error::Protocol("file order"));
+            }
+            paths_len += entry.path.len();
+            if paths_len > MAX_PATHS_LEN {
+                return Err(Error::Protocol("length of the file list"));
             }
             // Checked before the user is asked.
             name::safe_components(&entry.path)?;

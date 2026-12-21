@@ -249,7 +249,7 @@ The connection to the relay runs over HTTPS, so transfers still work, more slowl
 | `FileDone` | Receiver | File verified and in place, or failed |
 | `Pause` / `Cancel` | Both | Reason |
 
-A connection that ends early is closed with a code: 1 failed, 2 not paired, 3 replaced by a newer connection for the same transfer, 4 cancelled by the user. After code 4 the other side stops and does not reconnect.
+A connection that ends early is closed with a code: 1 failed, 2 not paired, 3 replaced by a newer connection for the same transfer, 4 cancelled by the user. After code 4 the other side stops and does not reconnect. With code 1, the closing reason is a short text for the user, such as that the receiver's disk is full. It never contains local paths.
 
 A file entry holds: index, relative path, size, modified time, executable flag and chunk size. Links, devices and other special files are skipped and reported.
 
@@ -295,7 +295,8 @@ The receiver treats every field as hostile, even from a paired device.
 
 - Reject absolute paths, `..`, drive letters, NUL and paths that leave the receive folder through a link.
 - Rename names that are invalid on the platform, such as `CON` or trailing dots on Windows. Detect names that collide by case or Unicode form.
-- Check free disk space before accepting. Enforce declared sizes, file counts and message sizes.
+- Check free disk space before accepting. Enforce declared sizes, file counts and message sizes. **Not done yet:** the check of free space. A disk that fills up ends the transfer with a clear message, and sending again resumes it.
+- Limits per transfer: 200,000 files, 64 MiB for all paths together, and 4,194,304 chunks per file (16 TiB with 4 MiB chunks). They bound the memory a peer can make the receiver use.
 
 ## 8. Relay and scaling
 

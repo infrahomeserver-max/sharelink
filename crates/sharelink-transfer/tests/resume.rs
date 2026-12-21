@@ -264,3 +264,70 @@ fn links_are_not_followed() {
     std::os::unix::fs::symlink(&target, &part).unwrap();
     assert!(PartialFile::open(&dir.0, &src.meta).is_err());
 }
+
+/// Small repeatable random numbers (xorshift), so that a failure can be repeated.
+fn random(state: &mut u64) -> usize {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    (*state >> 16) as usize
+}
+
+#[test]
+fn a_journal_damaged_at_random_never_gives_a_wrong_file() {
+    let src = Source::new("a", 3 * MIB + 5);
+    let mut state = 0x5eed;
+    for round in 0..150 {
+        let dir = TempDir::new();
+        let mut part = src.open(&dir.0);
+        src.send(&mut part, 0);
+        src.send(&mut part, 2);
+        if round % 2 == 0 {
+            part.suspend().unwrap();
+        } else {
+            drop(part);
+        }
+        let path = dir.find("journal");
+        let mut bytes = fs::read(&path).unwrap();
+        for _ in 0..1 + random(&mut state) % 4 {
+            let at = random(&mut state) % bytes.len();
+            match random(&mut state) % 3 {
+                0 => bytes[at] ^= 1 << (random(&mut state) % 8),
+                1 => bytes.insert(at, random(&mut state) as u8),
+                _ => drop(bytes.remove(at)),
+            }
+        }
+        fs::write(&path, bytes).unwrap();
+
+        let mut part = src.open(&dir.0);
+        src.send_missing(&mut part);
+        let dest = part.finish(&src.hash()).unwrap();
+        assert!(fs::read(dest).unwrap() == src.data, "round {round}");
+    }
+}
+
+#[test]
+fn random_paths_never_leave_the_folder() {
+    let parts = [
+        "..", ".", "/", "\\", "a", "CON", ":", "\0", " ", "\u{202e}", "é", "~", "C:", "\n", "%2e",
+    ];
+    let mut state = 0x5eed;
+    for _ in 0..100_000 {
+        let count = 1 + random(&mut state) % 8;
+        let path: String = (0..count)
+            .map(|_| parts[random(&mut state) % parts.len()])
+            .collect();
+        let Ok(components) = sharelink_transfer::name::safe_components(&path) else {
+            continue;
+        };
+        for c in &components {
+            // Exactly one ordinary name, as the platform itself sees it.
+            let mut seen = Path::new(c).components();
+            assert!(
+                matches!(seen.next(), Some(std::path::Component::Normal(n)) if n == c.as_str()),
+                "{path:?}"
+            );
+            assert!(seen.next().is_none(), "{path:?}");
+        }
+    }
+}

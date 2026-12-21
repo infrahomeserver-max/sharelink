@@ -216,6 +216,7 @@ async fn hostile_offers_are_refused_before_the_user_is_asked() {
         ("", 5, 5),
         ("ok", 5, 6),
         ("ok", u64::MAX, u64::MAX),
+        ("ok", 1 << 62, 1 << 62),
     ] {
         let dst = TempDir::new();
         let (a, b) = (node().await, node().await);
