@@ -118,6 +118,7 @@ async fn run(args: Args) -> Result<()> {
     }
 
     let node = Node::start(store.key()?, true).await?;
+    node.set_paired(&store.devices()?);
     let work = async {
         match args.command {
             Command::Pair {
@@ -186,6 +187,8 @@ async fn show_link(node: &Node, name: &str) -> Result<PairedDevice> {
     let invite = Invite::new(node.id(), node.addresses())?;
     let open = invite.open();
     node.allow_pairing(true);
+    // Lets `pair --with` find this device by its ID.
+    node.announce(Some(name));
     print_sockets(node);
     println!("On the other device, run `sharelink pair` with this link within 5 minutes.");
     println!("Anyone who has it can ask to pair, so share it privately:\n\n{invite}\n");

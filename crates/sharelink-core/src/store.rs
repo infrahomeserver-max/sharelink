@@ -1,6 +1,6 @@
 //! This device's key and the list of paired devices, in a private folder.
 
-use sharelink_net::{EndpointId, PairedDevice, SecretKey};
+use sharelink_net::{DiscoveryKey, EndpointId, PairedDevice, SecretKey};
 use std::fs::{self, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
@@ -123,10 +123,19 @@ impl Store {
         };
         text.lines()
             .map(|line| {
-                let (id, name) = line.split_once('\t').ok_or_else(|| damaged(&path))?;
+                let (id, rest) = line.split_once('\t').ok_or_else(|| damaged(&path))?;
                 let id = id.parse().map_err(|_| damaged(&path))?;
+                // Lines from before there were discovery keys have only a name.
+                let (key, name) = match rest.split_once('\t') {
+                    Some((key, name)) => (key, name),
+                    None => ("", rest),
+                };
+                let key = match key {
+                    "" => None,
+                    key => Some(key_from_hex(key).ok_or_else(|| damaged(&path))?),
+                };
                 let name = name.into();
-                Ok(PairedDevice { id, name })
+                Ok(PairedDevice { id, name, key })
             })
             .collect()
     }
@@ -175,7 +184,10 @@ impl Store {
         let clean = |name: &str| name.replace(|c: char| c.is_control(), " ");
         let text: String = devices
             .iter()
-            .map(|d| format!("{}\t{}\n", d.id, clean(&d.name)))
+            .map(|d| {
+                let key = d.key.as_ref().map(key_to_hex).unwrap_or_default();
+                format!("{}\t{key}\t{}\n", d.id, clean(&d.name))
+            })
             .collect();
         self.replace("devices", &text)
     }
@@ -189,6 +201,24 @@ impl Store {
         write_private(&temp, text.as_bytes())?;
         fs::rename(&temp, self.folder.join(name))
     }
+}
+
+fn key_to_hex(key: &DiscoveryKey) -> String {
+    let bytes = key.to_bytes();
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn key_from_hex(hex: &str) -> Option<DiscoveryKey> {
+    let hex = hex.as_bytes();
+    if hex.len() != 64 {
+        return None;
+    }
+    let digit = |b: u8| char::from(b).to_digit(16);
+    let mut key = [0; 32];
+    for (byte, pair) in key.iter_mut().zip(hex.as_chunks::<2>().0) {
+        *byte = (digit(pair[0])? * 16 + digit(pair[1])?) as u8;
+    }
+    Some(DiscoveryKey::from_bytes(key))
 }
 
 fn invalid(message: &str) -> Error {

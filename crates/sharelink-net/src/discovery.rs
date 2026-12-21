@@ -1,0 +1,534 @@
+//! Finds devices on the local network without telling strangers who is there.
+//! See `docs/SPEC.md`, section 6.1.
+//!
+//! A record holds one tag for each paired device. A tag is a keyed hash that
+//! only that device can compute, and it changes every 15 minutes. Names in the
+//! record are random. Only while the user is pairing does it also hold the
+//! device ID and a name. Everything received here is untrusted: a copied or
+//! invented record at most leads to a connection that fails the key check.
+
+use crate::pair::{clean_name, random};
+use crate::{EndpointId, Error, PairedDevice, Result};
+use iroh::address_lookup::{self, AddressLookup, Item};
+use iroh::endpoint_info::EndpointInfo;
+use mdns_sd::{ResolvedService, ScopedIp, ServiceDaemon, ServiceEvent, ServiceInfo};
+use n0_future::boxed::BoxStream;
+use n0_future::stream;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::net::{IpAddr, SocketAddr, SocketAddrV6};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::sync::{Notify, watch};
+use tokio::task::AbortHandle;
+use tokio::time::Instant;
+
+const SERVICE: &str = "_sharelink._udp.local.";
+const VERSION: &str = "1";
+const WINDOW_SECS: u64 = 900;
+/// Short, so that records of devices that left are soon forgotten.
+const TTL_SECS: u32 = 120;
+/// How long a connection attempt waits for the device to be found.
+const LOOKUP_TIME: Duration = Duration::from_secs(10);
+/// Records are filled up to a multiple of this with random tags, which hides
+/// how many devices are paired.
+const TAGS_PER_ENTRY: usize = 7;
+const MAX_ENTRIES: usize = 16;
+/// Limits what strangers can make us remember.
+const MAX_RECORDS: usize = 256;
+const MAX_ADDRS: usize = 16;
+const MAX_NAME_LEN: usize = 200;
+
+type Tag = [u8; 16];
+
+/// Lets two paired devices recognise each other. Never sent, and not shown in
+/// debug output.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DiscoveryKey([u8; 32]);
+
+impl DiscoveryKey {
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub fn to_bytes(&self) -> [u8; 32] {
+        self.0
+    }
+
+    /// The tag `from` shows to the other device of this pair.
+    fn tag(&self, from: EndpointId, window: u64) -> Tag {
+        let mut hasher = blake3::Hasher::new_keyed(&self.0);
+        hasher.update(b"sharelink discovery tag v1");
+        hasher.update(from.as_bytes());
+        hasher.update(&window.to_le_bytes());
+        let mut tag = [0; 16];
+        hasher.finalize_xof().fill(&mut tag);
+        tag
+    }
+}
+
+impl fmt::Debug for DiscoveryKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DiscoveryKey(hidden)")
+    }
+}
+
+/// What another device announced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Record {
+    tags: Vec<Tag>,
+    pairing: Option<(EndpointId, String)>,
+    addrs: BTreeSet<SocketAddr>,
+}
+
+/// What this device announces.
+#[derive(Debug, Default)]
+struct Announced {
+    peers: Vec<(EndpointId, DiscoveryKey)>,
+    /// Set while the user is pairing.
+    name: Option<String>,
+}
+
+struct Shared {
+    me: EndpointId,
+    sockets: Vec<SocketAddr>,
+    daemon: ServiceDaemon,
+    announced: Mutex<Announced>,
+    changed: Notify,
+    seen: watch::Sender<BTreeMap<String, Record>>,
+}
+
+/// Announces this device and listens for others, until dropped.
+#[derive(Clone)]
+pub struct Discovery {
+    shared: Arc<Shared>,
+    _tasks: Arc<Tasks>,
+}
+
+struct Tasks(ServiceDaemon, [AbortHandle; 2]);
+
+impl Drop for Tasks {
+    fn drop(&mut self) {
+        for task in &self.1 {
+            task.abort();
+        }
+        let _ = self.0.shutdown();
+    }
+}
+
+impl Discovery {
+    pub fn start(me: EndpointId, sockets: Vec<SocketAddr>) -> Result<Self> {
+        let daemon = ServiceDaemon::new().map_err(Error::connection)?;
+        let events = daemon.browse(SERVICE).map_err(Error::connection)?;
+        let shared = Arc::new(Shared {
+            me,
+            sockets,
+            daemon: daemon.clone(),
+            announced: Mutex::default(),
+            changed: Notify::new(),
+            seen: watch::Sender::default(),
+        });
+        let listen = tokio::spawn({
+            let shared = shared.clone();
+            async move {
+                while let Ok(event) = events.recv_async().await {
+                    shared.saw(event);
+                }
+            }
+        });
+        let announce = tokio::spawn(announce(shared.clone()));
+        let tasks = Tasks(daemon, [listen.abort_handle(), announce.abort_handle()]);
+        Ok(Self {
+            shared,
+            _tasks: Arc::new(tasks),
+        })
+    }
+
+    pub fn lookup(&self) -> impl AddressLookup + use<> {
+        Lookup(self.shared.clone())
+    }
+
+    /// The devices that may recognise this one, and that it can find.
+    pub fn set_paired(&self, devices: &[PairedDevice]) {
+        let peers = devices.iter().filter_map(|d| Some((d.id, d.key.clone()?)));
+        lock(&self.shared.announced).peers = peers.collect();
+        self.shared.changed.notify_one();
+    }
+
+    /// Shows this device to everyone nearby as ready to pair, or hides it.
+    pub fn show(&self, name: Option<&str>) {
+        lock(&self.shared.announced).name = name.map(str::to_owned);
+        self.shared.changed.notify_one();
+    }
+
+    /// Reports the devices that are ready to pair, now and on every change.
+    pub async fn watch_nearby(&self, mut on_change: impl FnMut(Vec<PairedDevice>)) {
+        let mut seen = self.shared.seen.subscribe();
+        let mut before = Vec::new();
+        loop {
+            let found = nearby(&seen.borrow_and_update(), self.shared.me);
+            if found != before {
+                on_change(found.clone());
+                before = found;
+            }
+            if seen.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// Withdraws the record, so that others forget this device at once.
+    pub fn stop(&self) {
+        let _ = self.shared.daemon.shutdown();
+    }
+}
+
+fn nearby(seen: &BTreeMap<String, Record>, me: EndpointId) -> Vec<PairedDevice> {
+    let shown = seen.values().filter_map(|r| r.pairing.as_ref());
+    let found: BTreeMap<EndpointId, &String> = shown
+        .filter(|(id, _)| *id != me)
+        .map(|(id, name)| (*id, name))
+        .take(50)
+        .collect();
+    let device = |(id, name): (EndpointId, &String)| PairedDevice {
+        id,
+        name: name.clone(),
+        key: None,
+    };
+    found.into_iter().map(device).collect()
+}
+
+/// Keeps the record up to date. Its random name changes with the tags, since
+/// it would connect them otherwise.
+async fn announce(shared: Arc<Shared>) {
+    let mut current: Option<String> = None;
+    loop {
+        if let Some(name) = current.take() {
+            let _ = shared.daemon.unregister(&name);
+        }
+        let window = window_now();
+        let info = record(&lock(&shared.announced), shared.me, &shared.sockets, window);
+        if let Ok(Some(info)) = info {
+            let name = info.get_fullname().to_owned();
+            if shared.daemon.register(info).is_ok() {
+                current = Some(name);
+            }
+        }
+        // Checked often, since timers stand still while a computer sleeps.
+        while window_now() == window {
+            let check = tokio::time::sleep(Duration::from_secs(10));
+            tokio::select! {
+                () = check => {}
+                () = shared.changed.notified() => break,
+            }
+        }
+    }
+}
+
+/// Builds the record, or nothing if nobody should find this device.
+fn record(
+    announced: &Announced,
+    me: EndpointId,
+    sockets: &[SocketAddr],
+    window: u64,
+) -> Result<Option<ServiceInfo>> {
+    if announced.peers.is_empty() && announced.name.is_none() {
+        return Ok(None);
+    }
+    let port = |v4: bool| sockets.iter().find(|s| s.is_ipv4() == v4).map(|s| s.port());
+    let mut text = vec![("v".to_owned(), VERSION.to_owned())];
+    if let Some(port) = port(false) {
+        text.push(("p6".into(), port.to_string()));
+    }
+
+    let peers = announced.peers.iter().take(MAX_ENTRIES * TAGS_PER_ENTRY);
+    let mut tags: Vec<Tag> = peers.map(|(_, key)| key.tag(me, window)).collect();
+    while tags.is_empty() || !tags.len().is_multiple_of(TAGS_PER_ENTRY) {
+        tags.push(random()?);
+    }
+    // The order would tell which tags are real.
+    tags.sort_unstable();
+    for (i, tags) in tags.chunks(TAGS_PER_ENTRY).enumerate() {
+        text.push((format!("t{i}"), tags.iter().map(|t| hex(t)).collect()));
+    }
+
+    if let Some(name) = &announced.name {
+        let mut name = name.clone();
+        while name.len() > MAX_NAME_LEN {
+            name.pop();
+        }
+        text.push(("id".into(), me.to_string()));
+        text.push(("n".into(), name));
+    }
+
+    let name = hex(&random::<8>()?);
+    let host = format!("{}.local.", hex(&random::<8>()?));
+    let port = port(true).unwrap_or_default();
+    let mut info = ServiceInfo::new(SERVICE, &name, &host, (), port, &text[..])
+        .map_err(Error::connection)?
+        .enable_addr_auto();
+    // Random names do not collide, so there is no need to ask first.
+    info.set_requires_probe(false);
+    info.set_host_ttl(TTL_SECS).map_err(Error::connection)?;
+    info.set_other_ttl(TTL_SECS).map_err(Error::connection)?;
+    Ok(Some(info))
+}
+
+/// Reads a record. Gives nothing for other versions and damaged records.
+fn parse(service: &ResolvedService) -> Option<Record> {
+    let get = |key: &str| service.get_property_val_str(key);
+    if get("v") != Some(VERSION) {
+        return None;
+    }
+    let tags = (0..MAX_ENTRIES)
+        .map_while(|i| get(&format!("t{i}")))
+        .flat_map(parse_tags)
+        .collect();
+    let id = get("id").and_then(|id| id.parse().ok());
+    let pairing = id.map(|id| (id, clean_name(get("n").unwrap_or_default())));
+    let port6 = get("p6").and_then(|p| p.parse().ok());
+    let addrs = service.get_addresses().iter().filter_map(|ip| match ip {
+        ScopedIp::V6(v6) => {
+            let local = v6.addr().is_unicast_link_local();
+            let scope = if local { v6.scope_id().index } else { 0 };
+            Some(SocketAddrV6::new(*v6.addr(), port6?, 0, scope).into())
+        }
+        ip => match ip.to_ip_addr() {
+            IpAddr::V4(v4) => Some(SocketAddr::from((v4, service.get_port()))),
+            IpAddr::V6(_) => None,
+        },
+    });
+    let addrs = addrs.filter(|a| a.port() != 0).take(MAX_ADDRS).collect();
+    Some(Record {
+        tags,
+        pairing,
+        addrs,
+    })
+}
+
+fn parse_tags(text: &str) -> Vec<Tag> {
+    let digit = |b: u8| char::from(b).to_digit(16).map(|d| d as u8);
+    let tag = |hex: &[u8]| {
+        let mut tag = [0; 16];
+        for (byte, pair) in tag.iter_mut().zip(hex.as_chunks::<2>().0) {
+            *byte = digit(pair[0])? << 4 | digit(pair[1])?;
+        }
+        Some(tag)
+    };
+    text.as_bytes()
+        .as_chunks::<32>()
+        .0
+        .iter()
+        .filter_map(|t| tag(t))
+        .collect()
+}
+
+impl Shared {
+    fn saw(&self, event: ServiceEvent) {
+        match event {
+            ServiceEvent::ServiceResolved(service) => {
+                let Some(record) = parse(&service) else {
+                    return;
+                };
+                let name = service.get_fullname().to_owned();
+                self.seen.send_if_modified(|seen| {
+                    if seen.len() >= MAX_RECORDS && !seen.contains_key(&name) {
+                        return false;
+                    }
+                    let old = seen.insert(name, record.clone());
+                    old != Some(record)
+                });
+            }
+            ServiceEvent::ServiceRemoved(_, name) => {
+                self.seen
+                    .send_if_modified(|seen| seen.remove(&name).is_some());
+            }
+            _ => {}
+        }
+    }
+
+    /// Where a device is, if one of the records is from it.
+    fn addresses(&self, seen: &BTreeMap<String, Record>, id: EndpointId) -> BTreeSet<SocketAddr> {
+        let announced = lock(&self.announced);
+        let key = announced.peers.iter().find(|(peer, _)| *peer == id);
+        let now = window_now();
+        // The clocks of the two devices may differ a little.
+        let expected: Vec<Tag> = key.map_or_else(Vec::new, |(_, key)| {
+            let windows = now.saturating_sub(1)..=now.saturating_add(1);
+            windows.map(|w| key.tag(id, w)).collect()
+        });
+        let from_it = |r: &&Record| {
+            let shown = r.pairing.as_ref().is_some_and(|(shown, _)| *shown == id);
+            shown || r.tags.iter().any(|t| expected.contains(t))
+        };
+        let records = seen.values().filter(from_it);
+        records.flat_map(|r| r.addrs.iter().copied()).collect()
+    }
+}
+
+struct Lookup(Arc<Shared>);
+
+impl fmt::Debug for Lookup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Lookup")
+    }
+}
+
+impl AddressLookup for Lookup {
+    fn resolve(
+        &self,
+        id: EndpointId,
+    ) -> Option<BoxStream<std::result::Result<Item, address_lookup::Error>>> {
+        let shared = self.0.clone();
+        let seen = shared.seen.subscribe();
+        let deadline = Instant::now() + LOOKUP_TIME;
+        let start = (shared, seen, BTreeSet::new());
+        // Gives the addresses each time they change, until the time is up.
+        let found = stream::unfold(start, move |(shared, mut seen, before)| async move {
+            loop {
+                let addrs = shared.addresses(&seen.borrow_and_update(), id);
+                if !addrs.is_empty() && addrs != before {
+                    let info = EndpointInfo::new(id).with_ip_addrs(addrs.iter().copied().collect());
+                    let item = Item::new(info, "sharelink-mdns", None);
+                    return Some((Ok(item), (shared, seen, addrs)));
+                }
+                match tokio::time::timeout_at(deadline, seen.changed()).await {
+                    Ok(Ok(())) => {}
+                    _ => return None,
+                }
+            }
+        });
+        Some(Box::pin(found))
+    }
+}
+
+fn window_now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.unwrap_or_default().as_secs() / WINDOW_SECS
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id() -> EndpointId {
+        iroh::SecretKey::generate().public()
+    }
+
+    fn peers(count: usize) -> Vec<(EndpointId, DiscoveryKey)> {
+        let key = || DiscoveryKey::from_bytes(random().unwrap());
+        (0..count).map(|_| (id(), key())).collect()
+    }
+
+    fn build(announced: &Announced, me: EndpointId, window: u64) -> ResolvedService {
+        let sockets = ["0.0.0.0:4000", "[::]:6000"].map(|s| s.parse().unwrap());
+        let info = record(announced, me, &sockets, window).unwrap().unwrap();
+        info.as_resolved_service()
+    }
+
+    /// Everything in a record that others can read, except ports.
+    fn visible(service: &ResolvedService) -> BTreeSet<String> {
+        let tags = parse(service).unwrap().tags;
+        let mut all: BTreeSet<String> = tags.iter().map(|t| hex(t)).collect();
+        all.insert(service.get_fullname().into());
+        all.insert(service.get_hostname().into());
+        all
+    }
+
+    #[test]
+    fn only_the_right_device_recognises_a_tag() {
+        let (me, all) = (id(), peers(3));
+        let announced = Announced {
+            peers: all.clone(),
+            name: None,
+        };
+        let tags = parse(&build(&announced, me, 5)).unwrap().tags;
+        for (_, key) in &all {
+            assert!(tags.contains(&key.tag(me, 5)));
+            assert!(!tags.contains(&key.tag(me, 6)), "another time");
+        }
+        let (other, key) = &all[0];
+        assert!(!tags.contains(&key.tag(*other, 5)), "another direction");
+        assert!(!tags.contains(&peers(1)[0].1.tag(me, 5)), "a stranger");
+    }
+
+    #[test]
+    fn records_of_two_windows_have_nothing_in_common() {
+        let me = id();
+        let announced = Announced {
+            peers: peers(9),
+            name: None,
+        };
+        let (first, second) = (build(&announced, me, 5), build(&announced, me, 6));
+        assert!(visible(&first).is_disjoint(&visible(&second)));
+        for service in [first, second] {
+            let text = format!("{service:?}");
+            assert!(!text.contains(&me.to_string()));
+            assert!(
+                announced
+                    .peers
+                    .iter()
+                    .all(|(p, _)| !text.contains(&p.to_string()))
+            );
+        }
+    }
+
+    #[test]
+    fn the_number_of_paired_devices_is_hidden() {
+        for (count, shown) in [(1, 7), (7, 7), (8, 14), (500, 112)] {
+            let announced = Announced {
+                peers: peers(count),
+                name: None,
+            };
+            assert_eq!(
+                parse(&build(&announced, id(), 1)).unwrap().tags.len(),
+                shown
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_is_announced_without_a_reason() {
+        let nothing = record(&Announced::default(), id(), &[], 1).unwrap();
+        assert!(nothing.is_none());
+    }
+
+    #[test]
+    fn a_device_shows_itself_only_while_pairing() {
+        let me = id();
+        let mut announced = Announced {
+            peers: peers(1),
+            name: Some("é".repeat(300)),
+        };
+        let (shown, name) = parse(&build(&announced, me, 1)).unwrap().pairing.unwrap();
+        assert_eq!(shown, me);
+        assert!(name.starts_with('é'));
+        announced.name = None;
+        assert_eq!(parse(&build(&announced, me, 1)).unwrap().pairing, None);
+    }
+
+    #[test]
+    fn damaged_tags_are_ignored() {
+        let good = "00112233445566778899aabbccddeeff";
+        assert_eq!(parse_tags(good)[0][15], 0xff);
+        assert_eq!(parse_tags(&format!("{good}{good}")).len(), 2);
+        let odd = "é".repeat(16);
+        for bad in ["", "0", &good[1..], &good.replace('0', "g"), &odd] {
+            assert!(parse_tags(bad).is_empty(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_key_is_not_printed() {
+        let key = DiscoveryKey::from_bytes([0xab; 32]);
+        assert_eq!(format!("{key:?}"), "DiscoveryKey(hidden)");
+    }
+}

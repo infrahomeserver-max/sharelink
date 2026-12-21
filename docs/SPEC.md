@@ -78,12 +78,11 @@ iroh-blobs 0.105.0 does BLAKE3-verified transfer, but its README says the curren
 
 ### 3.3 Proposed dependencies
 
-Each is confirmed with the owner in the phase that first needs it. Those for Phases 4 and 6, `mdns-sd` and `keyring` are not added yet.
+Each is confirmed with the owner in the phase that first needs it. Those for Phases 4 and 6 and `keyring` are not added yet.
 
 | Crate | Version seen | License | Purpose | Phase |
 |---|---|---|---|---|
 | iroh | 1.7.0 | MIT OR Apache-2.0 | Transport, encryption, relay client | 1 |
-| iroh-mdns-address-lookup | 0.6.1 | MIT OR Apache-2.0 | Same-network discovery at first | 1 |
 | tokio | 1.54.2 | MIT | Async runtime, required by iroh | 1 |
 | blake3 | 1.8.9 | CC0-1.0 OR Apache-2.0 | Chunk and file hashes | 1 |
 | prost | 0.14.6 | Apache-2.0 | Control message encoding. Messages are declared in Rust, so `protoc` is not needed | 1 |
@@ -112,7 +111,7 @@ File contents, file names and sizes, device private keys, and the list of paired
 
 | Attacker | Outcome we require |
 |---|---|
-| Passive listener on Wi-Fi or the internet | Learns addresses, timing and volume only |
+| Passive listener on Wi-Fi or the internet | Learns addresses, timing, volume, and the ID of the device being connected to (see 6.1) |
 | Active attacker on the network | Cannot read, alter, or impersonate. Can block traffic |
 | Relay operator, or a stolen relay | Sees ciphertext and metadata: device IDs, IP addresses, times, volumes |
 | Someone nearby during pairing | One guess per attempt at a 6-digit code, with attempts limited |
@@ -186,7 +185,19 @@ Unpairing deletes the peer's key locally and closes open connections. There is n
 | BLE advertisement | Nearby, different or no network | Carries a short tag, not data |
 | Relay | Internet | Reached by device ID and relay URL |
 
-**Privacy.** Advertising a fixed device ID lets anyone on a network track a device. From Phase 2, records carry a rotating tag: a truncated keyed MAC over the current 15-minute window, with a key shared at pairing. Only paired devices recognise it. While a pairing screen is open, the device advertises openly under a temporary name. **Not done yet:** the current code uses the iroh mDNS crate, which does expose the ID. While a pairing screen is open it also announces the device name from the settings, not a temporary one. This must change before a release.
+**Privacy.** Advertising a fixed device ID lets anyone on a network track a device. Records therefore carry rotating tags, which only paired devices recognise.
+
+- **Discovery key:** both devices derive it at pairing, with BLAKE3 from both device IDs and the value exported from the TLS session. It is never sent. Each pair has its own key, and pairing again gives a new one. Devices paired before 2026-12-21 have none: they connect by address, but are found automatically only after pairing again.
+- **Tag:** the first 16 bytes of a BLAKE3 keyed hash over `sharelink discovery tag v1`, the ID of the announcing device and the number of the current 15-minute window (Unix time in seconds divided by 900, 8 bytes, little-endian). The receiver also accepts the window before and after, as clocks differ.
+- **Record:** DNS-SD service `_sharelink._udp.local.`, with the IPv4 port. The instance and host names are random, and change with the tags. Text entries: `v` is 1, `p6` is the IPv6 port, and `t0` to `t15` hold up to 7 tags each, in hex and sorted. Random tags fill the last entry, which hides how many devices are paired. At most 112 paired devices are announced.
+- **While a pairing screen is open,** the record also has `id`, the device ID, and `n`, a name. A device that is not paired with anyone, and is not pairing, announces nothing.
+- **Records are not trusted.** A copied or invented record leads at most to a connection that fails the key check.
+
+**What still allows tracking:**
+
+- iroh puts the ID of the device being connected to in the first packet of a connection, where it can be read. Someone who can capture that traffic learns the ID when a transfer starts. On most home Wi-Fi, other devices cannot see it, but the network's operator can. iroh 1.7.0 has no setting for this.
+- The IP address and port stay the same across windows, while the network and the app do not change.
+- **Not done yet:** while a pairing screen is open, the record shows the device name from the settings, not a temporary one. This must change before a release.
 
 ### 6.2 Internet rendezvous
 

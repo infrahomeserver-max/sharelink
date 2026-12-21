@@ -1,10 +1,12 @@
 //! Connections and transfers. The only crate that uses iroh.
 
 mod control;
+mod discovery;
 mod pair;
 mod receive;
 mod send;
 
+pub use discovery::DiscoveryKey;
 pub use iroh::endpoint::Connection;
 pub use iroh::{EndpointId, SecretKey};
 pub use pair::{
@@ -13,19 +15,13 @@ pub use pair::{
 pub use receive::{IncomingOffer, receive};
 pub use send::{SourceFile, send};
 
+use discovery::Discovery;
 use iroh::endpoint::{ConnectionError, presets};
-use iroh::endpoint_info::UserData;
 use iroh::{Endpoint, EndpointAddr, RelayMode, TransportAddr};
-use iroh_mdns_address_lookup::{DiscoveryEvent, MdnsAddressLookup};
-use n0_future::StreamExt;
 use sharelink_proto::{ALPN_PAIR, ALPN_TRANSFER, FormatError};
-use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::net::SocketAddr;
 use std::sync::Arc;
-
-/// Marks a device that is ready to pair. The rest is its name.
-const PAIR_PREFIX: &str = "pair:";
 
 /// Chunks read, sent or received at the same time.
 const IN_FLIGHT: usize = 8;
@@ -107,10 +103,10 @@ pub struct Progress {
 pub type OnProgress = Arc<dyn Fn(Progress) + Send + Sync>;
 
 /// This device on the network.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Node {
     endpoint: Endpoint,
-    mdns: Option<MdnsAddressLookup>,
+    discovery: Option<Discovery>,
 }
 
 impl Node {
@@ -125,63 +121,39 @@ impl Node {
             .await
             .map_err(Error::connection)?;
         // Without a network there is nothing to find, which is no reason to fail.
-        let mdns = mdns
-            .then(|| MdnsAddressLookup::builder().service_name("sharelink"))
-            .and_then(|b| b.build(endpoint.id()).ok());
-        if let Some(mdns) = &mdns {
+        let discovery = mdns
+            .then(|| Discovery::start(endpoint.id(), endpoint.bound_sockets()))
+            .and_then(Result::ok);
+        if let Some(discovery) = &discovery {
             let lookup = endpoint.address_lookup().map_err(Error::connection)?;
-            lookup.add(mdns.clone());
+            lookup.add(discovery.lookup());
         }
-        Ok(Self { endpoint, mdns })
+        Ok(Self {
+            endpoint,
+            discovery,
+        })
+    }
+
+    /// Sets the paired devices, which can then find this one and be found.
+    /// Call it again after every change.
+    pub fn set_paired(&self, devices: &[PairedDevice]) {
+        if let Some(discovery) = &self.discovery {
+            discovery.set_paired(devices);
+        }
     }
 
     /// Shows this device to others nearby as ready to pair, or hides it again.
+    /// Everyone on the network can see its ID and name meanwhile.
     pub fn announce(&self, name: Option<&str>) {
-        let data = name.map(|name| {
-            let mut text = format!("{PAIR_PREFIX}{name}");
-            while text.len() > UserData::MAX_LENGTH {
-                text.pop();
-            }
-            text
-        });
-        let data = data.and_then(|text| UserData::try_from(text).ok());
-        self.endpoint.set_user_data_for_address_lookup(data);
+        if let Some(discovery) = &self.discovery {
+            discovery.show(name);
+        }
     }
 
     /// Reports the nearby devices that are ready to pair, on every change.
-    pub async fn watch_nearby(&self, mut on_change: impl FnMut(Vec<PairedDevice>)) {
-        let Some(mdns) = &self.mdns else { return };
-        let mut events = mdns.subscribe().await;
-        let mut found: BTreeMap<EndpointId, String> = BTreeMap::new();
-        while let Some(event) = events.next().await {
-            let before = found.clone();
-            match event {
-                DiscoveryEvent::Discovered { endpoint_info, .. } => {
-                    let id = endpoint_info.endpoint_id;
-                    let data = endpoint_info.data.user_data().map(|d| d.to_string());
-                    match data.as_deref().and_then(|d| d.strip_prefix(PAIR_PREFIX)) {
-                        // Limited, since anyone nearby can announce devices.
-                        Some(name) if found.len() < 50 => {
-                            found.insert(id, pair::clean_name(name));
-                        }
-                        Some(_) => {}
-                        None => {
-                            found.remove(&id);
-                        }
-                    }
-                }
-                DiscoveryEvent::Expired { endpoint_id } => {
-                    found.remove(&endpoint_id);
-                }
-                _ => {}
-            }
-            if found != before {
-                let list = found.iter().map(|(id, name)| PairedDevice {
-                    id: *id,
-                    name: name.clone(),
-                });
-                on_change(list.collect());
-            }
+    pub async fn watch_nearby(&self, on_change: impl FnMut(Vec<PairedDevice>)) {
+        if let Some(discovery) = &self.discovery {
+            discovery.watch_nearby(on_change).await;
         }
     }
 
@@ -249,6 +221,9 @@ impl Node {
 
     /// Closes all connections. Transfers in progress save their state.
     pub async fn close(&self) {
+        if let Some(discovery) = &self.discovery {
+            discovery.stop();
+        }
         self.endpoint.close().await;
     }
 }

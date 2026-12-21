@@ -115,6 +115,7 @@ impl Engine {
         let settings = store.settings().map_err(text)?;
         let key = store.key().map_err(text)?;
         let node = Node::start(key, mdns).await.map_err(text)?;
+        node.set_paired(&store.devices().map_err(text)?);
         let (events, receiver) = unbounded_channel();
         let engine = Self(Arc::new(Inner {
             node,
@@ -155,6 +156,7 @@ impl Engine {
 
     pub fn unpair(&self, id: EndpointId) -> Result<()> {
         lock(&self.0.store).remove(id).map_err(text)?;
+        self.0.node.set_paired(&self.devices()?);
         // Ends what the device is sending us right now.
         let keys: Vec<u32> = lock(&self.0.accepted)
             .iter()
@@ -337,6 +339,7 @@ impl Engine {
         let name = device.name.clone();
         self.remember(conn);
         lock(&self.0.store).add(device).map_err(text)?;
+        self.0.node.set_paired(&self.devices()?);
         self.emit(Event::Paired { name: name.clone() });
         Ok(name)
     }

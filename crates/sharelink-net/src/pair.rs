@@ -5,7 +5,7 @@
 //! pairing adds is proof that the ID belongs to the device the user means.
 
 use crate::control::read_frame;
-use crate::{Connection, EndpointId, Error, Result};
+use crate::{Connection, DiscoveryKey, EndpointId, Error, Result};
 use iroh::endpoint::{RecvStream, SendStream};
 use sharelink_proto::{PairBody, PairValue, decode_pairing, encode_pairing};
 use std::fmt;
@@ -24,6 +24,9 @@ const MAX_NAME: usize = 64;
 pub struct PairedDevice {
     pub id: EndpointId,
     pub name: String,
+    /// For finding each other. Missing for devices that are only nearby, and
+    /// for those paired before there were such keys.
+    pub key: Option<DiscoveryKey>,
 }
 
 /// What the user is asked to confirm.
@@ -163,6 +166,15 @@ impl Session {
             .finalize()
     }
 
+    /// Both devices get the same key, which nobody else can compute. An
+    /// attacker between them would have two sessions with different keys.
+    fn discovery_key(&self) -> DiscoveryKey {
+        let hash = self
+            .hasher("sharelink 2026-12-21 discovery key v1")
+            .finalize();
+        DiscoveryKey::from_bytes(*hash.as_bytes())
+    }
+
     /// The 6 digits both screens show. An attacker between the devices has two
     /// different sessions, and has to fix their own nonces before seeing the
     /// others, so the codes match with a chance of only 1 in a million.
@@ -216,12 +228,14 @@ pub async fn pair_by_link(
             return Err(Error::Protocol("connected to another device"));
         }
         let mut channel = open(conn, my_name).await?;
-        let proof = Session::new(conn, me, invite.id)?.proof(&invite.secret);
+        let session = Session::new(conn, me, invite.id)?;
+        let proof = session.proof(&invite.secret);
         channel.send(PairBody::Link, proof.as_bytes()).await?;
         let PairBody::Confirm(answer) = channel.next().await? else {
             return Err(Error::Protocol("expected a confirmation"));
         };
-        finish(conn, &mut channel, true, device(conn, &answer.name)).await
+        let device = device(conn, &answer.name, &session);
+        finish(conn, &mut channel, true, device).await
     })
     .await
 }
@@ -251,7 +265,7 @@ where
         let theirs = nonce(&answer.value)?;
         channel.send(PairBody::Reveal, &mine).await?;
         let request = PairRequest {
-            device: device(conn, &answer.name),
+            device: device(conn, &answer.name, &session),
             code: Some(session.code(&mine, &theirs)),
         };
         compare(conn, &mut channel, true, request, confirm).await
@@ -281,7 +295,7 @@ where
                 if !invite.is_some_and(|i| i.redeem(&proof.value, &session)) {
                     return Err(Error::Protocol("wrong, used or expired pairing link"));
                 }
-                let device = device(conn, &proof.name);
+                let device = device(conn, &proof.name, &session);
                 let request = PairRequest {
                     device: device.clone(),
                     code: None,
@@ -304,7 +318,7 @@ where
                     return Err(Error::Protocol("the nonce was changed"));
                 }
                 let request = PairRequest {
-                    device: device(conn, &commitment.name),
+                    device: device(conn, &commitment.name, &session),
                     code: Some(session.code(&theirs, &mine)),
                 };
                 compare(conn, &mut channel, false, request, confirm).await
@@ -394,10 +408,11 @@ async fn limited<T>(conn: &Connection, work: impl Future<Output = Result<T>>) ->
     result
 }
 
-fn device(conn: &Connection, name: &str) -> PairedDevice {
+fn device(conn: &Connection, name: &str, session: &Session) -> PairedDevice {
     PairedDevice {
         id: conn.remote_id(),
         name: clean_name(name),
+        key: Some(session.discovery_key()),
     }
 }
 
@@ -422,7 +437,7 @@ fn nonce(value: &[u8]) -> Result<[u8; 32]> {
         .map_err(|_| Error::Protocol("nonce length"))
 }
 
-fn random<const N: usize>() -> Result<[u8; N]> {
+pub(crate) fn random<const N: usize>() -> Result<[u8; N]> {
     let mut out = [0; N];
     getrandom::fill(&mut out).map_err(|e| Error::from(std::io::Error::other(e.to_string())))?;
     Ok(out)

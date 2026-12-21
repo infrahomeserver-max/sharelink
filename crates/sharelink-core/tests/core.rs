@@ -1,7 +1,7 @@
 use sharelink_core::{Settings, Store, send_until_done};
 use sharelink_net::{
-    Connection, Error, Inbound, Node, OnProgress, PairedDevice, SecretKey, SourceFile, receive,
-    refuse_unpaired,
+    Connection, DiscoveryKey, Error, Inbound, Node, OnProgress, PairedDevice, SecretKey,
+    SourceFile, receive, refuse_unpaired,
 };
 use std::fs;
 use std::net::SocketAddr;
@@ -31,7 +31,27 @@ fn device(name: &str) -> PairedDevice {
     PairedDevice {
         id: SecretKey::generate().public(),
         name: name.into(),
+        key: Some(DiscoveryKey::from_bytes([0x5a; 32])),
     }
+}
+
+#[test]
+fn a_list_without_discovery_keys_still_works() {
+    let dir = TempDir::new();
+    let store = Store::open(&dir.0).unwrap();
+    let (old, new) = (device("old phone"), device("new phone"));
+    fs::write(dir.0.join("devices"), format!("{}\told phone\n", old.id)).unwrap();
+    let old = PairedDevice { key: None, ..old };
+    assert_eq!(store.devices().unwrap(), std::slice::from_ref(&old));
+    store.add(new.clone()).unwrap();
+    assert_eq!(store.devices().unwrap(), [old.clone(), new]);
+
+    fs::write(
+        dir.0.join("devices"),
+        format!("{}\tbad key\tname\n", old.id),
+    )
+    .unwrap();
+    assert!(store.devices().is_err());
 }
 
 #[test]

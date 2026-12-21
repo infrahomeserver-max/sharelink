@@ -47,6 +47,7 @@ async fn pairing_by_link_works_once() {
     let (ours, theirs) = (ours.unwrap(), theirs.unwrap());
     assert_eq!((ours.id, ours.name.as_str()), (b.id(), "phone"));
     assert_eq!((theirs.id, theirs.name.as_str()), (a.id(), "laptop"));
+    assert!(ours.key.is_some() && ours.key == theirs.key);
 
     let (out, inc) = link(&a, &b).await;
     let (ours, theirs) = tokio::join!(
@@ -106,8 +107,18 @@ async fn both_screens_show_the_same_code() {
         pair_by_code(&out, a.id(), "a", note),
         answer_pairing(&inc, b.id(), "b", None, note)
     );
-    assert_eq!(ours.unwrap().id, b.id());
-    assert_eq!(theirs.unwrap().id, a.id());
+    let (ours, theirs) = (ours.unwrap(), theirs.unwrap());
+    assert_eq!((ours.id, theirs.id), (b.id(), a.id()));
+    assert!(ours.key.is_some() && ours.key == theirs.key);
+
+    // Pairing again gives a new key.
+    let (out, inc) = link(&a, &b).await;
+    let (again, _) = tokio::join!(
+        pair_by_code(&out, a.id(), "a", yes),
+        answer_pairing(&inc, b.id(), "b", None, yes)
+    );
+    assert_ne!(again.unwrap().key, ours.key);
+
     let codes = codes.into_inner().unwrap();
     assert_eq!(codes.len(), 2);
     assert_eq!(codes[0], codes[1]);
