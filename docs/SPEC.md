@@ -285,6 +285,7 @@ Data is written to `.sharelink-<id>.part` in the destination folder, beside `.sh
 - **After a clean stop,** data and journal have been flushed, so the journal is trusted.
 - **After a crash,** the journal may be ahead of the data on disk. Recorded chunks are hashed again from the part file, and any mismatch is requested again. Chunks known to be missing are requested meanwhile. This avoids flushing the disk after every chunk.
 - **Completion:** check the final hash, flush, then rename into place without overwriting. Name conflicts get a numbered suffix.
+- **Finished files:** a transfer of several files keeps `.sharelink-<id>.done` in the receive folder until all are complete. The ID is derived from the peer and transfer. It has one line per saved file: checksum (the first 16 hex digits of the BLAKE3 hash of the rest), file index and path inside the folder, separated by tabs. When the transfer resumes, the receiver answers `FileDone` for these files without a `Want`. Damaged lines are ignored, and a file that is gone or has another size is received again.
 - **Changed source:** a different size or modified time gives a new transfer ID, so the file starts again. If the final hash does not match, the partial data is deleted, since it may mix two versions.
 - **Final hash on resume:** the sender reads the chunks the receiver already has and hashes them again. This costs disk reading but no network traffic.
 - Unfinished transfers are kept for 7 days, then removed after a notice.
@@ -294,7 +295,7 @@ Data is written to `.sharelink-<id>.part` in the destination folder, beside `.sh
 The receiver treats every field as hostile, even from a paired device.
 
 - Reject absolute paths, `..`, drive letters, NUL and paths that leave the receive folder through a link.
-- Rename names that are invalid on the platform, such as `CON` or trailing dots on Windows. Detect names that collide by case or Unicode form.
+- Rename names that are invalid on the platform, such as `CON` or trailing dots on Windows, and names that start with `.sharelink-`, which are ours. Detect names that collide by case or Unicode form.
 - Check free disk space before accepting. Enforce declared sizes, file counts and message sizes. **Not done yet:** the check of free space. A disk that fills up ends the transfer with a clear message, and sending again resumes it.
 - Limits per transfer: 200,000 files, 64 MiB for all paths together, and 4,194,304 chunks per file (16 TiB with 4 MiB chunks). They bound the memory a peer can make the receiver use.
 

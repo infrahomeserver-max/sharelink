@@ -2,11 +2,13 @@
 //! See `docs/SPEC.md`, section 7.
 
 pub mod chunk;
+mod finished;
 mod journal;
 pub mod name;
 pub mod partial;
 
 pub use chunk::{Hash, Layout};
+pub use finished::Finished;
 pub use partial::{FileMeta, PartialFile};
 
 #[derive(Debug)]

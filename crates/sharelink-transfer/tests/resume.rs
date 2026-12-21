@@ -2,7 +2,7 @@
 #![allow(clippy::single_range_in_vec_init)] // `missing` really returns ranges.
 
 use sharelink_transfer::chunk::MIN_CHUNK;
-use sharelink_transfer::{Error, FileMeta, Hash, Layout, PartialFile};
+use sharelink_transfer::{Error, FileMeta, Finished, Hash, Layout, PartialFile};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -263,6 +263,51 @@ fn links_are_not_followed() {
     fs::write(&target, "").unwrap();
     std::os::unix::fs::symlink(&target, &part).unwrap();
     assert!(PartialFile::open(&dir.0, &src.meta).is_err());
+}
+
+#[test]
+fn finished_files_are_remembered_unless_the_record_is_damaged() {
+    let dir = TempDir::new();
+    let load = || Finished::load(&dir.0, &[1; 32], &[2; 16]).unwrap();
+    let meta = Source::new("a", 3).meta;
+    fs::create_dir(dir.0.join("sub")).unwrap();
+    let saved = dir.0.join("sub").join("a (1)");
+    fs::write(&saved, "abc").unwrap();
+    load().add(0, &saved).unwrap();
+    assert_eq!(load().find(&meta), Some(saved.clone()));
+
+    // The format from docs/SPEC.md, written by hand.
+    let line = |rest: &str| format!("{}\t{rest}", &blake3::hash(rest.as_bytes()).to_hex()[..16]);
+    let record = dir.find("done");
+    fs::write(&record, line("0\tsub/a (1)")).unwrap();
+    assert_eq!(load().find(&meta), Some(saved.clone()));
+
+    let good = line("0\tsub/a (1)");
+    let outside = dir.0.with_extension("outside");
+    fs::write(&outside, "abc").unwrap();
+    let escape = format!("0\t../{}", outside.file_name().unwrap().to_str().unwrap());
+    for bad in [
+        &good[..good.len() - 1],
+        &good[1..],
+        "",
+        "\t",
+        &line(&escape),
+    ] {
+        fs::write(&record, bad).unwrap();
+        assert_eq!(load().find(&meta), None, "{bad:?}");
+    }
+    fs::remove_file(outside).unwrap();
+
+    // A line that a crash cut off does not damage the next one.
+    fs::write(&record, &good[..9]).unwrap();
+    load().add(0, &saved).unwrap();
+    assert_eq!(load().find(&meta), Some(saved.clone()));
+
+    // A file the user changed or removed is received again.
+    fs::write(&saved, "abcd").unwrap();
+    assert_eq!(load().find(&meta), None);
+    load().clear().unwrap();
+    assert!(!record.exists());
 }
 
 /// Small repeatable random numbers (xorshift), so that a failure can be repeated.

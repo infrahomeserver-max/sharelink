@@ -4,6 +4,9 @@ use crate::{Error, Result};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+/// Starts the names of our own files. A peer cannot use it.
+pub(crate) const TEMP_PREFIX: &str = ".sharelink-";
+
 const MAX_PATH: usize = 4096;
 const MAX_COMPONENT: usize = 255;
 
@@ -36,6 +39,10 @@ fn component(name: &str, windows: bool) -> Result<String> {
             || (windows && matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
     };
     let mut out: String = name.chars().map(|c| if bad(c) { '_' } else { c }).collect();
+    // Case is ignored, since some disks ignore it too.
+    if out.to_ascii_lowercase().starts_with(TEMP_PREFIX) {
+        out.insert(0, '_');
+    }
     if windows {
         if out.ends_with(['.', ' ']) {
             out.pop();
@@ -142,6 +149,14 @@ mod tests {
     fn backslashes_never_separate() {
         assert_eq!(components("..\\..\\x", false).unwrap(), [".._.._x"]);
         assert_eq!(components("C:\\x", true).unwrap(), ["C__x"]);
+    }
+
+    #[test]
+    fn a_peer_cannot_name_our_own_files() {
+        for windows in [false, true] {
+            let got = components("a/.ShareLink-1.done", windows).unwrap();
+            assert_eq!(got, ["a", "_.ShareLink-1.done"]);
+        }
     }
 
     #[test]

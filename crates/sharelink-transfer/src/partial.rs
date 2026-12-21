@@ -38,7 +38,7 @@ impl FileMeta {
         hasher.update(&self.peer);
         hasher.update(&self.transfer_id);
         hasher.update(&self.file_index.to_le_bytes());
-        format!(".sharelink-{}", &hasher.finalize().to_hex()[..32])
+        format!("{}{}", name::TEMP_PREFIX, &hasher.finalize().to_hex()[..32])
     }
 }
 

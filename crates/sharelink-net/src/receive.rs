@@ -7,7 +7,7 @@ use crate::{
 };
 use iroh::endpoint::RecvStream;
 use sharelink_proto::{Accept, Body, ChunkHeader, ChunkRange, FileDone, FileEntry, Reason, Want};
-use sharelink_transfer::{FileMeta, Hash, Layout, PartialFile, name};
+use sharelink_transfer::{FileMeta, Finished, Hash, Layout, PartialFile, name};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::ErrorKind;
@@ -121,6 +121,27 @@ where
         files: entries.iter().map(|e| (e.path.clone(), e.size)).collect(),
         total_size,
     };
+    let peer = *conn.remote_id().as_bytes();
+    let files: Vec<FileMeta> = entries
+        .into_iter()
+        .map(|entry| {
+            Ok(FileMeta {
+                peer,
+                transfer_id,
+                file_index: entry.index,
+                layout: Layout::from_peer(entry.size, entry.chunk_size)?,
+                path: entry.path,
+                modified_ms: entry.modified_ms,
+            })
+        })
+        .collect::<Result<_>>()?;
+    let folder = root.to_path_buf();
+    let (files, mut finished) = blocking(move || {
+        let finished = Finished::load(&folder, &peer, &transfer_id)?;
+        let files = files.into_iter().map(|f| (finished.find(&f), f));
+        Ok((files.collect::<Vec<_>>(), finished))
+    })
+    .await?;
     if !decide(offer).await {
         let text = String::from("not accepted");
         control
@@ -129,20 +150,23 @@ where
         return Err(Error::Rejected(text));
     }
     control.send(Body::Accept(Accept {})).await?;
-    let _active = Active::start((*conn.remote_id().as_bytes(), transfer_id), conn);
+    let _active = Active::start((peer, transfer_id), conn);
 
     let mut paths = Vec::new();
-    for entry in entries {
-        let file_index = entry.index;
-        let meta = FileMeta {
-            peer: *conn.remote_id().as_bytes(),
-            transfer_id,
-            file_index,
-            layout: Layout::from_peer(entry.size, entry.chunk_size)?,
-            path: entry.path,
-            modified_ms: entry.modified_ms,
+    let count = files.len();
+    for (saved, meta) in files {
+        let file_index = meta.file_index;
+        let received = match saved {
+            // Saved by an earlier attempt, so nothing is asked for.
+            Some(path) => Ok(path),
+            None => {
+                let received = receive_file(conn, &mut control, root, meta, &on_progress).await;
+                if let (Ok(path), true) = (&received, count > 1) {
+                    finished.add(file_index, path)?;
+                }
+                received
+            }
         };
-        let received = receive_file(conn, &mut control, root, meta, &on_progress).await;
         let error = match &received {
             Ok(_) => String::new(),
             Err(Error::Connection(_)) => return received.map(|p| vec![p]),
@@ -153,6 +177,7 @@ where
             .await?;
         paths.push(received?);
     }
+    finished.clear()?;
     Ok(paths)
 }
 

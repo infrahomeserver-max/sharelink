@@ -371,3 +371,38 @@ async fn sending_again_replaces_a_connection_that_hangs() {
     assert_eq!(fs::read(&got.unwrap()[0]).unwrap(), data);
     assert!(first.await.unwrap().is_err());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_that_arrived_are_not_received_again() {
+    let (src, dst) = (TempDir::new(), TempDir::new());
+    let (a, b) = (node().await, node().await);
+    let files = [src.file("a", 10).0, src.file("b", 30 * MIB).0];
+    let (out, inc) = link(&a, &b).await;
+    let on_progress: OnProgress = {
+        let inc = inc.clone();
+        Arc::new(move |p| {
+            if p.file_index == 1 {
+                inc.close(9u32.into(), b"simulated loss");
+            }
+        })
+    };
+    let (sent, got) = tokio::join!(
+        send(&out, a.id(), &files, quiet()),
+        receive(&inc, &dst.0, yes, on_progress)
+    );
+    assert!(sent.is_err() && got.is_err());
+
+    let (out, inc) = link(&a, &b).await;
+    let (sent, got) = tokio::join!(
+        send(&out, a.id(), &files, quiet()),
+        receive(&inc, &dst.0, yes, quiet())
+    );
+    sent.unwrap();
+    got.unwrap();
+    let mut names: Vec<_> = fs::read_dir(&dst.0)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["a", "b"]);
+}
