@@ -100,6 +100,13 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+      # Android's lint crashes on Java 17, the default here, since it calls List.removeLast().
+      # Java 21 is already installed on GitHub's machine.
+      - name: Use Java 21
+        run: |
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
       # The versions that this Flutter version uses.
       - name: Install the Android tools
         run: |

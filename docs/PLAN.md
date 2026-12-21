@@ -8,7 +8,7 @@ The owner approved same-Wi-Fi transfer, pairing and resume (Phases 0 to 3), then
 
 ## Progress (2026-12-21)
 
-CI is green for commit `1d88247` on Linux, Windows, macOS and Android, reported by the owner. Later changes are tested on Linux in the sandbox only. Real devices and networks are untested.
+CI has not passed for the app yet: in run 2 the Android build failed, because Android's lint crashed on Java 17. CI now uses Java 21, which has not run yet. The results of the other jobs in that run are not confirmed. Later changes are tested on Linux in the sandbox only. Real devices and networks are untested.
 
 | Phase | Done | Still open |
 |---|---|---|
