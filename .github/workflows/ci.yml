@@ -22,6 +22,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Test the release script
+        run: bash scripts/release-test.sh
+      - name: Check the version tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: bash scripts/release.sh check "$GITHUB_REF_NAME"
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal
@@ -222,3 +227,26 @@ jobs:
       - name: Start the app on macOS
         if: matrix.name == 'macos'
         run: bash ../scripts/desktop-smoke.sh build/macos/Build/Products/Release/sharelink_app.app/Contents/MacOS/sharelink_app
+
+  # Only for a version tag such as v0.1.0-test1, and only if everything above passed.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [dependencies, test, android, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      # Reads this run's builds, and creates the release.
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Get the builds
+        run: gh run download "$GITHUB_RUN_ID" --dir "$RUNNER_TEMP/builds"
+      - name: Publish the test release
+        run: bash scripts/release.sh publish "$GITHUB_REF_NAME" "$RUNNER_TEMP/builds"

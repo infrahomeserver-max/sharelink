@@ -14,11 +14,10 @@ Send files directly between your own devices over your local network, with end-t
 
 ## Download
 
-There is no release yet. Test builds come from GitHub Actions:
+There are only test versions so far, marked "Pre-release". Open the **Releases** page and download the file for your system. If the page is empty, take the build from GitHub Actions:
 
 1. Open the **Actions** tab and choose the latest successful run.
-2. Download the file for your system under **Artifacts**. You need to be signed in to GitHub.
-3. Unpack it and open a terminal in that folder.
+2. Download the file for your system under **Artifacts**, and unpack it. You need to be signed in to GitHub.
 
 | System | Needs | Before the first run |
 |---|---|---|
@@ -27,7 +26,7 @@ There is no release yet. Test builds come from GitHub Actions:
 | macOS app | macOS 12 or later | Unpack it, then `xattr -dr com.apple.quarantine sharelink_app.app` |
 | Linux command line | 64-bit Intel/AMD, Ubuntu 24.04 or similar | `tar -xzf sharelink-linux.tar.gz` |
 | macOS command line | Apple silicon | `tar -xzf sharelink-macos.tar.gz`, then `xattr -d com.apple.quarantine sharelink` |
-| Android | Android 10 or later, 64-bit ARM | Unpack the download, open `sharelink-android.apk` on the phone and allow the installation |
+| Android | Android 10 or later, 64-bit ARM | Open `sharelink-android.apk` on the phone and allow the installation |
 | Windows command line | 64-bit Intel/AMD | Nothing. If Windows warns about an unknown publisher, choose "More info", then "Run anyway" |
 
 The warnings appear because the test builds are not signed. Only skip them for a file you downloaded from this repository.
@@ -91,7 +90,7 @@ Connections use TLS 1.3 over QUIC, through [iroh](https://github.com/n0-computer
 
 Known limits:
 
-- Devices announce a fixed ID on the local network, so others on it can recognise them.
+- While a device is ready to pair, others on the network can see its fixed ID, but not its real name. At other times, what it announces changes every 15 minutes.
 - The device key is stored in a file. On Linux and macOS only your user can read it. It is not yet in the system's credential store.
 - If you lose a device, unpair it on every device it was paired with.
 
@@ -107,6 +106,17 @@ cargo test --workspace
 ```
 
 The program is then in `target/release`.
+
+## Publish a test version
+
+Once CI is green for the latest commit, tag it. The number must match the version in `Cargo.toml` and `app/pubspec.yaml`:
+
+```
+git tag v0.1.0-test1
+git push origin v0.1.0-test1
+```
+
+CI then builds and tests everything again, and puts the builds on the Releases page. For the next one, use `-test2`.
 
 ## Plans
 
