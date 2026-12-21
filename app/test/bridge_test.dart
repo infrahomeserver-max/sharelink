@@ -36,8 +36,9 @@ void main() {
       throwsA(contains('does not exist')),
     );
 
-    final link = await engine.beginPairing();
-    expect(link, startsWith('sharelink://pair/1/${engine.id()}/'));
+    final own = await engine.beginPairing();
+    expect(own.name, isNot(contains('Büro')));
+    expect(own.link, startsWith('sharelink://pair/1/${engine.id()}/'));
     await expectLater(
       engine.pairWithLink(link: 'nonsense'),
       throwsA(contains('not a valid pairing link')),

@@ -3,9 +3,9 @@
 
 use crate::{Settings, Store, send_until_done};
 use sharelink_net::{
-    Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Node, OnProgress,
-    OpenInvite, PairRequest, PairedDevice, SourceFile, answer_pairing, cancel, pair_by_code,
-    pair_by_link, peer_addresses, receive, refuse_unpaired,
+    Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Names, Node,
+    OnProgress, OpenInvite, PairRequest, PairedDevice, SourceFile, answer_pairing, cancel,
+    pair_by_code, pair_by_link, peer_addresses, receive, refuse_unpaired, temporary_name,
 };
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -99,11 +99,20 @@ struct Inner {
     next_number: AtomicU32,
     questions: Mutex<HashMap<u32, oneshot::Sender<bool>>>,
     invite: Mutex<Option<Arc<OpenInvite>>>,
+    /// What strangers see while the pairing screen is open.
+    shown_name: Mutex<Option<String>>,
     /// One pairing at a time, so that strangers cannot flood the screen.
     pairing: tokio::sync::Mutex<()>,
     addresses: Mutex<HashMap<EndpointId, Vec<SocketAddr>>>,
     accepted: Mutex<HashMap<TransferKey, Accepted>>,
     sending: Mutex<HashMap<u32, AbortHandle>>,
+}
+
+/// What the pairing screen shows about this device.
+pub struct OwnInvite {
+    pub link: String,
+    /// Temporary name that others see in their list of nearby devices.
+    pub name: String,
 }
 
 #[derive(Clone)]
@@ -125,6 +134,7 @@ impl Engine {
             next_number: AtomicU32::new(1),
             questions: Mutex::default(),
             invite: Mutex::default(),
+            shown_name: Mutex::default(),
             pairing: tokio::sync::Mutex::default(),
             addresses: Mutex::default(),
             accepted: Mutex::default(),
@@ -199,18 +209,33 @@ impl Engine {
         }
     }
 
-    /// Makes this device ready to pair, and returns the link to show.
-    pub fn begin_pairing(&self) -> Result<String> {
+    /// The same name until pairing ends, so that it does not change on the
+    /// other screen when the link is renewed.
+    fn shown_name(&self) -> Result<String> {
+        let mut shown = lock(&self.0.shown_name);
+        if let Some(name) = &*shown {
+            return Ok(name.clone());
+        }
+        let name = temporary_name().map_err(text)?;
+        *shown = Some(name.clone());
+        Ok(name)
+    }
+
+    /// Makes this device ready to pair, and returns what to show.
+    pub fn begin_pairing(&self) -> Result<OwnInvite> {
         let node = &self.0.node;
         let invite = Invite::new(node.id(), node.addresses()).map_err(text)?;
+        let name = self.shown_name()?;
         *lock(&self.0.invite) = Some(Arc::new(invite.open()));
         node.allow_pairing(true);
-        node.announce(Some(&self.settings().name));
-        Ok(invite.to_string())
+        node.announce(Some(&name));
+        let link = invite.to_string();
+        Ok(OwnInvite { link, name })
     }
 
     pub fn end_pairing(&self) {
         *lock(&self.0.invite) = None;
+        *lock(&self.0.shown_name) = None;
         self.0.node.allow_pairing(false);
         self.0.node.announce(None);
     }
@@ -228,9 +253,13 @@ impl Engine {
     pub async fn pair_nearby(&self, id: EndpointId) -> Result<String> {
         let addrs = self.known_addresses(id);
         let conn = self.dial(id, &addrs).await?;
-        let name = self.settings().name;
+        let (shown, real) = (self.shown_name()?, self.settings().name);
+        let names = Names {
+            shown: &shown,
+            real: &real,
+        };
         let confirm = |request| self.ask_to_pair(&conn, request);
-        let device = pair_by_code(&conn, self.id(), &name, confirm).await;
+        let device = pair_by_code(&conn, self.id(), names, confirm).await;
         self.paired(&conn, device.map_err(text)?)
     }
 
@@ -399,9 +428,16 @@ impl Engine {
         let (Some(invite), Ok(_one)) = (invite, self.0.pairing.try_lock()) else {
             return refuse_unpaired(&conn);
         };
-        let name = self.settings().name;
+        let Ok(shown) = self.shown_name() else {
+            return refuse_unpaired(&conn);
+        };
+        let real = self.settings().name;
+        let names = Names {
+            shown: &shown,
+            real: &real,
+        };
         let confirm = |request| self.ask_to_pair(&conn, request);
-        let result = answer_pairing(&conn, self.id(), &name, Some(&invite), confirm).await;
+        let result = answer_pairing(&conn, self.id(), names, Some(&invite), confirm).await;
         let result = result.map_err(text).and_then(|d| self.paired(&conn, d));
         match result {
             Ok(_) => self.end_pairing(),

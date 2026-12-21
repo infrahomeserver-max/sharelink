@@ -37,6 +37,41 @@ pub struct PairRequest {
     pub code: Option<String>,
 }
 
+/// What this device calls itself while pairing.
+#[derive(Clone, Copy)]
+pub struct Names<'a> {
+    /// Seen by anyone who connects, so it should say nothing about the user.
+    pub shown: &'a str,
+    /// Sent only once both users have agreed.
+    pub real: &'a str,
+}
+
+impl<'a> Names<'a> {
+    pub fn same(name: &'a str) -> Self {
+        Self {
+            shown: name,
+            real: name,
+        }
+    }
+}
+
+/// A random name to show while pairing, such as "Blue Falcon 42". It only
+/// helps to pick the right device from a list, and proves nothing.
+pub fn temporary_name() -> Result<String> {
+    const FIRST: [&str; 16] = [
+        "Amber", "Blue", "Brave", "Bright", "Calm", "Coral", "Golden", "Green", "Happy", "Jolly",
+        "Lucky", "Quick", "Quiet", "Red", "Silver", "Sunny",
+    ];
+    const SECOND: [&str; 16] = [
+        "Badger", "Beaver", "Dolphin", "Falcon", "Fox", "Heron", "Koala", "Lynx", "Otter", "Owl",
+        "Panda", "Puffin", "Rabbit", "Robin", "Tiger", "Turtle",
+    ];
+    let [first, second, number] = random()?;
+    let first = FIRST[usize::from(first) % FIRST.len()];
+    let second = SECOND[usize::from(second) % SECOND.len()];
+    Ok(format!("{first} {second} {}", 10 + number % 90))
+}
+
 /// The content of a pairing link or QR code. Whoever has it can ask to pair,
 /// so it is never logged, and has no `Debug`.
 #[derive(Clone)]
@@ -194,13 +229,14 @@ impl Session {
 struct Channel {
     tx: SendStream,
     rx: RecvStream,
-    my_name: String,
+    /// Sent with every message.
+    name: String,
 }
 
 impl Channel {
     async fn send(&mut self, kind: fn(PairValue) -> PairBody, value: &[u8]) -> Result<()> {
         let body = kind(PairValue {
-            name: self.my_name.clone(),
+            name: self.name.clone(),
             value: value.to_vec(),
         });
         let bytes = encode_pairing(body)?;
@@ -215,7 +251,8 @@ impl Channel {
     }
 }
 
-/// Pairs with the device that showed a link or QR code.
+/// Pairs with the device that showed a link or QR code. It gets our real name
+/// at once, since the user chose it, and its user has to recognise us.
 pub async fn pair_by_link(
     conn: &Connection,
     me: EndpointId,
@@ -244,7 +281,7 @@ pub async fn pair_by_link(
 pub async fn pair_by_code<F, Fut>(
     conn: &Connection,
     me: EndpointId,
-    my_name: &str,
+    names: Names<'_>,
     confirm: F,
 ) -> Result<PairedDevice>
 where
@@ -252,7 +289,7 @@ where
     Fut: Future<Output = bool>,
 {
     limited(conn, async {
-        let mut channel = open(conn, my_name).await?;
+        let mut channel = open(conn, names.shown).await?;
         let session = Session::new(conn, me, conn.remote_id())?;
         let mine = random()?;
         let commitment = session.commitment(&mine);
@@ -268,7 +305,7 @@ where
             device: device(conn, &answer.name, &session),
             code: Some(session.code(&mine, &theirs)),
         };
-        compare(conn, &mut channel, true, request, confirm).await
+        compare(conn, &mut channel, true, request, names.real, confirm).await
     })
     .await
 }
@@ -277,7 +314,7 @@ where
 pub async fn answer_pairing<F, Fut>(
     conn: &Connection,
     me: EndpointId,
-    my_name: &str,
+    names: Names<'_>,
     invite: Option<&OpenInvite>,
     confirm: F,
 ) -> Result<PairedDevice>
@@ -287,8 +324,8 @@ where
 {
     limited(conn, async {
         let (tx, rx) = conn.accept_bi().await.map_err(Error::connection)?;
-        let my_name = my_name.into();
-        let mut channel = Channel { tx, rx, my_name };
+        let name = names.shown.into();
+        let mut channel = Channel { tx, rx, name };
         let session = Session::new(conn, conn.remote_id(), me)?;
         match channel.next().await? {
             PairBody::Link(proof) => {
@@ -303,6 +340,7 @@ where
                 if !confirm(request).await {
                     return decline(conn, &mut channel).await;
                 }
+                channel.name = names.real.into();
                 channel.send(PairBody::Confirm, &[]).await?;
                 expect_confirm(&mut channel).await?;
                 finish(conn, &mut channel, false, device).await
@@ -321,7 +359,7 @@ where
                     device: device(conn, &commitment.name, &session),
                     code: Some(session.code(&theirs, &mine)),
                 };
-                compare(conn, &mut channel, false, request, confirm).await
+                compare(conn, &mut channel, false, request, names.real, confirm).await
             }
             _ => Err(Error::Protocol("unexpected pairing message")),
         }
@@ -329,35 +367,42 @@ where
     .await
 }
 
-/// Asks this user, then waits for the other. Both must agree.
+/// Asks this user, then waits for the other. Both must agree, and only then do
+/// they tell each other their real names.
 async fn compare<F, Fut>(
     conn: &Connection,
     channel: &mut Channel,
     initiator: bool,
     request: PairRequest,
+    real_name: &str,
     confirm: F,
 ) -> Result<PairedDevice>
 where
     F: FnOnce(PairRequest) -> Fut,
     Fut: Future<Output = bool>,
 {
-    let device = request.device.clone();
+    let mut device = request.device.clone();
     if !confirm(request).await {
         return decline(conn, channel).await;
     }
     if initiator {
         channel.send(PairBody::Confirm, &[]).await?;
-        expect_confirm(channel).await?;
+        device.name = expect_confirm(channel).await?;
+        // Goes out with the last confirmation, in `finish`.
+        channel.name = real_name.into();
     } else {
         expect_confirm(channel).await?;
+        channel.name = real_name.into();
         channel.send(PairBody::Confirm, &[]).await?;
+        device.name = expect_confirm(channel).await?;
     }
     finish(conn, channel, initiator, device).await
 }
 
-async fn expect_confirm(channel: &mut Channel) -> Result<()> {
+/// Returns the name that came with it.
+async fn expect_confirm(channel: &mut Channel) -> Result<String> {
     match channel.next().await? {
-        PairBody::Confirm(_) => Ok(()),
+        PairBody::Confirm(value) => Ok(clean_name(&value.name)),
         _ => Err(Error::Protocol("expected a confirmation")),
     }
 }
@@ -393,8 +438,8 @@ async fn decline(conn: &Connection, channel: &mut Channel) -> Result<PairedDevic
 
 async fn open(conn: &Connection, my_name: &str) -> Result<Channel> {
     let (tx, rx) = conn.open_bi().await.map_err(Error::connection)?;
-    let my_name = my_name.into();
-    Ok(Channel { tx, rx, my_name })
+    let name = my_name.into();
+    Ok(Channel { tx, rx, name })
 }
 
 async fn limited<T>(conn: &Connection, work: impl Future<Output = Result<T>>) -> Result<T> {

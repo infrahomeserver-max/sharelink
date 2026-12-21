@@ -21,9 +21,12 @@ class FakeEngine implements AppEngine {
   Future<List<Device>> devices() async => paired;
 
   @override
-  Future<String> beginPairing() async {
+  Future<OwnInvite> beginPairing() async {
     calls.add('begin');
-    return 'sharelink://pair/1/abc/def';
+    return const OwnInvite(
+      link: 'sharelink://pair/1/abc/def',
+      name: 'Blue Falcon 42',
+    );
   }
 
   @override
@@ -130,6 +133,7 @@ void main() {
     await openPairing(tester);
     expect(find.byType(PairScreen), findsOneWidget);
     expect(engine.calls, ['begin']);
+    expect(find.textContaining('"Blue Falcon 42"'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(engine.calls, ['begin', 'end'], reason: 'pairing is off again');

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 
 import 'app_state.dart';
+import 'src/rust/api/engine.dart';
 
 /// Other devices can ask to pair only while this screen is open.
 class PairScreen extends StatefulWidget {
@@ -23,7 +24,7 @@ class _PairScreenState extends State<PairScreen> {
   final _link = TextEditingController();
   late final int _pairingsBefore;
   late final Timer _renew;
-  late Future<String> _ownLink;
+  late Future<OwnInvite> _ownInvite;
   bool _busy = false;
   String? _error;
 
@@ -32,10 +33,10 @@ class _PairScreenState extends State<PairScreen> {
     super.initState();
     widget.state.pairingError = '';
     _pairingsBefore = widget.state.pairings;
-    _ownLink = widget.state.engine.beginPairing();
+    _ownInvite = widget.state.engine.beginPairing();
     _renew = Timer.periodic(_renewAfter, (_) {
       setState(() {
-        _ownLink = widget.state.engine.beginPairing();
+        _ownInvite = widget.state.engine.beginPairing();
       });
     });
     widget.state.addListener(_closeWhenPaired);
@@ -78,6 +79,14 @@ class _PairScreenState extends State<PairScreen> {
     return [
       Text('Nearby devices', style: heading),
       const Text('Open this screen on the other device too.'),
+      FutureBuilder(
+        future: _ownInvite,
+        builder: (context, snapshot) {
+          final name = snapshot.data?.name;
+          if (name == null) return const SizedBox.shrink();
+          return Text('There, this device is called "$name" for now.');
+        },
+      ),
       for (final device in widget.state.nearby)
         ListTile(
           leading: const Icon(Icons.devices),
@@ -152,9 +161,9 @@ class _PairScreenState extends State<PairScreen> {
                   Text('Or let the other device use this one', style: heading),
                   const SizedBox(height: 8),
                   FutureBuilder(
-                    future: _ownLink,
+                    future: _ownInvite,
                     builder: (context, snapshot) {
-                      final link = snapshot.data;
+                      final link = snapshot.data?.link;
                       if (snapshot.hasError) return Text('${snapshot.error}');
                       if (link == null) return const SizedBox(height: 260);
                       return _OwnLink(link: link);

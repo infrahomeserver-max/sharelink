@@ -54,7 +54,7 @@ impl Device {
     }
 
     fn link(&self) -> String {
-        let mut invite: Invite = self.engine.begin_pairing().unwrap().parse().unwrap();
+        let mut invite: Invite = self.engine.begin_pairing().unwrap().link.parse().unwrap();
         invite.addrs = vec![self.address()];
         invite.to_string()
     }
@@ -161,20 +161,32 @@ async fn files_go_both_ways_after_pairing_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn nearby_pairing_shows_the_same_code_on_both() {
     let (mut a, mut b) = (Device::new("a").await, Device::new("b").await);
-    b.engine.begin_pairing().unwrap();
+    let names = [&a, &b].map(|d| d.engine.begin_pairing().unwrap().name);
+    // Renewing the link keeps the name.
+    assert_eq!(b.engine.begin_pairing().unwrap().name, names[1]);
     a.engine.add_address(b.engine.id(), b.address());
     let (engine, id) = (a.engine.clone(), b.engine.id());
     let join = tokio::spawn(async move { engine.pair_nearby(id).await });
     let pick = |e: &Event| match e {
-        Event::PairQuestion { question, code, .. } => Some((*question, code.clone().unwrap())),
+        Event::PairQuestion {
+            question,
+            name,
+            code,
+        } => Some((*question, code.clone().unwrap(), name.clone())),
         _ => None,
     };
     let (ours, theirs) = (a.wait(pick).await, b.wait(pick).await);
     assert_eq!(ours.1, theirs.1);
+    assert_eq!([theirs.2, ours.2], names, "real names are not shown yet");
     a.engine.answer(ours.0, true);
     b.engine.answer(theirs.0, true);
     join.await.unwrap().unwrap();
     assert_eq!(a.engine.devices().unwrap()[0].name, "b");
+    b.wait(|e| matches!(e, Event::Paired { .. }).then_some(()))
+        .await;
+    assert_eq!(b.engine.devices().unwrap()[0].name, "a");
+    // The next time, nobody can tell that it is the same device.
+    assert_ne!(b.engine.begin_pairing().unwrap().name, names[1]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

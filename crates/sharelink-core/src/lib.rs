@@ -4,7 +4,7 @@
 mod engine;
 mod store;
 
-pub use engine::{Engine, Event};
+pub use engine::{Engine, Event, OwnInvite};
 pub use store::{Settings, Store, device_name};
 
 use sharelink_net::{EndpointId, Error, Node, OnProgress, Result, SourceFile, send};

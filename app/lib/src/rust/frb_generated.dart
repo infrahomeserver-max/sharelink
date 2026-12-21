@@ -85,7 +85,9 @@ abstract class RustLibApi extends BaseApi {
     required bool yes,
   });
 
-  Future<String> crateApiEngineAppEngineBeginPairing({required AppEngine that});
+  Future<OwnInvite> crateApiEngineAppEngineBeginPairing({
+    required AppEngine that,
+  });
 
   Future<void> crateApiEngineAppEngineCancel({
     required AppEngine that,
@@ -192,7 +194,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<String> crateApiEngineAppEngineBeginPairing({
+  Future<OwnInvite> crateApiEngineAppEngineBeginPairing({
     required AppEngine that,
   }) {
     return handler.executeNormal(
@@ -211,7 +213,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
+          decodeSuccessData: sse_decode_own_invite,
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiEngineAppEngineBeginPairingConstMeta,
@@ -829,6 +831,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  OwnInvite dco_decode_own_invite(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return OwnInvite(
+      link: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
   int dco_decode_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -1027,6 +1041,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  OwnInvite sse_decode_own_invite(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_link = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    return OwnInvite(link: var_link, name: var_name);
+  }
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint32();
@@ -1220,6 +1242,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_own_invite(OwnInvite self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.link, serializer);
+    sse_encode_String(self.name, serializer);
+  }
+
+  @protected
   void sse_encode_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint32(self);
@@ -1267,7 +1296,7 @@ class AppEngineImpl extends RustOpaque implements AppEngine {
       .api
       .crateApiEngineAppEngineAnswer(that: this, question: question, yes: yes);
 
-  Future<String> beginPairing() =>
+  Future<OwnInvite> beginPairing() =>
       RustLib.instance.api.crateApiEngineAppEngineBeginPairing(that: this);
 
   Future<void> cancel({required int transfer}) => RustLib.instance.api

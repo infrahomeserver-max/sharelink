@@ -13,7 +13,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 abstract class AppEngine implements RustOpaqueInterface {
   Future<void> answer({required int question, required bool yes});
 
-  Future<String> beginPairing();
+  Future<OwnInvite> beginPairing();
 
   Future<void> cancel({required int transfer});
 
@@ -112,7 +112,7 @@ class AppEvent {
 }
 
 class AppSettings {
-  /// Name other devices see when pairing.
+  /// Name other devices see once paired.
   final String name;
 
   /// Where received files go.
@@ -162,4 +162,25 @@ enum EventKind {
   waiting,
   finished,
   failed,
+}
+
+/// What the pairing screen shows about this device.
+class OwnInvite {
+  final String link;
+
+  /// Temporary name that others see in their list of nearby devices.
+  final String name;
+
+  const OwnInvite({required this.link, required this.name});
+
+  @override
+  int get hashCode => link.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OwnInvite &&
+          runtimeType == other.runtimeType &&
+          link == other.link &&
+          name == other.name;
 }

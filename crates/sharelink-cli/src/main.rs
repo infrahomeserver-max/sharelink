@@ -3,8 +3,9 @@
 use clap::{Parser, Subcommand};
 use sharelink_core::{Store, device_name, send_until_done};
 use sharelink_net::{
-    Attempt, EndpointId, Inbound, IncomingOffer, Invite, Node, OnProgress, PairRequest,
+    Attempt, EndpointId, Inbound, IncomingOffer, Invite, Names, Node, OnProgress, PairRequest,
     PairedDevice, SourceFile, answer_pairing, pair_by_code, pair_by_link, receive, refuse_unpaired,
+    temporary_name,
 };
 use std::error::Error;
 use std::io::Write;
@@ -43,7 +44,7 @@ enum Command {
         /// Pair by comparing a code, with a device that is running `pair`
         #[arg(long, conflicts_with = "link")]
         with: Option<EndpointId>,
-        /// Name the other device will see
+        /// Name the other device will save. Strangers see a temporary one
         #[arg(long)]
         name: Option<String>,
         /// Address of the other device, if it is not found automatically
@@ -180,7 +181,13 @@ async fn join_by_code(
 ) -> Result<PairedDevice> {
     let addrs: Vec<SocketAddr> = addr.into_iter().collect();
     let conn = node.connect_to_pair(id, &addrs).await?;
-    Ok(pair_by_code(&conn, node.id(), name, confirm_pairing).await?)
+    let shown = temporary_name()?;
+    println!("This device appears as \"{shown}\".");
+    let names = Names {
+        shown: &shown,
+        real: name,
+    };
+    Ok(pair_by_code(&conn, node.id(), names, confirm_pairing).await?)
 }
 
 async fn show_link(node: &Node, name: &str) -> Result<PairedDevice> {
@@ -188,16 +195,22 @@ async fn show_link(node: &Node, name: &str) -> Result<PairedDevice> {
     let open = invite.open();
     node.allow_pairing(true);
     // Lets `pair --with` find this device by its ID.
-    node.announce(Some(name));
+    let shown = temporary_name()?;
+    let names = Names {
+        shown: &shown,
+        real: name,
+    };
+    node.announce(Some(&shown));
     print_sockets(node);
     println!("On the other device, run `sharelink pair` with this link within 5 minutes.");
     println!("Anyone who has it can ask to pair, so share it privately:\n\n{invite}\n");
     println!("Or run: sharelink pair --with {}", node.id());
+    println!("This device then appears as \"{shown}\".");
     while let Some(attempt) = node.accept().await {
         match attempt.finish().await {
             Ok(Inbound::Pairing(conn)) => {
                 let me = node.id();
-                match answer_pairing(&conn, me, name, Some(&open), confirm_pairing).await {
+                match answer_pairing(&conn, me, names, Some(&open), confirm_pairing).await {
                     Ok(device) => return Ok(device),
                     Err(e) => eprintln!("Pairing failed: {e}"),
                 }

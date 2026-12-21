@@ -149,7 +149,7 @@ The displayed code contains a format version, the device ID, address hints, rela
 
 1. The scanner connects and requires the device ID from the code. This authenticates the displaying device.
 2. The scanner sends a keyed BLAKE3 MAC, with the one-time secret as key, over both device IDs and a value exported from the TLS session. This authenticates the scanner.
-3. Both sides show the other's name, and store the key once the user confirms.
+3. The scanner sends its real name with the proof, and the displaying device asks its user. Only after a yes does it send its own real name. Both then store the other's key.
 
 The same content as a link supports remote pairing. Anyone who obtains the link within its lifetime can pair, so the UI must say to send it over a trusted channel, and the confirmation in step 3 is required.
 
@@ -167,6 +167,7 @@ Flow, over a new iroh connection:
 2. The responder sends its own random nonce. The initiator then reveals its nonce, and the responder checks it against the commitment.
 3. Both derive the 6 digits from both nonces, both IDs and the exported value, and show them.
 4. Both users confirm that the codes match. Each device stores the other only after its own user and the other device have confirmed.
+5. **Names:** every message carries a name. It is a random temporary one, such as `Blue Falcon 42`, until both users have confirmed. The responder's confirmation and the initiator's last one carry the real names, which are the ones to store. The message format is unchanged, but a device from before 2026-12-21 stores the temporary name of a newer initiator.
 
 An attacker in the middle has a different session with each side, and must fix its nonces before seeing the others. The codes then match with a chance of 1 in 1,000,000 per attempt, and each attempt needs both users to agree. The time limit is 2 minutes.
 
@@ -190,14 +191,14 @@ Unpairing deletes the peer's key locally and closes open connections. There is n
 - **Discovery key:** both devices derive it at pairing, with BLAKE3 from both device IDs and the value exported from the TLS session. It is never sent. Each pair has its own key, and pairing again gives a new one. Devices paired before 2026-12-21 have none: they connect by address, but are found automatically only after pairing again.
 - **Tag:** the first 16 bytes of a BLAKE3 keyed hash over `sharelink discovery tag v1`, the ID of the announcing device and the number of the current 15-minute window (Unix time in seconds divided by 900, 8 bytes, little-endian). The receiver also accepts the window before and after, as clocks differ.
 - **Record:** DNS-SD service `_sharelink._udp.local.`, with the IPv4 port. The instance and host names are random, and change with the tags. Text entries: `v` is 1, `p6` is the IPv6 port, and `t0` to `t15` hold up to 7 tags each, in hex and sorted. Random tags fill the last entry, which hides how many devices are paired. At most 112 paired devices are announced.
-- **While a pairing screen is open,** the record also has `id`, the device ID, and `n`, a name. A device that is not paired with anyone, and is not pairing, announces nothing.
+- **While a pairing screen is open,** the record also has `id`, the device ID, and `n`, a random temporary name (section 5.4). It is chosen when the screen opens, and shown there too. A device that is not paired with anyone, and is not pairing, announces nothing.
 - **Records are not trusted.** A copied or invented record leads at most to a connection that fails the key check.
 
 **What still allows tracking:**
 
 - iroh puts the ID of the device being connected to in the first packet of a connection, where it can be read. Someone who can capture that traffic learns the ID when a transfer starts. On most home Wi-Fi, other devices cannot see it, but the network's operator can. iroh 1.7.0 has no setting for this.
 - The IP address and port stay the same across windows, while the network and the app do not change.
-- **Not done yet:** while a pairing screen is open, the record shows the device name from the settings, not a temporary one. This must change before a release.
+- While a pairing screen is open, the record shows the fixed device ID.
 
 ### 6.2 Internet rendezvous
 

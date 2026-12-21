@@ -12,8 +12,15 @@ pub struct Device {
     pub name: String,
 }
 
+/// What the pairing screen shows about this device.
+pub struct OwnInvite {
+    pub link: String,
+    /// Temporary name that others see in their list of nearby devices.
+    pub name: String,
+}
+
 pub struct AppSettings {
-    /// Name other devices see when pairing.
+    /// Name other devices see once paired.
     pub name: String,
     /// Where received files go.
     pub folder: String,
@@ -97,8 +104,12 @@ impl AppEngine {
         self.engine.unpair(parse(&id)?)
     }
 
-    pub async fn begin_pairing(&self) -> Result<String, String> {
-        self.engine.begin_pairing()
+    pub async fn begin_pairing(&self) -> Result<OwnInvite, String> {
+        let invite = self.engine.begin_pairing()?;
+        Ok(OwnInvite {
+            link: invite.link,
+            name: invite.name,
+        })
     }
 
     pub async fn end_pairing(&self) {

@@ -10,7 +10,8 @@ pub use discovery::DiscoveryKey;
 pub use iroh::endpoint::Connection;
 pub use iroh::{EndpointId, SecretKey};
 pub use pair::{
-    Invite, OpenInvite, PairRequest, PairedDevice, answer_pairing, pair_by_code, pair_by_link,
+    Invite, Names, OpenInvite, PairRequest, PairedDevice, answer_pairing, pair_by_code,
+    pair_by_link, temporary_name,
 };
 pub use receive::{IncomingOffer, receive};
 pub use send::{SourceFile, send};
@@ -143,7 +144,8 @@ impl Node {
     }
 
     /// Shows this device to others nearby as ready to pair, or hides it again.
-    /// Everyone on the network can see its ID and name meanwhile.
+    /// Everyone on the network can see its ID and this name meanwhile, so use a
+    /// temporary one.
     pub fn announce(&self, name: Option<&str>) {
         if let Some(discovery) = &self.discovery {
             discovery.show(name);
