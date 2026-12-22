@@ -21,6 +21,8 @@ step() { # step <name> <command...>, run from app/
 
 step codegen flutter_rust_bridge_codegen generate
 step format cargo fmt --all
+# The same files as CI. The generated ones under lib/src are left alone.
+step dart-format bash -c 'dart format lib/*.dart test hook'
 step analyze flutter analyze
 step test flutter test
 exit $FAILED
