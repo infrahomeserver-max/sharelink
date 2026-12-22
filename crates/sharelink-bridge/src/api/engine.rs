@@ -38,6 +38,9 @@ pub enum EventKind {
     Waiting,
     Finished,
     Failed,
+    /// Partly received files older than 7 days were deleted: `count` files
+    /// and `bytes`.
+    RemovedOld,
 }
 
 /// `sharelink_core::Event` as one flat type, which keeps the generated Dart
@@ -257,6 +260,11 @@ fn convert(event: Event) -> AppEvent {
             out.number = transfer;
             out.text = message;
             EventKind::Failed
+        }
+        Event::RemovedOld { files, bytes } => {
+            out.count = files;
+            out.bytes = i64::try_from(bytes).unwrap_or(i64::MAX);
+            EventKind::RemovedOld
         }
     };
     out

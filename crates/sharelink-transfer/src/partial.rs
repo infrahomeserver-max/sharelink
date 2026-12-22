@@ -18,9 +18,22 @@ pub struct FileMeta {
     pub layout: Layout,
 }
 
+const JOURNAL_MAGIC: &[u8; 4] = b"SLJ1";
+
+/// Bytes at the start of a journal that hold the peer and transfer ID.
+pub(crate) const JOURNAL_IDS_LEN: usize = 4 + 32 + 16;
+
+/// The peer and transfer ID from the start of a journal, if it is one.
+pub(crate) fn journal_ids(start: &[u8]) -> Option<([u8; 32], [u8; 16])> {
+    let rest = start.strip_prefix(JOURNAL_MAGIC)?;
+    let peer = rest.get(..32)?.try_into().ok()?;
+    let transfer = rest.get(32..48)?.try_into().ok()?;
+    Some((peer, transfer))
+}
+
 impl FileMeta {
     fn header(&self) -> Vec<u8> {
-        let mut h = b"SLJ1".to_vec();
+        let mut h = JOURNAL_MAGIC.to_vec();
         h.extend_from_slice(&self.peer);
         h.extend_from_slice(&self.transfer_id);
         h.extend_from_slice(&self.file_index.to_le_bytes());

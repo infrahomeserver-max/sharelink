@@ -69,6 +69,9 @@ class AppState extends ChangeNotifier {
   String lastPaired = '';
   String pairingError = '';
 
+  /// Something the user should know, shown until dismissed. Empty if none.
+  String notice = '';
+
   Iterable<Transfer> get transfers => _transfers.values.toList().reversed;
 
   Future<void> refreshDevices() async {
@@ -95,6 +98,11 @@ class AppState extends ChangeNotifier {
     questions.remove(question);
     notifyListeners();
     unawaited(engine.answer(question: question.number, yes: yes));
+  }
+
+  void dismissNotice() {
+    notice = '';
+    notifyListeners();
   }
 
   void clearFinished() {
@@ -134,6 +142,12 @@ class AppState extends ChangeNotifier {
         transfer
           ?..status = TransferStatus.failed
           ..message = event.text;
+      case EventKind.removedOld:
+        final files = event.count == 1 ? '1 file' : '${event.count} files';
+        notice =
+            'Deleted $files (${formatBytes(event.bytes.toInt())}) that '
+            'stopped arriving more than 7 days ago. If they are sent again, '
+            'they start over.';
     }
     notifyListeners();
   }

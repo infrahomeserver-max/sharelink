@@ -162,6 +162,10 @@ enum EventKind {
   waiting,
   finished,
   failed,
+
+  /// Partly received files older than 7 days were deleted: `count` files
+  /// and `bytes`.
+  removedOld,
 }
 
 /// What the pairing screen shows about this device.

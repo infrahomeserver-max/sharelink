@@ -1,7 +1,7 @@
 //! Everything the app does, without any screens. The app calls methods, and
 //! shows the events it receives.
 
-use crate::{Settings, Store, send_until_done};
+use crate::{Removed, Settings, Store, remove_old_transfers, send_until_done};
 use sharelink_net::{
     Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Names, Node,
     OnProgress, OpenInvite, PairRequest, PairedDevice, SourceFile, answer_pairing, cancel,
@@ -20,6 +20,7 @@ use tokio::task::AbortHandle;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+const CLEANUP_INTERVAL: Duration = Duration::from_secs(24 * 3600);
 /// File names included with a question. The full number is given separately.
 const NAMES_SHOWN: usize = 100;
 
@@ -78,6 +79,12 @@ pub enum Event {
     Failed {
         transfer: u32,
         message: String,
+    },
+    /// Partly received files were deleted, because nothing had arrived for
+    /// them in 7 days. Sending them again starts over.
+    RemovedOld {
+        files: u32,
+        bytes: u64,
     },
 }
 
@@ -141,6 +148,7 @@ impl Engine {
             sending: Mutex::default(),
         }));
         tokio::spawn(engine.clone().accept_all());
+        tokio::spawn(engine.clone().remove_old_daily());
         tokio::spawn({
             let engine = engine.clone();
             async move {
@@ -395,6 +403,24 @@ impl Engine {
             code: request.code,
         })
         .await
+    }
+
+    /// Cleans the receive folder at start and then once a day, for apps that
+    /// stay open.
+    async fn remove_old_daily(self) {
+        while !self.0.node.is_closed() {
+            let folder = self.settings().folder;
+            let removed = tokio::task::spawn_blocking(move || remove_old_transfers(&folder)).await;
+            if let Ok(removed) = removed
+                && removed != Removed::default()
+            {
+                self.emit(Event::RemovedOld {
+                    files: u32::try_from(removed.files).unwrap_or(u32::MAX),
+                    bytes: removed.bytes,
+                });
+            }
+            tokio::time::sleep(CLEANUP_INTERVAL).await;
+        }
     }
 
     async fn accept_all(self) {

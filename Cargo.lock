@@ -3050,6 +3050,7 @@ name = "sharelink-core"
 version = "0.1.0"
 dependencies = [
  "sharelink-net",
+ "sharelink-transfer",
  "tokio",
 ]
 

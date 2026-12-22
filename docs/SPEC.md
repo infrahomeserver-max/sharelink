@@ -301,7 +301,7 @@ Data is written to `.sharelink-<id>.part` in the destination folder, beside `.sh
 - **Finished files:** a transfer of several files keeps `.sharelink-<id>.done` in the receive folder until all are complete. The ID is derived from the peer and transfer. It has one line per saved file: checksum (the first 16 hex digits of the BLAKE3 hash of the rest), file index and path inside the folder, separated by tabs. When the transfer resumes, the receiver answers `FileDone` for these files without a `Want`. Damaged lines are ignored, and a file that is gone or has another size is received again.
 - **Changed source:** a different size or modified time gives a new transfer ID, so the file starts again. If the final hash does not match, the partial data is deleted, since it may mix two versions.
 - **Final hash on resume:** the sender reads the chunks the receiver already has and hashes them again. This costs disk reading but no network traffic.
-- Unfinished transfers are kept for 7 days, then removed after a notice.
+- **Old transfers:** part files, journals and records of finished files are removed once they have not changed for 7 days, and the user is told how many files and bytes were removed. A journal that is in use, and a record whose transfer still has a recent journal, are kept. The receiver checks when it starts and once a day. Only our own names are touched, and links are not followed.
 
 ### 7.7 Receiver safety rules
 

@@ -1013,6 +1013,7 @@ impl SseDecode for crate::api::engine::EventKind {
             8 => crate::api::engine::EventKind::Waiting,
             9 => crate::api::engine::EventKind::Finished,
             10 => crate::api::engine::EventKind::Failed,
+            11 => crate::api::engine::EventKind::RemovedOld,
             _ => unreachable!("Invalid variant for EventKind: {}", inner),
         };
     }
@@ -1267,6 +1268,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::EventKind {
             Self::Waiting => 8.into_dart(),
             Self::Finished => 9.into_dart(),
             Self::Failed => 10.into_dart(),
+            Self::RemovedOld => 11.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -1393,6 +1395,7 @@ impl SseEncode for crate::api::engine::EventKind {
                 crate::api::engine::EventKind::Waiting => 8,
                 crate::api::engine::EventKind::Finished => 9,
                 crate::api::engine::EventKind::Failed => 10,
+                crate::api::engine::EventKind::RemovedOld => 11,
                 _ => {
                     unimplemented!("");
                 }

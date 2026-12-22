@@ -2,6 +2,7 @@
 //! See `docs/SPEC.md`, section 7.
 
 pub mod chunk;
+pub mod cleanup;
 mod finished;
 mod journal;
 pub mod name;

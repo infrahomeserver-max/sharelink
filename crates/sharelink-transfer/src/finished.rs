@@ -20,11 +20,8 @@ pub struct Finished {
 impl Finished {
     /// Loads the record of a transfer. Creates nothing.
     pub fn load(root: &Path, peer: &[u8; 32], transfer_id: &[u8; 16]) -> Result<Self> {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(peer);
-        hasher.update(transfer_id);
-        let id = hasher.finalize().to_hex();
-        let path = root.join(format!("{}{}.done", name::TEMP_PREFIX, &id[..32]));
+        let id = record_id(peer, transfer_id);
+        let path = root.join(format!("{}{id}.done", name::TEMP_PREFIX));
         let bytes = match fs::symlink_metadata(&path) {
             Ok(meta) if meta.is_file() => fs::read(&path)?,
             Ok(_) => return Err(crate::Error::Invalid("record is not a plain file")),
@@ -79,6 +76,14 @@ impl Finished {
             _ => Ok(()),
         }
     }
+}
+
+/// The part of the record's name that identifies the peer and transfer.
+pub(crate) fn record_id(peer: &[u8; 32], transfer_id: &[u8; 16]) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(peer);
+    hasher.update(transfer_id);
+    hasher.finalize().to_hex()[..32].to_owned()
 }
 
 fn checksum(rest: &str) -> String {

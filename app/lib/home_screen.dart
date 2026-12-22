@@ -47,13 +47,29 @@ class HomeScreen extends StatelessWidget {
       ),
       body: ListenableBuilder(
         listenable: state,
-        builder: (context, _) => Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: state.devices.isEmpty && state.transfers.isEmpty
-                ? _Welcome(onPair: () => _pair(context))
-                : _Lists(state: state, onPair: () => _pair(context)),
-          ),
+        builder: (context, _) => Column(
+          children: [
+            if (state.notice.isNotEmpty)
+              MaterialBanner(
+                content: Text(state.notice),
+                actions: [
+                  TextButton(
+                    onPressed: state.dismissNotice,
+                    child: const Text('OK'),
+                  ),
+                ],
+              ),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: state.devices.isEmpty && state.transfers.isEmpty
+                      ? _Welcome(onPair: () => _pair(context))
+                      : _Lists(state: state, onPair: () => _pair(context)),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

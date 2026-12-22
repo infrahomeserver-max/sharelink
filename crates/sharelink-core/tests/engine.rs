@@ -260,6 +260,32 @@ async fn a_resumed_transfer_is_not_asked_about_again() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn old_unfinished_files_are_removed_with_a_notice() {
+    let dir = std::env::temp_dir().join(format!("sharelink-engine-old-{}", std::process::id()));
+    fs::create_dir_all(dir.join("in")).unwrap();
+    let part = dir.join("in/.sharelink-0123456789abcdef0123456789abcdef.part");
+    fs::write(&part, vec![0; 1000]).unwrap();
+    let file = fs::File::options().write(true).open(&part).unwrap();
+    let week_ago = std::time::SystemTime::now() - Duration::from_secs(8 * 24 * 3600);
+    file.set_modified(week_ago).unwrap();
+    drop(file);
+
+    let (engine, events) = Device::start("laptop", &dir).await;
+    let mut device = Device {
+        engine,
+        events,
+        name: "laptop",
+        dir,
+    };
+    let removed = device.wait(|e| match e {
+        Event::RemovedOld { files, bytes } => Some((*files, *bytes)),
+        _ => None,
+    });
+    assert_eq!(removed.await, (1, 1000));
+    assert!(!part.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_unpaired_device_cannot_send() {
     let (mut a, b) = paired().await;
     b.engine.unpair(a.engine.id()).unwrap();

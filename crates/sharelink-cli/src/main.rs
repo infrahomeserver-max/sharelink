@@ -1,7 +1,7 @@
 //! Command-line tool for sending files between paired devices on one network.
 
 use clap::{Parser, Subcommand};
-use sharelink_core::{Store, device_name, send_until_done};
+use sharelink_core::{Store, device_name, remove_old_transfers, send_until_done};
 use sharelink_net::{
     Attempt, EndpointId, Inbound, IncomingOffer, Invite, Names, Node, OnProgress, PairRequest,
     PairedDevice, SourceFile, answer_pairing, pair_by_code, pair_by_link, receive, refuse_unpaired,
@@ -271,6 +271,14 @@ async fn receive_all(
 ) -> Result<()> {
     if !folder.is_dir() {
         return Err(format!("{} is not a folder", folder.display()).into());
+    }
+    let removed = remove_old_transfers(folder);
+    if removed.files > 0 || removed.bytes > 0 {
+        eprintln!(
+            "Deleted {} partly received files ({:.1} MB) that got nothing new in 7 days.",
+            removed.files,
+            removed.bytes as f64 / 1e6
+        );
     }
     print_sockets(node);
     let mut transfers = JoinSet::new();

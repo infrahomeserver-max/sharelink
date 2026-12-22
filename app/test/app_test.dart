@@ -175,6 +175,18 @@ void main() {
     expect(find.text('2 files'), findsNothing);
   });
 
+  testWidgets('tells the user that old unfinished files were deleted', (
+    tester,
+  ) async {
+    final engine = await open(tester);
+    final removed = event(EventKind.removedOld, count: 2, bytes: 3000000);
+    await emit(tester, engine, removed);
+    expect(find.textContaining('Deleted 2 files (3.0 MB)'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pump();
+    expect(find.textContaining('Deleted'), findsNothing);
+  });
+
   testWidgets('asks before receiving, without a preselected answer', (
     tester,
   ) async {
