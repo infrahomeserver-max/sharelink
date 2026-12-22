@@ -270,6 +270,11 @@ class _TransferTile extends StatelessWidget {
         '${formatBytes(transfer.done)} of $size$skipped',
       TransferStatus.waiting =>
         'Connection lost. Continues when ${transfer.peer} is back',
+      TransferStatus.paused =>
+        transfer.incoming
+            ? 'Paused at ${formatBytes(transfer.done)} of $size. Continues '
+                  'when ${transfer.peer} sends it again'
+            : 'Paused at ${formatBytes(transfer.done)} of $size',
       TransferStatus.finished =>
         transfer.incoming
             ? '$size received${transfer.message}'
@@ -311,13 +316,36 @@ class _TransferTile extends StatelessWidget {
           ],
         ),
         trailing: transfer.active
-            ? IconButton(
-                tooltip: 'Cancel ${transfer.label}',
-                icon: const Icon(Icons.close),
-                onPressed: () => attempt(
-                  context,
-                  () => state.engine.cancel(transfer: transfer.number),
-                ),
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (transfer.canPause)
+                    IconButton(
+                      tooltip: 'Pause ${transfer.label}',
+                      icon: const Icon(Icons.pause),
+                      onPressed: () => attempt(
+                        context,
+                        () => state.engine.pause(transfer: transfer.number),
+                      ),
+                    ),
+                  if (transfer.canResume)
+                    IconButton(
+                      tooltip: 'Continue ${transfer.label}',
+                      icon: const Icon(Icons.play_arrow),
+                      onPressed: () => attempt(
+                        context,
+                        () => state.engine.resume(transfer: transfer.number),
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: 'Cancel ${transfer.label}',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => attempt(
+                      context,
+                      () => state.engine.cancel(transfer: transfer.number),
+                    ),
+                  ),
+                ],
               )
             : null,
       ),

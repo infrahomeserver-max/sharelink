@@ -47,6 +47,14 @@ class FakeEngine implements AppEngine {
       calls.add('cancel $transfer');
 
   @override
+  Future<void> pause({required int transfer}) async =>
+      calls.add('pause $transfer');
+
+  @override
+  Future<void> resume({required int transfer}) async =>
+      calls.add('resume $transfer');
+
+  @override
   Future<void> unpair({required String id}) async {
     calls.add('unpair $id');
     paired = [];
@@ -173,6 +181,44 @@ void main() {
     await tester.tap(find.text('Clear finished'));
     await tester.pump();
     expect(find.text('2 files'), findsNothing);
+  });
+
+  testWidgets('pauses, and only the sender continues', (tester) async {
+    final engine = await open(tester);
+    for (final incoming in [false, true]) {
+      final number = incoming ? 2 : 1;
+      final started = event(
+        EventKind.started,
+        number: number,
+        peer: 'Phone',
+        text: 'file $number',
+        bytes: 2000000,
+        incoming: incoming,
+      );
+      await emit(tester, engine, started);
+      await emit(
+        tester,
+        engine,
+        event(EventKind.progress, number: number, bytes: 500000),
+      );
+      await tester.tap(find.byTooltip('Pause file $number'));
+      expect(engine.calls.last, 'pause $number');
+      await emit(tester, engine, event(EventKind.paused, number: number));
+      expect(find.byTooltip('Pause file $number'), findsNothing);
+      if (incoming) {
+        expect(find.byTooltip('Continue file 2'), findsNothing);
+        expect(
+          find.text(
+            'Paused at 500 kB of 2.0 MB. Continues when Phone sends it again',
+          ),
+          findsOneWidget,
+        );
+      } else {
+        await tester.tap(find.byTooltip('Continue file 1'));
+        expect(engine.calls.last, 'resume 1');
+      }
+      expect(find.byTooltip('Cancel file $number'), findsOneWidget);
+    }
   });
 
   testWidgets('tells the user that old unfinished files were deleted', (

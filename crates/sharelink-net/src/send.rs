@@ -2,8 +2,8 @@
 
 use crate::control::Control;
 use crate::{
-    CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_NOT_PAIRED, CLOSE_REPLACED, Connection, EndpointId, Error,
-    IN_FLIGHT, OnProgress, Progress, Result,
+    CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_NOT_PAIRED, CLOSE_PAUSED, CLOSE_REPLACED, Connection,
+    EndpointId, Error, IN_FLIGHT, OnProgress, Progress, Result,
 };
 use iroh::endpoint::ConnectionError;
 use sharelink_proto::{Body, ChunkHeader, ChunkRange, FileEnd, FileEntry, ManifestPart, Offer};
@@ -142,6 +142,7 @@ pub async fn send(
             }
             CLOSE_NOT_PAIRED => result = Err(Error::Rejected("not paired".into())),
             CLOSE_CANCELLED => result = Err(Error::Cancelled),
+            CLOSE_PAUSED => result = Err(Error::Paused),
             CLOSE_REPLACED => {
                 result = Err(Error::Rejected("a newer attempt took over".into()));
             }

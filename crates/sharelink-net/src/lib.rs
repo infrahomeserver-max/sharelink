@@ -32,6 +32,7 @@ const CLOSE_FAILED: u64 = 1;
 const CLOSE_NOT_PAIRED: u64 = 2;
 const CLOSE_REPLACED: u64 = 3;
 const CLOSE_CANCELLED: u64 = 4;
+const CLOSE_PAUSED: u64 = 5;
 
 #[derive(Debug)]
 pub enum Error {
@@ -43,6 +44,9 @@ pub enum Error {
     Rejected(String),
     /// Someone cancelled on the other device.
     Cancelled,
+    /// Paused, here or on the other device. What arrived is kept, and
+    /// sending again continues.
+    Paused,
     /// The other device reported a problem.
     Peer(String),
     /// The other device broke the protocol.
@@ -67,6 +71,7 @@ impl Display for Error {
             Self::Connection(e) => write!(f, "connection failed: {e}"),
             Self::Rejected(why) => write!(f, "the receiver declined: {}", why.escape_debug()),
             Self::Cancelled => write!(f, "cancelled on the other device"),
+            Self::Paused => write!(f, "paused"),
             Self::Peer(why) => write!(f, "the other device reported: {}", why.escape_debug()),
             Self::Protocol(what) => write!(f, "the other device broke the protocol: {what}"),
             Self::SourceChanged(name) => write!(f, "{name} changed while it was being sent"),
@@ -257,6 +262,12 @@ pub fn refuse_unpaired(conn: &Connection) {
 /// Ends a transfer for good. The other device is told, and does not retry.
 pub fn cancel(conn: &Connection) {
     conn.close((CLOSE_CANCELLED as u32).into(), b"cancelled");
+}
+
+/// Stops a transfer for now. The other device is told, keeps what it has, and
+/// does not retry. Sending again continues.
+pub fn pause(conn: &Connection) {
+    conn.close((CLOSE_PAUSED as u32).into(), b"paused");
 }
 
 /// The addresses the other device is using.

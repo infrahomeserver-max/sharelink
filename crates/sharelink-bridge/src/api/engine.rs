@@ -36,6 +36,7 @@ pub enum EventKind {
     Started,
     Progress,
     Waiting,
+    Paused,
     Finished,
     Failed,
     /// Partly received files older than 7 days were deleted: `count` files
@@ -138,6 +139,15 @@ impl AppEngine {
 
     pub async fn cancel(&self, transfer: u32) {
         self.engine.cancel(transfer);
+    }
+
+    pub async fn pause(&self, transfer: u32) {
+        self.engine.pause(transfer);
+    }
+
+    /// Only for transfers this device sends.
+    pub async fn resume(&self, transfer: u32) -> Result<(), String> {
+        self.engine.resume(transfer)
     }
 
     #[frb(sync)]
@@ -250,6 +260,10 @@ fn convert(event: Event) -> AppEvent {
         Event::Waiting { transfer } => {
             out.number = transfer;
             EventKind::Waiting
+        }
+        Event::Paused { transfer } => {
+            out.number = transfer;
+            EventKind::Paused
         }
         Event::Finished { transfer, paths } => {
             out.number = transfer;

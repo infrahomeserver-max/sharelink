@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'src/rust/api/engine.dart';
 
-enum TransferStatus { running, waiting, finished, failed }
+enum TransferStatus { running, waiting, paused, finished, failed }
 
 class Transfer {
   Transfer(AppEvent event)
@@ -27,7 +27,18 @@ class Transfer {
   String message = '';
 
   bool get active =>
-      status == TransferStatus.running || status == TransferStatus.waiting;
+      status == TransferStatus.running ||
+      status == TransferStatus.waiting ||
+      status == TransferStatus.paused;
+
+  /// A receiver can pause only while data arrives. A sender can pause while
+  /// it waits for the connection too.
+  bool get canPause =>
+      status == TransferStatus.running ||
+      (status == TransferStatus.waiting && !incoming);
+
+  /// Only the sender has the files to continue with.
+  bool get canResume => status == TransferStatus.paused && !incoming;
 
   /// An empty transfer has no size to divide by.
   double get fraction => total == 0 ? 0 : (done / total).clamp(0, 1).toDouble();
@@ -135,6 +146,8 @@ class AppState extends ChangeNotifier {
           ..status = TransferStatus.running;
       case EventKind.waiting:
         transfer?.status = TransferStatus.waiting;
+      case EventKind.paused:
+        transfer?.status = TransferStatus.paused;
       case EventKind.finished:
         transfer?.done = transfer.total;
         if (transfer != null) unawaited(_finish(transfer, event.items));

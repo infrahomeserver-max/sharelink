@@ -231,6 +231,59 @@ async fn either_side_can_cancel() {
     }
 }
 
+fn paused(e: &Event) -> Option<u32> {
+    match e {
+        Event::Paused { transfer } => Some(*transfer),
+        Event::Waiting { .. } => panic!("must not wait"),
+        Event::Failed { message, .. } => panic!("failed: {message}"),
+        _ => None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn either_side_can_pause_and_the_sender_continues() {
+    for sender_pauses in [true, false] {
+        let (mut a, mut b) = paired().await;
+        let (path, data) = a.file("big", 400 << 20);
+        let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+        b.answer_offer(true).await;
+        let received = b.wait(progress).await;
+        if sender_pauses {
+            a.engine.pause(sent);
+        } else {
+            b.engine.pause(received);
+        }
+        assert_eq!(a.wait(paused).await, sent);
+        assert_eq!(b.wait(paused).await, received);
+
+        assert!(b.engine.resume(received).is_err(), "only the sender can");
+        a.engine.resume(sent).unwrap();
+        let (number, paths) = b
+            .wait(|e| {
+                assert_eq!(offer(e), None, "asked again");
+                finished(e)
+            })
+            .await;
+        assert_eq!(number, received);
+        assert!(fs::read(&paths[0]).unwrap() == data);
+        assert_eq!(a.wait(finished).await.0, sent);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paused_transfer_can_be_cancelled() {
+    let (mut a, mut b) = paired().await;
+    let path = a.file("big", 400 << 20).0;
+    let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    b.answer_offer(true).await;
+    b.wait(progress).await;
+    a.engine.pause(sent);
+    a.wait(paused).await;
+    a.engine.cancel(sent);
+    assert!(a.wait(failed).await.contains("cancelled"));
+    assert!(a.engine.resume(sent).is_err());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_resumed_transfer_is_not_asked_about_again() {
     let (mut a, mut b) = paired().await;

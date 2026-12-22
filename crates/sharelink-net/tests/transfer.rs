@@ -122,7 +122,10 @@ async fn a_lost_connection_resumes_where_it_stopped() {
         send(&out, a.id(), &files, quiet()),
         receive(&inc, &dst.0, yes, on_progress)
     );
-    assert!(sent.is_err() && got.is_err());
+    // A close code we do not know, as from a newer version, is a lost
+    // connection, so sending again is worth it.
+    assert!(matches!(sent, Err(Error::Connection(_))), "{sent:?}");
+    assert!(got.is_err());
     let stored = stored.load(Ordering::SeqCst);
     assert!(stored >= 15 * MIB as u64 && stored < 40 * MIB as u64);
 
@@ -141,6 +144,55 @@ async fn a_lost_connection_resumes_where_it_stopped() {
     sent.unwrap();
     assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
     assert_eq!(resent.load(Ordering::SeqCst), 40 * MIB as u64 - stored);
+}
+
+/// Pauses a 40 MiB transfer from one side after 10 MiB, then sends again.
+async fn pause_and_resume(by_receiver: bool) {
+    let (src, dst) = (TempDir::new(), TempDir::new());
+    let (a, b) = (node().await, node().await);
+    let (file, data) = src.file("big.bin", 40 * MIB);
+    let files = [file];
+
+    let (out, inc) = link(&a, &b).await;
+    let pauser = if by_receiver {
+        inc.clone()
+    } else {
+        out.clone()
+    };
+    let on_progress: OnProgress = Arc::new(move |p| {
+        if p.file_done >= 10 * MIB as u64 {
+            sharelink_net::pause(&pauser);
+        }
+    });
+    let (sent, got) = tokio::join!(
+        send(&out, a.id(), &files, quiet()),
+        receive(&inc, &dst.0, yes, on_progress)
+    );
+    // The side that was told stops for good, and does not see a lost connection.
+    let told = if by_receiver {
+        sent.as_ref().err()
+    } else {
+        got.as_ref().err()
+    };
+    assert!(matches!(told, Some(Error::Paused)), "{sent:?} {got:?}");
+
+    let (out, inc) = link(&a, &b).await;
+    let (sent, got) = tokio::join!(
+        send(&out, a.id(), &files, quiet()),
+        receive(&inc, &dst.0, yes, quiet())
+    );
+    sent.unwrap();
+    assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_receiver_can_pause_and_sending_again_continues() {
+    pause_and_resume(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_sender_can_pause_and_sending_again_continues() {
+    pause_and_resume(false).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

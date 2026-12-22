@@ -260,9 +260,11 @@ The connection to the relay runs over HTTPS, so transfers still work, more slowl
 | `Want` | Receiver | Chunk ranges needed per file. The same message starts and resumes |
 | `FileEnd` | Sender | Final BLAKE3 hash of the file |
 | `FileDone` | Receiver | File verified and in place, or failed |
-| `Pause` / `Cancel` | Both | Reason |
+| `Cancel` | Both | Reason |
 
-A connection that ends early is closed with a code: 1 failed, 2 not paired, 3 replaced by a newer connection for the same transfer, 4 cancelled by the user. After code 4 the other side stops and does not reconnect. With code 1, the closing reason is a short text for the user, such as that the receiver's disk is full. It never contains local paths.
+A connection that ends early is closed with a code: 1 failed, 2 not paired, 3 replaced by a newer connection for the same transfer, 4 cancelled by the user, 5 paused by the user. After code 4 or 5 the other side stops and does not reconnect. With code 1, the closing reason is a short text for the user, such as that the receiver's disk is full. It never contains local paths. Any other code means a lost connection, so the sender tries again.
+
+**Pause.** Either side pauses by closing with code 5. Both keep what they have, as after a lost connection. Only the sender can continue, since it has the files: it sends the same transfer again, which resumes (7.6), and the receiver accepts it without asking the user again. A receiver that paused cannot ask the sender to continue; that would need a new message. An older version reads code 5 as a lost connection: an older sender therefore reconnects at once, and an older receiver waits.
 
 A file entry holds: index, relative path, size, modified time, executable flag and chunk size. Links, devices and other special files are skipped and reported.
 

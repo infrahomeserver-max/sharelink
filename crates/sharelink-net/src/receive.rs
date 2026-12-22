@@ -2,8 +2,8 @@
 
 use crate::control::Control;
 use crate::{
-    CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_REPLACED, Connection, EndpointId, Error, IN_FLIGHT,
-    OnProgress, Progress, Result, closed_with,
+    CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_PAUSED, CLOSE_REPLACED, Connection, EndpointId, Error,
+    IN_FLIGHT, OnProgress, Progress, Result, closed_with,
 };
 use iroh::endpoint::RecvStream;
 use sharelink_proto::{Accept, Body, ChunkHeader, ChunkRange, FileDone, FileEntry, Reason, Want};
@@ -86,8 +86,12 @@ where
     Fut: Future<Output = bool>,
 {
     let mut result = receive_inner(conn, root, decide, on_progress).await;
-    if matches!(result, Err(Error::Connection(_))) && closed_with(conn, CLOSE_CANCELLED) {
-        result = Err(Error::Cancelled);
+    if matches!(result, Err(Error::Connection(_))) {
+        if closed_with(conn, CLOSE_CANCELLED) {
+            result = Err(Error::Cancelled);
+        } else if closed_with(conn, CLOSE_PAUSED) {
+            result = Err(Error::Paused);
+        }
     }
     match &result {
         // The sender closes once it has read our last message.

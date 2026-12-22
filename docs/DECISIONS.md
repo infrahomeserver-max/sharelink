@@ -6,4 +6,7 @@ Small decisions made without asking, one line each.
 - 2026-12-21: A tag such as `v0.1.0-test1` publishes a pre-release with the `gh` that GitHub's machine already has, so no new action is needed. Other tags are refused until builds are signed.
 - 2026-12-22: Old unfinished transfers: the "notice" in SPEC 7.6 is given when they are deleted (a line in the CLI, a banner in the app), not days before, which would need saved state for a small gain. SPEC wording made exact.
 - 2026-12-22: Age of a partly received file is the newest modified time of its part file and journal, so an append to either keeps both.
+- 2026-12-22 (approved by the owner): Pause is close code 5, not a `Pause` message. Only the sender continues, by sending again.
+- 2026-12-22: In the app, a receiver can pause only while data arrives. While it waits for a lost connection there is nothing to close, so the sender would not learn of it.
+- 2026-12-22: `scripts/app-check.sh` also runs `dart format` on the same files as CI. `scripts/no-analytics.sh` turns off Flutter and Dart usage reports once per toolchain (approved by the owner).
 - 2026-12-22: `scripts/fmt.sh` and `scripts/app-check.sh` wrap the formatting and app steps, so each is one command.

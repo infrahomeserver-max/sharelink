@@ -254,10 +254,13 @@ async fn send_paths(
     eprintln!("Connecting to {}...", to.name);
     let addrs: Vec<SocketAddr> = addr.into_iter().collect();
     let start = Instant::now();
-    send_until_done(node, to.id, &addrs, &files, progress(), |e| {
-        eprintln!("\n{e}. Trying again...");
-    })
-    .await?;
+    let retry = |e: &sharelink_net::Error| eprintln!("\n{e}. Trying again...");
+    let never = tokio::sync::Notify::new();
+    let sent = send_until_done(node, to.id, &addrs, &files, progress(), retry, &never).await;
+    if let Err(sharelink_net::Error::Paused) = sent {
+        return Err("paused on the other device. Run the same command to continue".into());
+    }
+    sent?;
     eprintln!("\nSent in {:.1} s.", start.elapsed().as_secs_f64());
     Ok(())
 }
@@ -312,7 +315,11 @@ async fn receive_one(attempt: Attempt, store: &Store, folder: &Path, yes: bool) 
         return Err(format!("refused {id}, which is not paired").into());
     };
     let decide = async |offer| yes || accept_offer(&device.name, offer).await;
-    for path in receive(&conn, folder, decide, progress()).await? {
+    let received = receive(&conn, folder, decide, progress()).await;
+    if let Err(sharelink_net::Error::Paused) = received {
+        return Err(format!("{} paused it. It continues when sent again", device.name).into());
+    }
+    for path in received? {
         println!("\nSaved {}", path.display());
     }
     Ok(())

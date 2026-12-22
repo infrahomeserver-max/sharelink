@@ -15,10 +15,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 
 /// How long to keep trying without any progress.
 const GIVE_UP_AFTER: Duration = Duration::from_secs(300);
-const LONGEST_PAUSE: Duration = Duration::from_secs(10);
+const LONGEST_WAIT: Duration = Duration::from_secs(10);
 
 /// Deletes what unfinished transfers left in the receive folder, once nothing
 /// has arrived for them in 7 days. Reads the whole folder, so it can be slow.
@@ -27,7 +28,8 @@ pub fn remove_old_transfers(folder: &Path) -> Removed {
 }
 
 /// Sends files, and reconnects and resumes if the connection is lost.
-/// `on_retry` is told why each time.
+/// `on_retry` is told why each time. A notice on `pause` stops with
+/// `Error::Paused`, and tells the other device.
 pub async fn send_until_done(
     node: &Node,
     to: EndpointId,
@@ -35,9 +37,10 @@ pub async fn send_until_done(
     files: &[SourceFile],
     on_progress: OnProgress,
     on_retry: impl Fn(&Error),
+    pause: &Notify,
 ) -> Result<()> {
     let mut deadline = Instant::now() + GIVE_UP_AFTER;
-    let mut pause = Duration::from_millis(500);
+    let mut wait = Duration::from_millis(500);
     loop {
         let progressed = Arc::new(AtomicBool::new(false));
         let tracked: OnProgress = {
@@ -47,8 +50,23 @@ pub async fn send_until_done(
                 on_progress(p);
             })
         };
-        let result = match node.connect(to, addrs).await {
-            Ok(conn) => send(&conn, node.id(), files, tracked).await,
+        let conn = tokio::select! {
+            conn = node.connect(to, addrs) => conn,
+            () = pause.notified() => return Err(Error::Paused),
+        };
+        let result = match conn {
+            Ok(conn) => {
+                let sending = send(&conn, node.id(), files, tracked);
+                tokio::pin!(sending);
+                tokio::select! {
+                    result = &mut sending => result,
+                    () = pause.notified() => {
+                        // Before `sending` is dropped, which would cancel.
+                        sharelink_net::pause(&conn);
+                        return Err(Error::Paused);
+                    }
+                }
+            }
             Err(e) => Err(e),
         };
         // Only a lost connection is worth another try.
@@ -57,13 +75,16 @@ pub async fn send_until_done(
         };
         if progressed.load(Ordering::Relaxed) {
             deadline = Instant::now() + GIVE_UP_AFTER;
-            pause = Duration::from_millis(500);
+            wait = Duration::from_millis(500);
         }
         if node.is_closed() || Instant::now() >= deadline {
             return Err(e);
         }
         on_retry(&e);
-        tokio::time::sleep(pause).await;
-        pause = (pause * 2).min(LONGEST_PAUSE);
+        tokio::select! {
+            () = tokio::time::sleep(wait) => {}
+            () = pause.notified() => return Err(Error::Paused),
+        }
+        wait = (wait * 2).min(LONGEST_WAIT);
     }
 }

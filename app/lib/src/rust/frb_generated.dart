@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1871693121;
+  int get rustContentHash => 523871995;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -112,6 +112,16 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiEngineAppEnginePairWithLink({
     required AppEngine that,
     required String link,
+  });
+
+  Future<void> crateApiEngineAppEnginePause({
+    required AppEngine that,
+    required int transfer,
+  });
+
+  Future<void> crateApiEngineAppEngineResume({
+    required AppEngine that,
+    required int transfer,
   });
 
   Future<int> crateApiEngineAppEngineSend({
@@ -476,6 +486,82 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineAppEnginePause({
+    required AppEngine that,
+    required int transfer,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppEngine(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(transfer, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEngineAppEnginePauseConstMeta,
+        argValues: [that, transfer],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineAppEnginePauseConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppEngine_pause",
+        argNames: ["that", "transfer"],
+      );
+
+  @override
+  Future<void> crateApiEngineAppEngineResume({
+    required AppEngine that,
+    required int transfer,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppEngine(
+            that,
+            serializer,
+          );
+          sse_encode_u_32(transfer, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiEngineAppEngineResumeConstMeta,
+        argValues: [that, transfer],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineAppEngineResumeConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppEngine_resume",
+        argNames: ["that", "transfer"],
+      );
+
+  @override
   Future<int> crateApiEngineAppEngineSend({
     required AppEngine that,
     required String to,
@@ -494,7 +580,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 12,
             port: port_,
           );
         },
@@ -532,7 +618,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 13,
             port: port_,
           );
         },
@@ -563,7 +649,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_app_settings,
@@ -589,7 +675,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 15,
             port: port_,
           );
         },
@@ -624,7 +710,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 16,
             port: port_,
           );
         },
@@ -659,7 +745,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 17,
             port: port_,
           );
         },
@@ -1319,6 +1405,13 @@ class AppEngineImpl extends RustOpaque implements AppEngine {
 
   Future<String> pairWithLink({required String link}) => RustLib.instance.api
       .crateApiEngineAppEnginePairWithLink(that: this, link: link);
+
+  Future<void> pause({required int transfer}) => RustLib.instance.api
+      .crateApiEngineAppEnginePause(that: this, transfer: transfer);
+
+  /// Only for transfers this device sends.
+  Future<void> resume({required int transfer}) => RustLib.instance.api
+      .crateApiEngineAppEngineResume(that: this, transfer: transfer);
 
   Future<int> send({required String to, required List<String> paths}) => RustLib
       .instance

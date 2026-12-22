@@ -30,6 +30,11 @@ abstract class AppEngine implements RustOpaqueInterface {
 
   Future<String> pairWithLink({required String link});
 
+  Future<void> pause({required int transfer});
+
+  /// Only for transfers this device sends.
+  Future<void> resume({required int transfer});
+
   Future<int> send({required String to, required List<String> paths});
 
   Future<void> setSettings({required AppSettings settings});
@@ -160,6 +165,7 @@ enum EventKind {
   started,
   progress,
   waiting,
+  paused,
   finished,
   failed,
 

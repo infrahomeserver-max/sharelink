@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use tokio::sync::Notify;
 
 struct TempDir(PathBuf);
 
@@ -137,9 +138,11 @@ async fn sending_continues_by_itself_after_losing_the_connection() {
     let ((a, _), (b, addrs)) = (node().await, node().await);
     let retries = AtomicU32::new(0);
 
-    let sender = send_until_done(&a, b.id(), &addrs, &files, Arc::new(|_| {}), |_| {
+    let retry = |_: &Error| {
         retries.fetch_add(1, Ordering::Relaxed);
-    });
+    };
+    let never = Notify::new();
+    let sender = send_until_done(&a, b.id(), &addrs, &files, quiet(), retry, &never);
     let receiver = async {
         for limit in [10u64 << 20, 20 << 20] {
             let conn = accept(&b).await;
@@ -170,9 +173,9 @@ async fn an_unpaired_sender_is_refused_and_does_not_retry() {
     fs::write(&path, "a").unwrap();
     let files = [SourceFile::new(&path).unwrap()];
     let ((a, _), (b, addrs)) = (node().await, node().await);
-    let sender = send_until_done(&a, b.id(), &addrs, &files, Arc::new(|_| {}), |_| {
-        panic!("must not retry")
-    });
+    let retry = |_: &Error| panic!("must not retry");
+    let never = Notify::new();
+    let sender = send_until_done(&a, b.id(), &addrs, &files, quiet(), retry, &never);
     let receiver = async {
         let conn = accept(&b).await;
         refuse_unpaired(&conn);
@@ -180,4 +183,23 @@ async fn an_unpaired_sender_is_refused_and_does_not_retry() {
     };
     let (sent, ()) = tokio::join!(sender, receiver);
     assert!(matches!(sent, Err(Error::Rejected(_))), "{sent:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_stops_sending_without_retrying() {
+    let src = TempDir::new();
+    let path = src.0.join("a");
+    fs::write(&path, "a").unwrap();
+    let files = [SourceFile::new(&path).unwrap()];
+    let ((a, _), (b, addrs)) = (node().await, node().await);
+    let pause = Notify::new();
+    // Given before sending starts, it is kept until sending looks for it.
+    pause.notify_one();
+    let retry = |_: &Error| panic!("must not retry");
+    let sent = send_until_done(&a, b.id(), &addrs, &files, quiet(), retry, &pause).await;
+    assert!(matches!(sent, Err(Error::Paused)), "{sent:?}");
+}
+
+fn quiet() -> OnProgress {
+    Arc::new(|_| {})
 }
