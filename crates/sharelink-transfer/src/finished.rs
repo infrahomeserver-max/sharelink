@@ -69,8 +69,8 @@ impl Finished {
     }
 
     /// Deletes the record, once the whole transfer is complete.
-    pub fn clear(self) -> Result<()> {
-        drop(self.file);
+    pub fn clear(&mut self) -> Result<()> {
+        self.file = None;
         match fs::remove_file(&self.path) {
             Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),

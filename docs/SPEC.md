@@ -259,7 +259,7 @@ The connection to the relay runs over HTTPS, so transfers still work, more slowl
 | `Accept` / `Reject` | Receiver | Decision and reason |
 | `Want` | Receiver | Chunk ranges needed per file. The same message starts and resumes |
 | `FileEnd` | Sender | Final BLAKE3 hash of the file |
-| `FileDone` | Receiver | File verified and in place, or failed |
+| `FileDone` | Receiver | File verified, or failed. For the last file: all files are in place (7.6) |
 | `Cancel` | Both | Reason |
 
 A connection that ends early is closed with a code: 1 failed, 2 not paired, 3 replaced by a newer connection for the same transfer, 4 cancelled by the user, 5 paused by the user. After code 4 or 5 the other side stops and does not reconnect. With code 1, the closing reason is a short text for the user, such as that the receiver's disk is full. It never contains local paths. Any other code means a lost connection, so the sender tries again.
@@ -300,6 +300,8 @@ Data is written to `.sharelink-<id>.part` in the destination folder, beside `.sh
 - **After a clean stop,** data and journal have been flushed, so the journal is trusted.
 - **After a crash,** the journal may be ahead of the data on disk. Recorded chunks are hashed again from the part file, and any mismatch is requested again. Chunks known to be missing are requested meanwhile. This avoids flushing the disk after every chunk.
 - **Completion:** check the final hash, flush, then rename into place without overwriting. Name conflicts get a numbered suffix.
+- **Small files:** flushing takes most of the time of a small file. For files up to 1 MiB, the receiver therefore answers `FileDone` once the hash is right, and flushes and renames up to 32 files in the background. A file is still renamed only after its own flush, so a crash never leaves a damaged file under its final name. `FileDone` for the last file is sent only once every file is in place. If saving a file fails, the next `FileDone` carries the error and the transfer ends. A sender must therefore not treat a file as delivered until the whole transfer is. The messages themselves are unchanged, so older versions work with this.
+- **Replaced connection:** a new attempt waits up to 10 seconds for the old one to finish saving, and only then looks up which files are in place. Otherwise a file could be received twice.
 - **Finished files:** a transfer of several files keeps `.sharelink-<id>.done` in the receive folder until all are complete. The ID is derived from the peer and transfer. It has one line per saved file: checksum (the first 16 hex digits of the BLAKE3 hash of the rest), file index and path inside the folder, separated by tabs. When the transfer resumes, the receiver answers `FileDone` for these files without a `Want`. Damaged lines are ignored, and a file that is gone or has another size is received again.
 - **Changed source:** a different size or modified time gives a new transfer ID, so the file starts again. If the final hash does not match, the partial data is deleted, since it may mix two versions.
 - **Final hash on resume:** the sender reads the chunks the receiver already has and hashes them again. This costs disk reading but no network traffic.

@@ -199,18 +199,19 @@ impl PartialFile {
     /// On a mismatch the partial data is deleted, since it cannot be known
     /// which chunk came from a different version of the file.
     pub fn finish(self, expected: &Hash) -> Result<PathBuf> {
+        self.check(expected)?.save()
+    }
+
+    /// The first half of `finish`: checks the whole file, which is quick. The
+    /// file is not in place, and may not be on the disk, until it is saved.
+    pub fn check(self, expected: &Hash) -> Result<CheckedFile> {
         let hashes: Option<Vec<Hash>> = self.hashes.iter().copied().collect();
         let hashes = hashes.ok_or(Error::Invalid("file ended with chunks missing"))?;
         if self.layout.file_hash(&hashes)? != *expected {
             self.discard()?;
             return Err(Error::HashMismatch);
         }
-        self.file.sync_all()?;
-        drop(self.file);
-        let dest = name::place(&self.part_path, &self.dir, &self.name)?;
-        drop(self.journal);
-        fs::remove_file(&self.journal_path)?;
-        Ok(dest)
+        Ok(CheckedFile(self))
     }
 
     /// Deletes the partial data.
@@ -219,6 +220,28 @@ impl PartialFile {
         drop(self.journal);
         fs::remove_file(&self.part_path)?;
         Ok(fs::remove_file(&self.journal_path)?)
+    }
+}
+
+/// A complete file with the right hash, still under its temporary name.
+/// Dropping it leaves the same state as a crash, so it can be resumed.
+pub struct CheckedFile(PartialFile);
+
+impl CheckedFile {
+    pub fn size(&self) -> u64 {
+        self.0.layout.size()
+    }
+
+    /// Flushes the file to disk, then moves it into place. Returns its final
+    /// path. The flush can take long.
+    pub fn save(self) -> Result<PathBuf> {
+        let part = self.0;
+        part.file.sync_all()?;
+        drop(part.file);
+        let dest = name::place(&part.part_path, &part.dir, &part.name)?;
+        drop(part.journal);
+        fs::remove_file(&part.journal_path)?;
+        Ok(dest)
     }
 }
 

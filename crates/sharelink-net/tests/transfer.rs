@@ -424,6 +424,130 @@ async fn sending_again_replaces_a_connection_that_hangs() {
     assert!(first.await.unwrap().is_err());
 }
 
+/// Small files are saved in the background. An attempt that ends meanwhile, or
+/// is dropped, must not make the next one receive them a second time.
+#[tokio::test(flavor = "multi_thread")]
+async fn small_files_still_being_saved_are_not_received_again() {
+    const COUNT: usize = 300;
+    for drop_receiver in [false, true] {
+        let (src, dst) = (TempDir::new(), TempDir::new());
+        let (a, b) = (node().await, node().await);
+        let names: Vec<String> = (0..COUNT).map(|i| format!("{i:03}")).collect();
+        let files: Vec<_> = names.iter().map(|n| src.file(n, 5000).0).collect();
+
+        let (out, inc) = link(&a, &b).await;
+        let stop = Arc::new(tokio::sync::Notify::new());
+        let on_progress: OnProgress = {
+            let (inc, stop) = (inc.clone(), stop.clone());
+            Arc::new(move |p| {
+                if p.file_index == 150 {
+                    match drop_receiver {
+                        true => stop.notify_one(),
+                        false => inc.close(9u32.into(), b"simulated loss"),
+                    }
+                }
+            })
+        };
+        let receiver = async {
+            tokio::select! {
+                got = receive(&inc, &dst.0, yes, on_progress) => assert!(got.is_err()),
+                () = stop.notified() => {}
+            }
+            inc.close(9u32.into(), b"simulated loss");
+        };
+        let (sent, ()) = tokio::join!(send(&out, a.id(), &files, quiet()), receiver);
+        assert!(sent.is_err());
+
+        let (out, inc) = link(&a, &b).await;
+        let (sent, got) = tokio::join!(
+            send(&out, a.id(), &files, quiet()),
+            receive(&inc, &dst.0, yes, quiet())
+        );
+        sent.unwrap();
+        let expected: Vec<PathBuf> = names.iter().map(|n| dst.0.join(n)).collect();
+        assert_eq!(got.unwrap(), expected);
+        // Nothing else either: no copies, and no temporary files.
+        assert_eq!(fs::read_dir(&dst.0).unwrap().count(), COUNT);
+    }
+}
+
+/// A sender hears about a small file before it is saved. If saving then fails,
+/// it must not be told that the transfer succeeded.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_file_that_cannot_be_saved_fails_the_transfer() {
+    let dst = TempDir::new();
+    let (a, b) = (node().await, node().await);
+    let (out, inc) = link(&a, &b).await;
+    let data = b"hello";
+    let hash = *blake3::hash(data).as_bytes();
+
+    let sender = async {
+        let (mut tx, mut rx) = out.open_bi().await.unwrap();
+        let hello = Hello {
+            minor: 0,
+            features: Vec::new(),
+            app_version: "test".into(),
+        };
+        say(&mut tx, Body::Hello(hello)).await;
+        let offer = Offer {
+            transfer_id: vec![3; 16],
+            total_size: 10,
+            file_count: 2,
+        };
+        say(&mut tx, Body::Offer(offer)).await;
+        let files = ["a", "b"].iter().zip(0..).map(|(path, index)| FileEntry {
+            index,
+            path: (*path).into(),
+            size: 5,
+            modified_ms: 0,
+            executable: false,
+            chunk_size: MIB as u32,
+        });
+        let files = files.collect();
+        say(&mut tx, Body::ManifestPart(ManifestPart { files })).await;
+
+        let mut answers = Vec::new();
+        while let Some(body) = hear(&mut rx).await {
+            let file_index = match body {
+                Body::Want(want) => want.file_index,
+                Body::FileDone(done) => {
+                    answers.push((done.file_index, done.error.is_empty()));
+                    continue;
+                }
+                _ => continue,
+            };
+            if file_index == 0 {
+                // Its data disappears before it can be moved into place.
+                for entry in fs::read_dir(&dst.0).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.extension().is_some_and(|e| e == "part") {
+                        fs::remove_file(path).unwrap();
+                    }
+                }
+            }
+            let header = ChunkHeader {
+                transfer_id: [3; 16],
+                file_index,
+                chunk_index: 0,
+                len: 5,
+                hash,
+            };
+            let mut stream = out.open_uni().await.unwrap();
+            stream.write_all(&header.encode()).await.unwrap();
+            stream.write_all(data).await.unwrap();
+            stream.finish().unwrap();
+            let hash = hash.to_vec();
+            say(&mut tx, Body::FileEnd(FileEnd { file_index, hash })).await;
+        }
+        answers
+    };
+    let (got, answers) = tokio::join!(receive(&inc, &dst.0, yes, quiet()), sender);
+    assert!(got.is_err());
+    // The last answer decides whether the sender reports success.
+    assert!(!answers.contains(&(1, true)), "{answers:?}");
+    assert!(!dst.0.join("a").exists());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn files_that_arrived_are_not_received_again() {
     let (src, dst) = (TempDir::new(), TempDir::new());

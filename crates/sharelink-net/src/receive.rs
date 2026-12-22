@@ -7,14 +7,16 @@ use crate::{
 };
 use iroh::endpoint::RecvStream;
 use sharelink_proto::{Accept, Body, ChunkHeader, ChunkRange, FileDone, FileEntry, Reason, Want};
-use sharelink_transfer::{FileMeta, Finished, Hash, Layout, PartialFile, check_space, name};
+use sharelink_transfer::{
+    CheckedFile, FileMeta, Finished, Hash, Layout, PartialFile, check_space, name,
+};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinSet, spawn_blocking};
 
 const MAX_FILES: u32 = 200_000;
@@ -28,37 +30,129 @@ const MAX_FAILED_ROUNDS: u32 = 3;
 /// How long to wait for a replaced transfer to save its state.
 const REPLACE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Files saved at the same time. Flushing takes most of the time of a small
+/// file, and disks flush many files together almost as fast as one. Each uses
+/// two open files, and macOS allows a program only 256 by default.
+const MAX_SAVING: usize = 32;
+/// Larger files are saved before the next one starts, so that little is left
+/// to flush when a connection ends.
+const MAX_BACKGROUND_SIZE: u64 = 1 << 20;
+
 type TransferKey = ([u8; 32], [u8; 16]);
 
-/// The connection receiving each transfer, by sender and transfer ID.
-static ACTIVE: Mutex<BTreeMap<TransferKey, Connection>> = Mutex::new(BTreeMap::new());
+/// The connection receiving each transfer, by sender and transfer ID. The
+/// channel closes when that attempt no longer touches any files.
+static ACTIVE: Mutex<BTreeMap<TransferKey, (Connection, watch::Receiver<()>)>> =
+    Mutex::new(BTreeMap::new());
 
-/// Registers a transfer while it runs. If the same device already has the same
-/// transfer open, that connection is replaced: the sender has started again,
-/// and the old connection may take long to be noticed as dead.
+/// Registers a transfer while it runs, including files still being saved after
+/// the connection ended. If the same device already has the same transfer open,
+/// that connection is replaced: the sender has started again, and the old
+/// connection may take long to be noticed as dead.
 struct Active {
     key: TransferKey,
     conn: Connection,
+    _running: watch::Sender<()>,
 }
 
 impl Active {
-    fn start(key: TransferKey, conn: &Connection) -> Self {
-        let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(old) = active.insert(key, conn.clone()) {
+    /// Returns once an earlier attempt has saved its state. Otherwise a file it
+    /// is still moving into place would be received a second time.
+    async fn start(key: TransferKey, conn: &Connection) -> Result<Self> {
+        let (this, old) = Self::register(key, conn);
+        if let Some((old, mut running)) = old {
             old.close((CLOSE_REPLACED as u32).into(), b"replaced");
+            // Nothing is ever sent, so this ends when the sender is dropped.
+            let ended = tokio::time::timeout(REPLACE_TIMEOUT, running.changed()).await;
+            if ended.is_err() {
+                return Err(sharelink_transfer::Error::Busy.into());
+            }
         }
+        Ok(this)
+    }
+
+    fn register(
+        key: TransferKey,
+        conn: &Connection,
+    ) -> (Self, Option<(Connection, watch::Receiver<()>)>) {
+        let (_running, ended) = watch::channel(());
+        let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
+        let old = active.insert(key, (conn.clone(), ended));
         let conn = conn.clone();
-        Self { key, conn }
+        let this = Self {
+            key,
+            conn,
+            _running,
+        };
+        (this, old)
     }
 }
 
 impl Drop for Active {
     fn drop(&mut self) {
         let mut active = ACTIVE.lock().unwrap_or_else(PoisonError::into_inner);
-        let current = active.get(&self.key).map(Connection::stable_id);
+        let current = active.get(&self.key).map(|(conn, _)| conn.stable_id());
         if current == Some(self.conn.stable_id()) {
             active.remove(&self.key);
         }
+    }
+}
+
+/// Moves checked files into place, small ones in the background. They are
+/// completed and recorded even if the transfer is dropped meanwhile.
+struct Saver {
+    tasks: JoinSet<Result<(u32, PathBuf)>>,
+    /// Where each file of the transfer was saved.
+    paths: Vec<Option<PathBuf>>,
+    finished: Arc<Mutex<Finished>>,
+    active: Arc<Active>,
+}
+
+impl Saver {
+    /// Starts saving a file. An error can be from an earlier file.
+    async fn add(&mut self, file_index: u32, file: CheckedFile) -> Result<()> {
+        while let Some(saved) = self.tasks.try_join_next() {
+            self.saved(saved)?;
+        }
+        if self.tasks.len() >= MAX_SAVING
+            && let Some(saved) = self.tasks.join_next().await
+        {
+            self.saved(saved)?;
+        }
+        let small = file.size() <= MAX_BACKGROUND_SIZE;
+        let record = self.paths.len() > 1;
+        let (active, finished) = (self.active.clone(), self.finished.clone());
+        self.tasks.spawn_blocking(move || {
+            // Released last, once the file is recorded.
+            let _active = active;
+            let path = file.save()?;
+            if record {
+                let mut finished = finished.lock().unwrap_or_else(PoisonError::into_inner);
+                finished.add(file_index, &path)?;
+            }
+            Ok((file_index, path))
+        });
+        if small { Ok(()) } else { self.wait().await }
+    }
+
+    /// Waits for all files, even if one fails. Returns the first error.
+    async fn wait(&mut self) -> Result<()> {
+        let mut result = Ok(());
+        while let Some(saved) = self.tasks.join_next().await {
+            result = result.and(self.saved(saved));
+        }
+        result
+    }
+
+    fn saved(
+        &mut self,
+        saved: std::result::Result<Result<(u32, PathBuf)>, tokio::task::JoinError>,
+    ) -> Result<()> {
+        let (file_index, path) = saved.map_err(Error::connection)??;
+        if let Some(slot) = self.paths.get_mut(file_index as usize) {
+            *slot = Some(path);
+        }
+        Ok(())
     }
 }
 
@@ -141,13 +235,12 @@ where
         .collect::<Result<_>>()?;
     // Checked first, since accepting would be of no use.
     let folder = root.to_path_buf();
-    let (files, mut finished) = blocking(move || {
+    let files = blocking(move || {
         let finished = Finished::load(&folder, &peer, &transfer_id)?;
-        let files: Vec<_> = files.into_iter().map(|f| (finished.find(&f), f)).collect();
-        let left = files.iter().filter(|(saved, _)| saved.is_none());
-        let left: Vec<FileMeta> = left.map(|(_, meta)| meta.clone()).collect();
+        let left = files.iter().filter(|f| finished.find(f).is_none());
+        let left: Vec<FileMeta> = left.cloned().collect();
         check_space(&folder, &left)?;
-        Ok((files, finished))
+        Ok(files)
     })
     .await?;
     if !decide(offer).await {
@@ -158,35 +251,73 @@ where
         return Err(Error::Rejected(text));
     }
     control.send(Body::Accept(Accept {})).await?;
-    let _active = Active::start((peer, transfer_id), conn);
+    let active = Active::start((peer, transfer_id), conn).await?;
 
-    let mut paths = Vec::new();
-    let count = files.len();
-    for (saved, meta) in files {
+    // Looked up again, since an earlier attempt may have saved more files
+    // before it ended.
+    let folder = root.to_path_buf();
+    let (files, paths, finished) = blocking(move || {
+        let finished = Finished::load(&folder, &peer, &transfer_id)?;
+        let paths = files.iter().map(|f| finished.find(f)).collect();
+        Ok((files, paths, finished))
+    })
+    .await?;
+    let mut saver = Saver {
+        tasks: JoinSet::new(),
+        paths,
+        finished: Arc::new(Mutex::new(finished)),
+        active: Arc::new(active),
+    };
+    let received = receive_files(conn, &mut control, root, files, &mut saver, &on_progress).await;
+    // After a lost connection too, so that these files are not sent again.
+    let saved = saver.wait().await;
+    received?;
+    saved?;
+    let mut finished = saver
+        .finished
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    finished.clear()?;
+    Ok(saver.paths.into_iter().flatten().collect())
+}
+
+/// Receives each file in turn. The sender is told that a small file is done
+/// once its hash is right, but the last file only once all are in place. A
+/// sender that reports success is therefore never wrong.
+async fn receive_files(
+    conn: &Connection,
+    control: &mut Control,
+    root: &Path,
+    files: Vec<FileMeta>,
+    saver: &mut Saver,
+    on_progress: &OnProgress,
+) -> Result<()> {
+    let last = files.last().map(|f| f.file_index);
+    for meta in files {
         let file_index = meta.file_index;
-        let received = match saved {
-            // Saved by an earlier attempt, so nothing is asked for.
-            Some(path) => Ok(path),
-            None => {
-                let received = receive_file(conn, &mut control, root, meta, &on_progress).await;
-                if let (Ok(path), true) = (&received, count > 1) {
-                    finished.add(file_index, path)?;
-                }
-                received
-            }
-        };
+        // Files saved by an earlier attempt are not asked for.
+        let known = matches!(saver.paths.get(file_index as usize), Some(Some(_)));
+        let mut received = Ok(());
+        if !known {
+            received = match receive_file(conn, control, root, meta, on_progress).await {
+                Ok(file) => saver.add(file_index, file).await,
+                Err(e) => Err(e),
+            };
+        }
+        if received.is_ok() && last == Some(file_index) {
+            received = saver.wait().await;
+        }
         let error = match &received {
-            Ok(_) => String::new(),
-            Err(Error::Connection(_)) => return received.map(|p| vec![p]),
+            Ok(()) => String::new(),
+            Err(Error::Connection(_)) => return received,
             Err(e) => reason(e).into(),
         };
         control
             .send(Body::FileDone(FileDone { file_index, error }))
             .await?;
-        paths.push(received?);
+        received?;
     }
-    finished.clear()?;
-    Ok(paths)
+    Ok(())
 }
 
 /// What the sender is told. Other details stay here, since they can contain
@@ -252,7 +383,7 @@ async fn receive_file(
     root: &Path,
     meta: FileMeta,
     on_progress: &OnProgress,
-) -> Result<PathBuf> {
+) -> Result<CheckedFile> {
     let root = root.to_path_buf();
     let opened = meta.clone();
     // Can take a while after a crash, when stored chunks are checked again.
@@ -305,7 +436,7 @@ async fn receive_file(
         };
         if part.missing().is_empty() {
             let hash = Hash::try_from(hash).map_err(|_| Error::Protocol("hash length"))?;
-            return blocking(move || Ok(part.finish(&hash)?)).await;
+            return blocking(move || Ok(part.check(&hash)?)).await;
         }
         failed_rounds = if good == 0 { failed_rounds + 1 } else { 0 };
         if failed_rounds == MAX_FAILED_ROUNDS {

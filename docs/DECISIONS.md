@@ -10,3 +10,4 @@ Small decisions made without asking, one line each.
 - 2026-12-22: In the app, a receiver can pause only while data arrives. While it waits for a lost connection there is nothing to close, so the sender would not learn of it.
 - 2026-12-22: `scripts/app-check.sh` also runs `dart format` on the same files as CI. `scripts/no-analytics.sh` turns off Flutter and Dart usage reports once per toolchain (approved by the owner).
 - 2026-12-22: `scripts/fmt.sh` and `scripts/app-check.sh` wrap the formatting and app steps, so each is one command.
+- 2026-12-23: Small files are flushed in the background instead of not at all, so a crash still cannot leave a damaged file in place. `FileDone` keeps its format but comes before the flush, except for the last file. The limit of 32 at a time stays well under the 256 open files macOS allows.
