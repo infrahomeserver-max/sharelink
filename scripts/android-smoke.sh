@@ -11,7 +11,10 @@ APP=dev.sharelink.sharelink_app
 TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
 PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
+# The emulator and its image need several GB.
+df -h "$ANDROID_HOME"
 "$TOOLS/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
+df -h "$ANDROID_HOME"
 echo no | "$TOOLS/avdmanager" create avd --force --name smoke --package "$IMAGE" > /dev/null
 emulator -avd smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
   > emulator.log 2>&1 &
