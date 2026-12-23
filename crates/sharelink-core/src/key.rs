@@ -61,6 +61,7 @@ impl Drop for Secret {
     }
 }
 
+#[cfg(unix)]
 pub(crate) fn exists(folder: &Path) -> bool {
     fs::symlink_metadata(folder.join(FILE)).is_ok()
 }
