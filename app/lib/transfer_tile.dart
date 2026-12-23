@@ -1,0 +1,196 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'app_state.dart';
+import 'home_screen.dart';
+
+/// One transfer, with its progress and what can be done with it.
+class TransferTile extends StatelessWidget {
+  const TransferTile({required this.state, required this.transfer, super.key});
+
+  final AppState state;
+  final Transfer transfer;
+
+  String get _status {
+    final size = formatBytes(transfer.total);
+    final done = '${formatBytes(transfer.done)} of $size';
+    final skipped = transfer.skipped == 0
+        ? ''
+        : '. ${transfer.skipped} links or special files were left out';
+    return switch (transfer.status) {
+      TransferStatus.running => '$done$skipped',
+      TransferStatus.waiting =>
+        'Connection lost. Continues when ${transfer.peer} is back',
+      TransferStatus.paused when transfer.incoming =>
+        'Paused at $done. Continues when ${transfer.peer} sends it again',
+      TransferStatus.paused when transfer.message.isNotEmpty =>
+        'Paused, since ${transfer.message}',
+      TransferStatus.paused => 'Paused at $done',
+      TransferStatus.finished =>
+        transfer.incoming
+            ? '$size received${transfer.message}'
+            : '$size sent$skipped',
+      TransferStatus.failed => 'Stopped: ${transfer.message}',
+    };
+  }
+
+  /// Percent, speed and time left, as far as they are known.
+  String get _pace {
+    final speed = transfer.speed;
+    final left = transfer.timeLeft;
+    return [
+      '${(transfer.fraction * 100).floor()}%',
+      if (speed != null) '${formatBytes(speed.round())}/s',
+      if (left != null) '${formatDuration(left)} left',
+    ].join(' · ');
+  }
+
+  Widget _icon(ColorScheme colors) {
+    final (icon, back, front) = switch (transfer.status) {
+      TransferStatus.finished => (
+        Icons.check,
+        colors.primaryContainer,
+        colors.onPrimaryContainer,
+      ),
+      TransferStatus.failed => (
+        Icons.priority_high,
+        colors.errorContainer,
+        colors.onErrorContainer,
+      ),
+      TransferStatus.paused => (
+        Icons.pause,
+        colors.surfaceContainerHighest,
+        colors.onSurfaceVariant,
+      ),
+      TransferStatus.waiting => (
+        Icons.wifi_off,
+        colors.surfaceContainerHighest,
+        colors.onSurfaceVariant,
+      ),
+      TransferStatus.running => (
+        transfer.incoming ? Icons.arrow_downward : Icons.arrow_upward,
+        colors.secondaryContainer,
+        colors.onSecondaryContainer,
+      ),
+    };
+    return CircleAvatar(
+      backgroundColor: back,
+      child: Icon(icon, color: front),
+    );
+  }
+
+  List<Widget> _actions(BuildContext context) {
+    final engine = state.engine;
+    final number = transfer.number;
+    final openFolder = state.openFolder;
+    return [
+      if (transfer.canPause)
+        IconButton(
+          tooltip: 'Pause ${transfer.label}',
+          icon: const Icon(Icons.pause),
+          onPressed: () =>
+              attempt(context, () => engine.pause(transfer: number)),
+        ),
+      if (transfer.canResume)
+        IconButton.filledTonal(
+          tooltip: 'Continue ${transfer.label}',
+          icon: const Icon(Icons.play_arrow),
+          onPressed: () =>
+              attempt(context, () => engine.resume(transfer: number)),
+        ),
+      if (transfer.active)
+        IconButton(
+          tooltip: 'Cancel ${transfer.label}',
+          icon: const Icon(Icons.close),
+          onPressed: () =>
+              attempt(context, () => engine.cancel(transfer: number)),
+        ),
+      if (transfer.incoming &&
+          transfer.status == TransferStatus.finished &&
+          openFolder != null)
+        IconButton(
+          tooltip: 'Show in folder',
+          icon: const Icon(Icons.folder_open),
+          onPressed: () =>
+              attempt(context, () => openFolder(engine.settings().folder)),
+        ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final quiet = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final running = transfer.status == TransferStatus.running;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            Row(
+              spacing: 12,
+              children: [
+                _icon(colors),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        transfer.label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      Text(
+                        '${transfer.incoming ? 'From' : 'To'} ${transfer.peer}',
+                        style: quiet,
+                      ),
+                    ],
+                  ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: _actions(context),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  if (transfer.active)
+                    LinearProgressIndicator(
+                      value: transfer.fraction,
+                      minHeight: 6,
+                      borderRadius: BorderRadius.circular(3),
+                      semanticsLabel: transfer.label,
+                      color: running ? null : colors.outline,
+                    ),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 12,
+                    children: [
+                      Text(
+                        _status,
+                        style: transfer.status == TransferStatus.failed
+                            ? quiet?.copyWith(color: colors.error)
+                            : quiet,
+                      ),
+                      if (running) Text(_pace, style: quiet),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

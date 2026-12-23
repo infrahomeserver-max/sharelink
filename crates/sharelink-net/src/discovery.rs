@@ -30,6 +30,7 @@ const WINDOW_SECS: u64 = 900;
 const TTL_SECS: u32 = 120;
 /// How long a connection attempt waits for the device to be found.
 const LOOKUP_TIME: Duration = Duration::from_secs(10);
+const RECHECK_TIME: Duration = Duration::from_secs(5);
 /// Records are filled up to a multiple of this with random tags, which hides
 /// how many devices are paired.
 const TAGS_PER_ENTRY: usize = 7;
@@ -175,6 +176,40 @@ impl Discovery {
                 return;
             }
         }
+    }
+
+    /// Reports which paired devices are on this network, now and on every
+    /// change. A device that leaves without notice is listed until its record
+    /// expires.
+    pub async fn watch_reachable(&self, mut on_change: impl FnMut(Vec<EndpointId>)) {
+        let mut seen = self.shared.seen.subscribe();
+        let mut before = None;
+        loop {
+            let found = self.shared.reachable(&seen.borrow_and_update());
+            if before.as_ref() != Some(&found) {
+                on_change(found.clone());
+                before = Some(found);
+            }
+            // Also looks again after a while, since the paired devices and the
+            // tags to expect change too.
+            let change = tokio::time::timeout(RECHECK_TIME, seen.changed());
+            if matches!(change.await, Ok(Err(_))) {
+                return;
+            }
+        }
+    }
+
+    /// Waits until a device appears on the network, or gets a new address.
+    pub async fn wait_for(&self, id: EndpointId) {
+        let mut seen = self.shared.seen.subscribe();
+        let before = self.shared.addresses(&seen.borrow_and_update(), id);
+        while seen.changed().await.is_ok() {
+            let now = self.shared.addresses(&seen.borrow_and_update(), id);
+            if !now.is_empty() && now != before {
+                return;
+            }
+        }
+        std::future::pending().await
     }
 
     /// Withdraws the record, so that others forget this device at once.
@@ -345,6 +380,12 @@ impl Shared {
             }
             _ => {}
         }
+    }
+
+    fn reachable(&self, seen: &BTreeMap<String, Record>) -> Vec<EndpointId> {
+        let peers: Vec<EndpointId> = lock(&self.announced).peers.iter().map(|p| p.0).collect();
+        let found = |id: &EndpointId| !self.addresses(seen, *id).is_empty();
+        peers.into_iter().filter(found).collect()
     }
 
     /// Where a device is, if one of the records is from it.

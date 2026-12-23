@@ -1,6 +1,7 @@
 //! This device's key and the list of paired devices, in a private folder.
 
 use crate::history::{self, HistoryEntry};
+use crate::unsent::{self, Unsent};
 use sharelink_net::{DiscoveryKey, EndpointId, PairedDevice, SecretKey};
 use std::fs::{self, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
@@ -197,6 +198,19 @@ impl Store {
             Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         }
+    }
+
+    /// What was still being sent when the app closed.
+    pub fn unsent(&self) -> Result<Vec<Unsent>> {
+        match fs::read(self.folder.join("unsent")) {
+            Ok(bytes) => Ok(unsent::parse(&String::from_utf8_lossy(&bytes))),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn save_unsent<'a>(&self, all: impl IntoIterator<Item = &'a Unsent>) -> Result<()> {
+        self.replace("unsent", &unsent::format(all))
     }
 
     fn devices_path(&self) -> PathBuf {

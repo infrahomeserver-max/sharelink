@@ -31,6 +31,10 @@ class AndroidFiles {
     }
   }
 
+  /// Deletes the copies made for sending, except those in [needed].
+  Future<void> clean(List<String> needed) =>
+      _channel.invokeMethod<void>('clean', needed);
+
   /// Keeps the app running in the background, with [text] in a notification,
   /// until called with null.
   Future<void> showTransferring(String? text) =>

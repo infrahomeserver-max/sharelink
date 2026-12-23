@@ -31,7 +31,10 @@ class _StartScreenState extends State<StartScreen> {
     }
     final state = Platform.isAndroid
         ? await _startOnAndroid()
-        : AppState(await AppEngine.start());
+        : AppState(
+            await AppEngine.start(),
+            openFolder: Platform.isLinux ? _openFolder : null,
+          );
     await state.refreshDevices();
     return state;
   }
@@ -62,8 +65,14 @@ class _StartScreenState extends State<StartScreen> {
       pickFiles: files.pickFiles,
       pickFolder: null,
       publish: files.publish,
+      cleanCopies: files.clean,
       showTransferring: files.showTransferring,
     );
+  }
+
+  /// Opens the folder, never a file: those come from another device.
+  Future<void> _openFolder(String path) async {
+    await Process.start('xdg-open', [path], mode: ProcessStartMode.detached);
   }
 
   void _retry() => setState(() {
@@ -103,12 +112,30 @@ class _StartScreenState extends State<StartScreen> {
   }
 }
 
-ThemeData appTheme(Brightness brightness) => ThemeData(
-  colorScheme: ColorScheme.fromSeed(
+ThemeData appTheme(Brightness brightness) {
+  final colors = ColorScheme.fromSeed(
     seedColor: const Color(0xFF00696E),
     brightness: brightness,
-  ),
-);
+  );
+  return ThemeData(
+    colorScheme: colors,
+    scaffoldBackgroundColor: colors.surfaceContainerLow,
+    appBarTheme: AppBarTheme(
+      backgroundColor: colors.surfaceContainerLow,
+      scrolledUnderElevation: 0,
+    ),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: colors.surfaceContainerLowest,
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+    ),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+  );
+}
 
 class SharelinkApp extends StatelessWidget {
   const SharelinkApp({required this.state, super.key});
@@ -119,6 +146,8 @@ class SharelinkApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Sharelink',
+      // It covers a button.
+      debugShowCheckedModeBanner: false,
       theme: appTheme(Brightness.light),
       darkTheme: appTheme(Brightness.dark),
       // Questions appear above every screen.

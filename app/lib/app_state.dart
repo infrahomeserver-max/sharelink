@@ -26,6 +26,41 @@ class Transfer {
   TransferStatus status = TransferStatus.running;
   String message = '';
 
+  /// Bytes per second, evened out. Null until there is enough to tell.
+  double? speed;
+  DateTime? _measured;
+  int _doneThen = 0;
+
+  void progress(int bytes, DateTime now) {
+    done = bytes;
+    status = TransferStatus.running;
+    final since = _measured;
+    if (since == null) {
+      _measured = now;
+      _doneThen = bytes;
+      return;
+    }
+    final passed = now.difference(since).inMilliseconds;
+    if (passed < 1000) return;
+    final latest = (bytes - _doneThen) * 1000 / passed;
+    speed = speed == null ? latest : speed! * 0.7 + latest * 0.3;
+    _measured = now;
+    _doneThen = bytes;
+  }
+
+  /// After an interruption, the old speed says nothing.
+  void interrupt(TransferStatus to) {
+    status = to;
+    speed = null;
+    _measured = null;
+  }
+
+  Duration? get timeLeft {
+    final speed = this.speed;
+    if (speed == null || speed < 1) return null;
+    return Duration(seconds: ((total - done) / speed).ceil());
+  }
+
   bool get active =>
       status == TransferStatus.running ||
       status == TransferStatus.waiting ||
@@ -52,12 +87,16 @@ class AppState extends ChangeNotifier {
     this.pickFolder = getDirectoryPath,
     this.publish,
     this.showTransferring,
+    this.cleanCopies,
+    this.openFolder,
+    this.now = DateTime.now,
   }) {
     if (showTransferring != null) addListener(_updateBackground);
     _events = engine.events().listen(_handle);
     // Files that an earlier run did not get to. If this fails, the next
     // start tries again.
     unawaited(publish?.call(const []).catchError((_) {}));
+    unawaited(_clean());
   }
 
   final AppEngine engine;
@@ -68,6 +107,29 @@ class AppState extends ChangeNotifier {
 
   /// Moves received files to where the user finds them, if needed.
   final Future<void> Function(List<String> paths)? publish;
+
+  /// Deletes the copies of files that were made for sending, except those
+  /// still needed. Null where files are sent from where they are.
+  final Future<void> Function(List<String> needed)? cleanCopies;
+
+  /// Shows a folder in the file manager. Null where that is not possible.
+  final Future<void> Function(String path)? openFolder;
+  final DateTime Function() now;
+
+  /// Above zero while files are chosen that the core does not know yet.
+  int _choosing = 0;
+
+  Future<void> _clean() async {
+    final clean = cleanCopies;
+    if (clean == null || _choosing > 0) return;
+    try {
+      final needed = await engine.unsentPaths();
+      // Files may have been chosen meanwhile.
+      if (_choosing == 0) await clean(needed);
+    } catch (_) {
+      // The next time deletes them.
+    }
+  }
 
   /// Keeps the app running in the background while it gets a text, if the
   /// system needs that. Null ends it.
@@ -118,6 +180,9 @@ class AppState extends ChangeNotifier {
   List<Device> devices = const [];
   List<Device> nearby = const [];
 
+  /// IDs of the paired devices that are on this network.
+  Set<String> reachable = const {};
+
   /// The oldest question is shown first.
   final List<AppEvent> questions = [];
   final Map<int, Transfer> _transfers = {};
@@ -137,14 +202,35 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> sendFiles(Device to) async {
-    final paths = await pickFiles();
-    if (paths.isNotEmpty) await engine.send(to: to.id, paths: paths);
-  }
+  Future<void> sendFiles(List<Device> to) => _send(to, pickFiles);
 
-  Future<void> sendFolder(Device to) async {
+  Future<void> sendFolder(List<Device> to) => _send(to, () async {
     final path = await pickFolder?.call();
-    if (path != null) await engine.send(to: to.id, paths: [path]);
+    return [?path];
+  });
+
+  /// Each device gets its own transfer, all at the same time.
+  Future<void> _send(
+    List<Device> to,
+    Future<List<String>> Function() choose,
+  ) async {
+    _choosing++;
+    try {
+      final paths = await choose();
+      if (paths.isEmpty) return;
+      Object? problem;
+      for (final device in to) {
+        try {
+          await engine.send(to: device.id, paths: paths);
+        } catch (e) {
+          // The others still get the files.
+          problem ??= '${device.name}: $e';
+        }
+      }
+      if (problem != null) throw problem;
+    } finally {
+      _choosing--;
+    }
   }
 
   Future<void> unpair(Device device) async {
@@ -173,6 +259,8 @@ class AppState extends ChangeNotifier {
     switch (event.kind) {
       case EventKind.nearby:
         nearby = event.devices;
+      case EventKind.reachable:
+        reachable = event.items.toSet();
       case EventKind.pairQuestion || EventKind.offerQuestion:
         questions.add(event);
       case EventKind.questionClosed:
@@ -188,20 +276,22 @@ class AppState extends ChangeNotifier {
         // A resumed transfer keeps its place in the list.
         _transfers[event.number] = Transfer(event)..done = transfer?.done ?? 0;
       case EventKind.progress:
-        transfer
-          ?..done = event.bytes.toInt()
-          ..status = TransferStatus.running;
+        transfer?.progress(event.bytes.toInt(), now());
       case EventKind.waiting:
-        transfer?.status = TransferStatus.waiting;
+        transfer?.interrupt(TransferStatus.waiting);
       case EventKind.paused:
-        transfer?.status = TransferStatus.paused;
+        transfer
+          ?..interrupt(TransferStatus.paused)
+          ..message = event.text;
       case EventKind.finished:
         transfer?.done = transfer.total;
         if (transfer != null) unawaited(_finish(transfer, event.items));
+        unawaited(_clean());
       case EventKind.failed:
         transfer
-          ?..status = TransferStatus.failed
+          ?..interrupt(TransferStatus.failed)
           ..message = event.text;
+        unawaited(_clean());
       case EventKind.removedOld:
         final files = event.count == 1 ? '1 file' : '${event.count} files';
         notice =
@@ -243,6 +333,13 @@ class AppState extends ChangeNotifier {
 
 Future<List<String>> _pickFiles() async =>
     (await openFiles()).map((file) => file.path).toList();
+
+String formatDuration(Duration time) {
+  final (hours, minutes) = (time.inHours, time.inMinutes % 60);
+  if (hours > 0) return '$hours h $minutes min';
+  if (minutes > 0) return '$minutes min';
+  return '${time.inSeconds} s';
+}
 
 String formatBytes(int bytes) {
   if (bytes < 1000) return '$bytes B';

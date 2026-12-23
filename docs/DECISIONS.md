@@ -14,3 +14,8 @@ Small decisions made without asking, one line each.
 - 2026-12-23: The history is a text file with the last 200 ended transfers (SPEC 7.8), written by the core so that Dart keeps no data. Only the app writes it. If writing fails, the transfer still counts as done.
 - 2026-12-23: `scripts/check.sh` and `scripts/app-check.sh` run steps that do not depend on each other at the same time. The same tests run.
 - 2026-12-23: Android transfers in the background use a `connectedDevice` service, not `dataSync`, which Android limits to 6 hours a day. The app decides when it runs, from the transfers it already shows. No new package.
+- 2026-12-24: Sending to several devices makes one transfer for each, not a group transfer, which is out of scope. No message changes.
+- 2026-12-24: What was being sent when the app closed is listed as paused, not started by itself, so that nothing is sent without the user knowing.
+- 2026-12-24: If the other device cannot be reached for 5 minutes, the app pauses the transfer instead of failing it.
+- 2026-12-24: "Show in folder" opens only the receive folder, with `xdg-open`, and never a received file.
+- 2026-12-24: `scripts/screenshots.sh` draws the screens with invented data, since this sandbox has no display.

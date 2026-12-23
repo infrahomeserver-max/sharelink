@@ -90,6 +90,11 @@ class _Question extends StatelessWidget {
       content = const Text('It can then offer to send you files.');
     }
     return AlertDialog(
+      icon: Icon(
+        question.kind == EventKind.offerQuestion
+            ? Icons.download
+            : Icons.phonelink_lock,
+      ),
       title: Text(title),
       scrollable: true,
       content: content,

@@ -54,6 +54,9 @@ abstract class AppEngine implements RustOpaqueInterface {
   Future<void> stop();
 
   Future<void> unpair({required String id});
+
+  /// The files still needed for sending, also after a restart.
+  Future<List<String>> unsentPaths();
 }
 
 /// `sharelink_core::Event` as one flat type, which keeps the generated Dart
@@ -67,10 +70,10 @@ class AppEvent {
   /// Name of the other device.
   final String peer;
 
-  /// Pairing code, transfer label or error message.
+  /// Pairing code, transfer label, error message or reason for a pause.
   final String text;
 
-  /// File names of an offer, or paths of received files.
+  /// File names of an offer, paths of received files, or device IDs.
   final List<String> items;
 
   /// Files in an offer, or files that were skipped when sending.
@@ -162,6 +165,9 @@ class Device {
 
 enum EventKind {
   nearby,
+
+  /// `items` has the IDs of the paired devices on this network.
+  reachable,
   pairQuestion,
   offerQuestion,
   questionClosed,

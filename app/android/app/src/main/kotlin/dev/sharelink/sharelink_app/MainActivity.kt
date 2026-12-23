@@ -40,6 +40,7 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "folders" -> inBackground(result) { folders() }
                 "pick" -> pick(result)
+                "clean" -> inBackground(result) { clean(call.arguments<List<String>>().orEmpty()) }
                 "publish" -> inBackground(result) { publish(call.arguments<List<String>>().orEmpty()) }
                 "transferring" -> {
                     transferring(call.arguments<String>())
@@ -76,7 +77,8 @@ class MainActivity : FlutterActivity() {
             val done = runCatching(work)
             runOnUiThread {
                 done.fold(
-                    { result.success(it) },
+                    // Flutter cannot pass on Unit, and would crash the app.
+                    { result.success(if (it == Unit) null else it) },
                     { result.error("files", it.message ?: "could not access the files", null) },
                 )
             }
@@ -97,17 +99,19 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun folders(): Map<String, String> {
-        if (!cleaned) {
-            // Copies from an earlier run. Nothing is being sent yet.
-            sendFolder.deleteRecursively()
-            cleaned = true
-        }
         receiveFolder.mkdirs()
         return mapOf(
             "data" to dataFolder.path,
             "received" to receiveFolder.path,
             "name" to Build.MODEL,
         )
+    }
+
+    /** Deletes the copies made for sending, except those that are still needed. */
+    private fun clean(needed: List<String>) {
+        for (folder in sendFolder.listFiles().orEmpty()) {
+            if (needed.none { File(it).startsWith(folder) }) folder.deleteRecursively()
+        }
     }
 
     private fun pick(result: MethodChannel.Result) {
@@ -222,9 +226,6 @@ class MainActivity : FlutterActivity() {
         const val NOTIFY = 2
         const val BUFFER = 1 shl 20
         const val WAITING = "waiting"
-
-        /** Once per process: the screen can be recreated while files are being sent. */
-        var cleaned = false
 
         /** Asks about notifications at most once per process. */
         var asked = false

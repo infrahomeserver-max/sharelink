@@ -4,11 +4,13 @@
 mod engine;
 mod history;
 mod store;
+mod unsent;
 
 pub use engine::{Engine, Event, OwnInvite};
 pub use history::HistoryEntry;
 pub use sharelink_transfer::cleanup::Removed;
 pub use store::{Settings, Store, device_name};
+pub use unsent::Unsent;
 
 use sharelink_net::{EndpointId, Error, Node, OnProgress, Result, SourceFile, send};
 use sharelink_transfer::cleanup::{KEEP, find_old};
@@ -85,6 +87,8 @@ pub async fn send_until_done(
         on_retry(&e);
         tokio::select! {
             () = tokio::time::sleep(wait) => {}
+            // No need to wait longer once it is back.
+            () = node.wait_for(to) => {}
             () = pause.notified() => return Err(Error::Paused),
         }
         wait = (wait * 2).min(LONGEST_WAIT);

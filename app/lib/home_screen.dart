@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'app_state.dart';
 import 'history_screen.dart';
 import 'pair_screen.dart';
+import 'send_sheet.dart';
 import 'settings_dialog.dart';
 import 'src/rust/api/engine.dart';
+import 'transfer_tile.dart';
 
 /// Runs an action, and shows the error if it fails.
 Future<void> attempt(
@@ -24,10 +26,102 @@ class HomeScreen extends StatelessWidget {
 
   final AppState state;
 
+  /// From here on, devices and transfers are side by side.
+  static const _wide = 840.0;
+
   void _pair(BuildContext context) {
     Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => PairScreen(state: state)));
+  }
+
+  Widget _content(BuildContext context) {
+    if (state.devices.isEmpty && state.transfers.isEmpty) {
+      return _Welcome(onPair: () => _pair(context));
+    }
+    final devices = _devices(context);
+    return LayoutBuilder(
+      builder: (context, size) {
+        if (size.maxWidth < _wide) {
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            children: [
+              ...devices,
+              if (state.transfers.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                ..._transfers(),
+              ],
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 380,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(24, 8, 12, 24),
+                children: devices,
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(12, 8, 24, 24),
+                children: _transfers(),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  List<Widget> _devices(BuildContext context) => [
+    _Heading(
+      'Devices',
+      action: TextButton.icon(
+        icon: const Icon(Icons.add),
+        label: const Text('Pair a device'),
+        onPressed: () => _pair(context),
+      ),
+    ),
+    for (final device in state.devices)
+      _DeviceTile(state: state, device: device),
+    if (state.devices.length > 1)
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.group_work_outlined),
+          label: const Text('Send to several devices'),
+          onPressed: () => showSendSheet(context, state),
+        ),
+      ),
+  ];
+
+  List<Widget> _transfers() {
+    final transfers = state.transfers;
+    return [
+      _Heading(
+        'Transfers',
+        action: TextButton(
+          onPressed: transfers.any((t) => !t.active)
+              ? state.clearFinished
+              : null,
+          child: const Text('Clear finished'),
+        ),
+      ),
+      for (final transfer in transfers)
+        TransferTile(
+          key: ValueKey(transfer.number),
+          state: state,
+          transfer: transfer,
+        ),
+      if (transfers.isEmpty)
+        const _Hint(
+          icon: Icons.swap_vert,
+          text: 'Files you send or receive appear here.',
+        ),
+    ];
   }
 
   @override
@@ -53,33 +147,35 @@ class HomeScreen extends StatelessWidget {
               builder: (_) => SettingsDialog(state: state),
             ),
           ),
+          const SizedBox(width: 8),
         ],
       ),
-      body: ListenableBuilder(
-        listenable: state,
-        builder: (context, _) => Column(
-          children: [
-            if (state.notice.isNotEmpty)
-              MaterialBanner(
-                content: Text(state.notice),
-                actions: [
-                  TextButton(
-                    onPressed: state.dismissNotice,
-                    child: const Text('OK'),
+      body: SafeArea(
+        child: ListenableBuilder(
+          listenable: state,
+          builder: (context, _) => Column(
+            children: [
+              if (state.notice.isNotEmpty)
+                MaterialBanner(
+                  leading: const Icon(Icons.info_outline),
+                  content: Text(state.notice),
+                  actions: [
+                    TextButton(
+                      onPressed: state.dismissNotice,
+                      child: const Text('OK'),
+                    ),
+                  ],
+                ),
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1200),
+                    child: _content(context),
                   ),
-                ],
-              ),
-            Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
-                  child: state.devices.isEmpty && state.transfers.isEmpty
-                      ? _Welcome(onPair: () => _pair(context))
-                      : _Lists(state: state, onPair: () => _pair(context)),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -93,15 +189,25 @@ class _Welcome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         spacing: 16,
         children: [
+          CircleAvatar(
+            radius: 48,
+            backgroundColor: theme.colorScheme.primaryContainer,
+            child: Icon(
+              Icons.devices,
+              size: 48,
+              color: theme.colorScheme.onPrimaryContainer,
+            ),
+          ),
           Text(
             'Pair your first device',
-            style: Theme.of(context).textTheme.headlineSmall,
+            style: theme.textTheme.headlineSmall,
             textAlign: TextAlign.center,
           ),
           const Text(
@@ -114,49 +220,51 @@ class _Welcome extends StatelessWidget {
             label: const Text('Pair a device'),
             onPressed: onPair,
           ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              Icon(
+                Icons.lock_outline,
+                size: 18,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              Flexible(
+                child: Text(
+                  'Files go straight to the other device, encrypted.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
 }
 
-class _Lists extends StatelessWidget {
-  const _Lists({required this.state, required this.onPair});
+class _Hint extends StatelessWidget {
+  const _Hint({required this.icon, required this.text});
 
-  final AppState state;
-  final VoidCallback onPair;
+  final IconData icon;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
-    final transfers = state.transfers;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _Heading(
-          'Devices',
-          action: TextButton.icon(
-            icon: const Icon(Icons.add),
-            label: const Text('Pair a device'),
-            onPressed: onPair,
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 64, horizontal: 24),
+      child: Column(
+        spacing: 12,
+        children: [
+          Icon(icon, size: 40, color: colors.outline),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: colors.onSurfaceVariant),
           ),
-        ),
-        for (final device in state.devices)
-          _DeviceTile(state: state, device: device),
-        if (transfers.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          _Heading(
-            'Transfers',
-            action: TextButton(
-              onPressed: transfers.any((t) => !t.active)
-                  ? state.clearFinished
-                  : null,
-              child: const Text('Clear finished'),
-            ),
-          ),
-          for (final transfer in transfers)
-            _TransferTile(state: state, transfer: transfer),
         ],
-      ],
+      ),
     );
   }
 }
@@ -193,7 +301,8 @@ class _DeviceTile extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: Text('Remove "${device.name}"?'),
         content: const Text(
-          'It can no longer send you files. Remove this device there too.',
+          'It can no longer send you files, and transfers with it end. Remove '
+          'this device there too.',
         ),
         actions: [
           TextButton(
@@ -212,152 +321,110 @@ class _DeviceTile extends StatelessWidget {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-        // The buttons move below the name if there is no room beside it.
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
+  Widget _name(ThemeData theme) => Row(
+    spacing: 12,
+    children: [
+      DeviceIcon(reachable: state.reachable.contains(device.id)),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 12,
-              children: [
-                const Icon(Icons.devices),
-                Flexible(child: Text(device.name)),
-              ],
+            Text(
+              device.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium,
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: FilledButton.tonal(
-                    onPressed: () =>
-                        attempt(context, () => state.sendFiles(device)),
-                    child: const Text('Send files'),
-                  ),
-                ),
-                PopupMenuButton<void>(
-                  tooltip: 'More for ${device.name}',
-                  itemBuilder: (_) => [
-                    if (state.pickFolder != null)
-                      PopupMenuItem(
-                        onTap: () =>
-                            attempt(context, () => state.sendFolder(device)),
-                        child: const Text('Send a folder'),
-                      ),
-                    PopupMenuItem(
-                      onTap: () => _unpair(context),
-                      child: const Text('Remove device'),
-                    ),
-                  ],
-                ),
-              ],
+            Text(
+              presence(state, device),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
+        ),
+      ),
+    ],
+  );
+
+  Widget _actions(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Flexible(
+        child: FilledButton.tonal(
+          onPressed: () => attempt(context, () => state.sendFiles([device])),
+          child: const Text('Send files'),
+        ),
+      ),
+      PopupMenuButton<void>(
+        tooltip: 'More for ${device.name}',
+        itemBuilder: (_) => [
+          if (state.pickFolder != null)
+            PopupMenuItem(
+              onTap: () => attempt(context, () => state.sendFolder([device])),
+              child: const Text('Send a folder'),
+            ),
+          PopupMenuItem(
+            onTap: () => _unpair(context),
+            child: const Text('Remove device'),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _name(Theme.of(context));
+    final actions = _actions(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: LayoutBuilder(
+          builder: (context, size) {
+            // Below each other on very narrow screens and with large text.
+            final needed = MediaQuery.textScalerOf(context).scale(290);
+            if (size.maxWidth >= needed) {
+              return Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: name),
+                  actions,
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [name, actions],
+            );
+          },
         ),
       ),
     );
   }
 }
 
-class _TransferTile extends StatelessWidget {
-  const _TransferTile({required this.state, required this.transfer});
+/// Sending may still work if a device is not seen: some networks block
+/// discovery, and a transfer waits until the device appears.
+String presence(AppState state, Device device) =>
+    state.reachable.contains(device.id) ? 'Nearby' : 'Not seen nearby';
 
-  final AppState state;
-  final Transfer transfer;
+class DeviceIcon extends StatelessWidget {
+  const DeviceIcon({required this.reachable, super.key});
 
-  String get _status {
-    final size = formatBytes(transfer.total);
-    final skipped = transfer.skipped == 0
-        ? ''
-        : '. ${transfer.skipped} links or special files were left out';
-    return switch (transfer.status) {
-      TransferStatus.running =>
-        '${formatBytes(transfer.done)} of $size$skipped',
-      TransferStatus.waiting =>
-        'Connection lost. Continues when ${transfer.peer} is back',
-      TransferStatus.paused =>
-        transfer.incoming
-            ? 'Paused at ${formatBytes(transfer.done)} of $size. Continues '
-                  'when ${transfer.peer} sends it again'
-            : 'Paused at ${formatBytes(transfer.done)} of $size',
-      TransferStatus.finished =>
-        transfer.incoming
-            ? '$size received${transfer.message}'
-            : '$size sent$skipped',
-      TransferStatus.failed => 'Stopped: ${transfer.message}',
-    };
-  }
-
-  Widget _icon(ColorScheme colors) => switch (transfer.status) {
-    TransferStatus.finished => Icon(
-      Icons.check_circle_outline,
-      color: colors.primary,
-    ),
-    TransferStatus.failed => Icon(Icons.error_outline, color: colors.error),
-    _ => Icon(transfer.incoming ? Icons.download : Icons.upload),
-  };
+  final bool reachable;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: ListTile(
-        leading: _icon(Theme.of(context).colorScheme),
-        title: Text(
-          transfer.label,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 6,
-          children: [
-            Text('${transfer.incoming ? 'From' : 'To'} ${transfer.peer}'),
-            if (transfer.active)
-              LinearProgressIndicator(
-                value: transfer.fraction,
-                semanticsLabel: transfer.label,
-              ),
-            Text(_status),
-          ],
-        ),
-        trailing: transfer.active
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (transfer.canPause)
-                    IconButton(
-                      tooltip: 'Pause ${transfer.label}',
-                      icon: const Icon(Icons.pause),
-                      onPressed: () => attempt(
-                        context,
-                        () => state.engine.pause(transfer: transfer.number),
-                      ),
-                    ),
-                  if (transfer.canResume)
-                    IconButton(
-                      tooltip: 'Continue ${transfer.label}',
-                      icon: const Icon(Icons.play_arrow),
-                      onPressed: () => attempt(
-                        context,
-                        () => state.engine.resume(transfer: transfer.number),
-                      ),
-                    ),
-                  IconButton(
-                    tooltip: 'Cancel ${transfer.label}',
-                    icon: const Icon(Icons.close),
-                    onPressed: () => attempt(
-                      context,
-                      () => state.engine.cancel(transfer: transfer.number),
-                    ),
-                  ),
-                ],
-              )
-            : null,
+    final colors = Theme.of(context).colorScheme;
+    return CircleAvatar(
+      backgroundColor: reachable
+          ? colors.primaryContainer
+          : colors.surfaceContainerHighest,
+      child: Icon(
+        Icons.devices,
+        color: reachable ? colors.onPrimaryContainer : colors.outline,
       ),
     );
   }

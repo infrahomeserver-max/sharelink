@@ -1,0 +1,150 @@
+// Draws the real screens with invented data, to look at the design without a
+// device. Run it with scripts/screenshots.sh.
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:sharelink_app/app_state.dart';
+import 'package:sharelink_app/main.dart';
+import 'package:sharelink_app/src/rust/api/engine.dart';
+
+import '../test/app_test.dart' show FakeEngine, event;
+
+const _out = '../target/screenshots';
+const _phone = Size(390, 844);
+const _desktop = Size(1180, 760);
+
+Future<void> _loadFonts() async {
+  final fonts =
+      '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
+  Future<ByteData> read(String name) async =>
+      ByteData.sublistView(await File('$fonts/$name').readAsBytes());
+  final roboto = FontLoader('Roboto');
+  for (final weight in ['Regular', 'Medium', 'Bold']) {
+    roboto.addFont(read('Roboto-$weight.ttf'));
+  }
+  await roboto.load();
+  final icons = FontLoader('MaterialIcons')
+    ..addFont(read('MaterialIcons-Regular.otf'));
+  await icons.load();
+}
+
+void _screen(
+  String name,
+  Size size,
+  Future<void> Function(WidgetTester tester, FakeEngine engine) prepare, {
+  List<Device> paired = const [
+    Device(id: 'id1', name: 'Pixel 9'),
+    Device(id: 'id2', name: 'Office laptop'),
+    Device(id: 'id3', name: 'Living room tablet'),
+  ],
+  Brightness brightness = Brightness.light,
+}) {
+  testWidgets(name, (tester) async {
+    debugDisableShadows = false;
+    tester.view.physicalSize = size * 2;
+    tester.view.devicePixelRatio = 2;
+    tester.platformDispatcher.platformBrightnessTestValue = brightness;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    var now = DateTime(2026);
+    final engine = FakeEngine()..paired = paired;
+    final state = AppState(
+      engine,
+      pickFiles: () async => [],
+      openFolder: (_) async {},
+      now: () => now = now.add(const Duration(seconds: 2)),
+    );
+    addTearDown(state.dispose);
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: SharelinkApp(state: state),
+      ),
+    );
+    await state.refreshDevices();
+    await prepare(tester, engine);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final boundary =
+        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    await tester.runAsync(() async {
+      final image = await boundary.toImage(pixelRatio: 2);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      await File('$_out/$name.png').writeAsBytes(data!.buffer.asUint8List());
+    });
+    debugDisableShadows = true;
+  });
+}
+
+Future<void> _transfers(WidgetTester tester, FakeEngine engine) async {
+  void add(AppEvent e) => engine.sink.add(e);
+  void start(int n, String peer, String text, int bytes, {bool? incoming}) =>
+      add(
+        event(
+          EventKind.started,
+          number: n,
+          peer: peer,
+          text: text,
+          bytes: bytes,
+          incoming: incoming ?? false,
+        ),
+      );
+  add(event(EventKind.reachable, items: ['id1', 'id2']));
+  start(1, 'Office laptop', 'report-2026.pdf', 4200000, incoming: true);
+  add(event(EventKind.finished, number: 1));
+  start(2, 'Living room tablet', '214 files', 1900000000);
+  add(event(EventKind.progress, number: 2, bytes: 640000000));
+  add(event(EventKind.paused, number: 2, text: 'the app was closed'));
+  start(3, 'Office laptop', 'backup.tar', 88000000000);
+  add(event(EventKind.failed, number: 3, text: 'the receiver declined'));
+  start(4, 'Pixel 9', 'Holiday video.mp4', 3400000000, incoming: true);
+  add(event(EventKind.progress, number: 4, bytes: 900000000));
+  add(event(EventKind.progress, number: 4, bytes: 1100000000));
+  await tester.pump();
+  await tester.pump();
+}
+
+void main() {
+  setUpAll(() async {
+    await _loadFonts();
+    await Directory(_out).create(recursive: true);
+  });
+
+  _screen('welcome', _phone, (_, _) async {}, paired: []);
+  _screen('phone', _phone, _transfers);
+  _screen('phone-dark', _phone, _transfers, brightness: Brightness.dark);
+  _screen('desktop', _desktop, _transfers);
+  _screen('desktop-dark', _desktop, _transfers, brightness: Brightness.dark);
+  _screen('send', _phone, (tester, engine) async {
+    await _transfers(tester, engine);
+    await tester.tap(find.text('Send to several devices'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'Pixel 9'));
+  });
+  _screen('pair', _phone, (tester, engine) async {
+    await tester.pump();
+    await tester.tap(find.text('Pair a device'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    const found = [Device(id: 'id9', name: 'Amber Otter 17')];
+    engine.sink.add(event(EventKind.nearby, devices: found));
+    await tester.pump();
+  });
+  _screen('code', _phone, (tester, engine) async {
+    engine.sink.add(
+      event(
+        EventKind.pairQuestion,
+        number: 1,
+        peer: 'Amber Otter 17',
+        text: '482 913',
+      ),
+    );
+    await tester.pump();
+  });
+}

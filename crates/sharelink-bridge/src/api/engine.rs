@@ -40,6 +40,8 @@ pub struct HistoryItem {
 
 pub enum EventKind {
     Nearby,
+    /// `items` has the IDs of the paired devices on this network.
+    Reachable,
     PairQuestion,
     OfferQuestion,
     QuestionClosed,
@@ -64,9 +66,9 @@ pub struct AppEvent {
     pub number: u32,
     /// Name of the other device.
     pub peer: String,
-    /// Pairing code, transfer label or error message.
+    /// Pairing code, transfer label, error message or reason for a pause.
     pub text: String,
-    /// File names of an offer, or paths of received files.
+    /// File names of an offer, paths of received files, or device IDs.
     pub items: Vec<String>,
     /// Files in an offer, or files that were skipped when sending.
     pub count: u32,
@@ -147,6 +149,12 @@ impl AppEngine {
     pub async fn send(&self, to: String, paths: Vec<String>) -> Result<u32, String> {
         let paths = paths.into_iter().map(PathBuf::from).collect();
         self.engine.send(parse(&to)?, paths).await
+    }
+
+    /// The files still needed for sending, also after a restart.
+    pub async fn unsent_paths(&self) -> Vec<String> {
+        let paths = self.engine.unsent_paths();
+        paths.iter().map(|p| p.display().to_string()).collect()
     }
 
     pub async fn cancel(&self, transfer: u32) {
@@ -290,8 +298,13 @@ fn convert(event: Event) -> AppEvent {
             out.number = transfer;
             EventKind::Waiting
         }
-        Event::Paused { transfer } => {
+        Event::Reachable(ids) => {
+            out.items = ids.iter().map(ToString::to_string).collect();
+            EventKind::Reachable
+        }
+        Event::Paused { transfer, reason } => {
             out.number = transfer;
+            out.text = reason.unwrap_or_default();
             EventKind::Paused
         }
         Event::Finished { transfer, paths } => {

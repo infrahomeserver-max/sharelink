@@ -74,6 +74,12 @@ class _PairScreenState extends State<PairScreen> {
     }
   }
 
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (mounted && text.isNotEmpty) _link.text = text;
+  }
+
   List<Widget> _nearby(TextStyle? heading) {
     final engine = widget.state.engine;
     return [
@@ -100,6 +106,7 @@ class _PairScreenState extends State<PairScreen> {
         const ListTile(
           leading: Icon(Icons.wifi_find),
           title: Text('Looking for devices...'),
+          subtitle: Text('Both need to be on the same Wi-Fi or network.'),
         ),
     ];
   }
@@ -111,9 +118,14 @@ class _PairScreenState extends State<PairScreen> {
       const SizedBox(height: 8),
       TextField(
         controller: _link,
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           labelText: 'Pairing link',
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
+          suffixIcon: IconButton(
+            tooltip: 'Paste',
+            icon: const Icon(Icons.content_paste),
+            onPressed: _paste,
+          ),
         ),
       ),
       const SizedBox(height: 8),
@@ -154,26 +166,55 @@ class _PairScreenState extends State<PairScreen> {
                         style: TextStyle(color: theme.colorScheme.error),
                       ),
                     ),
-                  ..._nearby(heading),
-                  const Divider(height: 32),
-                  ..._otherLink(heading),
-                  const Divider(height: 32),
-                  Text('Or let the other device use this one', style: heading),
-                  const SizedBox(height: 8),
-                  FutureBuilder(
-                    future: _ownInvite,
-                    builder: (context, snapshot) {
-                      final link = snapshot.data?.link;
-                      if (snapshot.hasError) return Text('${snapshot.error}');
-                      if (link == null) return const SizedBox(height: 260);
-                      return _OwnLink(link: link);
-                    },
+                  _Section(children: _nearby(heading)),
+                  _Section(children: _otherLink(heading)),
+                  _Section(
+                    children: [
+                      Text(
+                        'Or let the other device use this one',
+                        style: heading,
+                      ),
+                      const SizedBox(height: 8),
+                      FutureBuilder(
+                        future: _ownInvite,
+                        builder: (context, snapshot) {
+                          final link = snapshot.data?.link;
+                          if (snapshot.hasError) {
+                            return Text('${snapshot.error}');
+                          }
+                          if (link == null) return const SizedBox(height: 260);
+                          return _OwnLink(link: link);
+                        },
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      // Taps on the list inside are drawn on the card.
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
       ),
     );
   }

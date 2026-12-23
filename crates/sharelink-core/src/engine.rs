@@ -1,13 +1,15 @@
 //! Everything the app does, without any screens. The app calls methods, and
 //! shows the events it receives.
 
-use crate::{HistoryEntry, Removed, Settings, Store, remove_old_transfers, send_until_done};
+use crate::{
+    HistoryEntry, Removed, Settings, Store, Unsent, remove_old_transfers, send_until_done,
+};
 use sharelink_net::{
     Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Names, Node,
     OnProgress, OpenInvite, PairRequest, PairedDevice, SourceFile, answer_pairing, cancel,
     pair_by_code, pair_by_link, pause, peer_addresses, receive, refuse_unpaired, temporary_name,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -30,6 +32,9 @@ type Result<T> = std::result::Result<T, String>;
 pub enum Event {
     /// Nearby devices that are ready to pair. Replaces the previous list.
     Nearby(Vec<PairedDevice>),
+    /// Paired devices that are on this network. Replaces the previous list.
+    /// Others may still be reached by an address they used before.
+    Reachable(Vec<EndpointId>),
     /// Answer with `Engine::answer`. With a code, ask whether it matches.
     PairQuestion {
         question: u32,
@@ -73,9 +78,10 @@ pub enum Event {
         transfer: u32,
     },
     /// Paused on either device. What arrived is kept. Only the sender can
-    /// continue, with `Engine::resume`.
+    /// continue, with `Engine::resume`. A reason is given if no user did it.
     Paused {
         transfer: u32,
+        reason: Option<String>,
     },
     Finished {
         transfer: u32,
@@ -136,6 +142,8 @@ struct Inner {
     paused_sends: Mutex<HashMap<u32, PausedSend>>,
     /// What the history will say about transfers that have not ended.
     unfinished: Mutex<HashMap<u32, HistoryEntry>>,
+    /// Everything being sent, also when paused. Kept on disk too.
+    unsent: Mutex<BTreeMap<u32, Unsent>>,
 }
 
 /// What the pairing screen shows about this device.
@@ -155,13 +163,16 @@ impl Engine {
         let key = store.key().map_err(text)?;
         let node = Node::start(key, mdns).await.map_err(text)?;
         node.set_paired(&store.devices().map_err(text)?);
+        // Numbered at once, so that nothing sent meanwhile replaces them.
+        let unsent: BTreeMap<u32, Unsent> = (1..).zip(store.unsent().map_err(text)?).collect();
+        let next_number = AtomicU32::new(unsent.len() as u32 + 1);
         let (events, receiver) = unbounded_channel();
         let engine = Self(Arc::new(Inner {
             node,
             store: Mutex::new(store),
             settings: Mutex::new(settings),
             events,
-            next_number: AtomicU32::new(1),
+            next_number,
             questions: Mutex::default(),
             invite: Mutex::default(),
             shown_name: Mutex::default(),
@@ -171,7 +182,9 @@ impl Engine {
             sending: Mutex::default(),
             paused_sends: Mutex::default(),
             unfinished: Mutex::default(),
+            unsent: Mutex::new(unsent.clone()),
         }));
+        tokio::spawn(engine.clone().restore(unsent));
         tokio::spawn(engine.clone().accept_all());
         tokio::spawn(engine.clone().remove_old_daily());
         tokio::spawn({
@@ -179,6 +192,14 @@ impl Engine {
             async move {
                 let node = engine.0.node.clone();
                 node.watch_nearby(|found| engine.emit(Event::Nearby(found)))
+                    .await;
+            }
+        });
+        tokio::spawn({
+            let engine = engine.clone();
+            async move {
+                let node = engine.0.node.clone();
+                node.watch_reachable(|found| engine.emit(Event::Reachable(found)))
                     .await;
             }
         });
@@ -200,13 +221,16 @@ impl Engine {
     pub fn unpair(&self, id: EndpointId) -> Result<()> {
         lock(&self.0.store).remove(id).map_err(text)?;
         self.0.node.set_paired(&self.devices()?);
-        // Ends what the device is sending us right now.
-        let keys: Vec<u32> = lock(&self.0.accepted)
+        // Ends all transfers with the device, in both directions.
+        let mut numbers: Vec<u32> = lock(&self.0.accepted)
             .iter()
             .filter(|((peer, _), _)| *peer == id)
             .map(|(_, a)| a.number)
             .collect();
-        for number in keys {
+        let unsent = lock(&self.0.unsent);
+        numbers.extend(unsent.iter().filter(|(_, u)| u.to == id).map(|(n, _)| n));
+        drop(unsent);
+        for number in numbers {
             self.cancel(number);
         }
         Ok(())
@@ -297,7 +321,32 @@ impl Engine {
     }
 
     /// Sends files and folders in the background. Returns the transfer number.
+    /// Choosing the same files as a paused transfer continues that one.
     pub async fn send(&self, to: EndpointId, paths: Vec<PathBuf>) -> Result<u32> {
+        let unsent = Unsent { to, paths };
+        let same = lock(&self.0.unsent)
+            .iter()
+            .find(|(_, u)| **u == unsent)
+            .map(|(number, _)| *number);
+        let paused = same.filter(|n| lock(&self.0.paused_sends).contains_key(n));
+        let transfer = paused.unwrap_or_else(|| self.number());
+        let send = self.prepare(transfer, unsent.clone()).await?;
+        lock(&self.0.paused_sends).remove(&transfer);
+        self.remember_unsent(transfer, Some(unsent));
+        self.start_sending(transfer, send);
+        Ok(transfer)
+    }
+
+    /// The files and folders still needed for sending. On Android these are
+    /// copies, and all others can be deleted.
+    pub fn unsent_paths(&self) -> Vec<PathBuf> {
+        let all = lock(&self.0.unsent);
+        all.values().flat_map(|u| u.paths.clone()).collect()
+    }
+
+    /// Lists the files, which can take a while for a large folder.
+    async fn prepare(&self, transfer: u32, unsent: Unsent) -> Result<PausedSend> {
+        let Unsent { to, paths } = unsent;
         let device = self.devices()?.into_iter().find(|d| d.id == to);
         let device = device.ok_or("this device is not paired")?;
         let (files, skipped) = tokio::task::spawn_blocking(move || collect(&paths))
@@ -305,7 +354,6 @@ impl Engine {
             .map_err(text)??;
         let total: u64 = files.iter().map(SourceFile::size).sum();
         let names = files.iter().map(SourceFile::name);
-        let transfer = self.number();
         let started = Event::Started {
             transfer,
             incoming: false,
@@ -314,8 +362,34 @@ impl Engine {
             total,
             skipped,
         };
-        self.start_sending(transfer, PausedSend { to, files, started });
-        Ok(transfer)
+        Ok(PausedSend { to, files, started })
+    }
+
+    /// Shows what was still being sent when the app closed, as paused.
+    async fn restore(self, all: BTreeMap<u32, Unsent>) {
+        for (transfer, unsent) in all {
+            let Ok(send) = self.prepare(transfer, unsent).await else {
+                // The files or the pairing are gone.
+                self.remember_unsent(transfer, None);
+                continue;
+            };
+            let started = send.started.clone();
+            lock(&self.0.paused_sends).insert(transfer, send);
+            self.emit(started);
+            let reason = Some("the app was closed".into());
+            self.emit(Event::Paused { transfer, reason });
+        }
+    }
+
+    fn remember_unsent(&self, transfer: u32, unsent: Option<Unsent>) {
+        let mut all = lock(&self.0.unsent);
+        match unsent {
+            Some(unsent) => drop(all.insert(transfer, unsent)),
+            None if all.remove(&transfer).is_none() => return,
+            None => {}
+        }
+        // If this fails, the user has to choose the files again after a restart.
+        let _ = lock(&self.0.store).save_unsent(all.values());
     }
 
     fn start_sending(&self, transfer: u32, send: PausedSend) {
@@ -342,7 +416,14 @@ impl Engine {
                 Ok(()) => Event::Finished { transfer, paths },
                 Err(Error::Paused) => {
                     lock(&engine.0.paused_sends).insert(transfer, send);
-                    Event::Paused { transfer }
+                    let reason = None;
+                    Event::Paused { transfer, reason }
+                }
+                // Tried for minutes. The user can continue once it is back.
+                Err(Error::Connection(_)) => {
+                    lock(&engine.0.paused_sends).insert(transfer, send);
+                    let reason = Some("the other device could not be reached".into());
+                    Event::Paused { transfer, reason }
                 }
                 Err(e) => Event::Failed {
                     transfer,
@@ -441,6 +522,7 @@ impl Engine {
             Event::Failed { transfer, message } => (transfer, Some(message.clone())),
             _ => return,
         };
+        self.remember_unsent(*transfer, None);
         let entry = lock(&self.0.unfinished).remove(transfer);
         if let Some(entry) = entry {
             let now = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -642,7 +724,8 @@ impl Engine {
         // Kept, so that the transfer continues without asking when sent again.
         if (entry.paused && result.is_err()) || matches!(result, Err(Error::Paused)) {
             entry.paused = true;
-            return self.emit(Event::Paused { transfer });
+            let reason = None;
+            return self.emit(Event::Paused { transfer, reason });
         }
         if matches!(result, Err(Error::Connection(_))) {
             return self.emit(Event::Waiting { transfer });

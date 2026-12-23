@@ -164,6 +164,22 @@ impl Node {
         }
     }
 
+    /// Reports which paired devices are on this network, on every change.
+    pub async fn watch_reachable(&self, on_change: impl FnMut(Vec<EndpointId>)) {
+        if let Some(discovery) = &self.discovery {
+            discovery.watch_reachable(on_change).await;
+        }
+    }
+
+    /// Waits until a paired device appears on the network, or gets a new
+    /// address. Without discovery, this never ends.
+    pub async fn wait_for(&self, peer: EndpointId) {
+        match &self.discovery {
+            Some(discovery) => discovery.wait_for(peer).await,
+            None => std::future::pending().await,
+        }
+    }
+
     pub fn id(&self) -> EndpointId {
         self.endpoint.id()
     }

@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1888260634;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1314439879;
 
 // Section: executor
 
@@ -1114,6 +1114,63 @@ fn wire__crate__api__engine__AppEngine_unpair_impl(
         },
     )
 }
+fn wire__crate__api__engine__AppEngine_unsent_paths_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "AppEngine_unsent_paths",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AppEngine>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::engine::AppEngine::unsent_paths(&*api_that_guard).await,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 
 // Section: related_funcs
 
@@ -1232,18 +1289,19 @@ impl SseDecode for crate::api::engine::EventKind {
         let mut inner = <i32>::sse_decode(deserializer);
         return match inner {
             0 => crate::api::engine::EventKind::Nearby,
-            1 => crate::api::engine::EventKind::PairQuestion,
-            2 => crate::api::engine::EventKind::OfferQuestion,
-            3 => crate::api::engine::EventKind::QuestionClosed,
-            4 => crate::api::engine::EventKind::Paired,
-            5 => crate::api::engine::EventKind::PairingFailed,
-            6 => crate::api::engine::EventKind::Started,
-            7 => crate::api::engine::EventKind::Progress,
-            8 => crate::api::engine::EventKind::Waiting,
-            9 => crate::api::engine::EventKind::Paused,
-            10 => crate::api::engine::EventKind::Finished,
-            11 => crate::api::engine::EventKind::Failed,
-            12 => crate::api::engine::EventKind::RemovedOld,
+            1 => crate::api::engine::EventKind::Reachable,
+            2 => crate::api::engine::EventKind::PairQuestion,
+            3 => crate::api::engine::EventKind::OfferQuestion,
+            4 => crate::api::engine::EventKind::QuestionClosed,
+            5 => crate::api::engine::EventKind::Paired,
+            6 => crate::api::engine::EventKind::PairingFailed,
+            7 => crate::api::engine::EventKind::Started,
+            8 => crate::api::engine::EventKind::Progress,
+            9 => crate::api::engine::EventKind::Waiting,
+            10 => crate::api::engine::EventKind::Paused,
+            11 => crate::api::engine::EventKind::Finished,
+            12 => crate::api::engine::EventKind::Failed,
+            13 => crate::api::engine::EventKind::RemovedOld,
             _ => unreachable!("Invalid variant for EventKind: {}", inner),
         };
     }
@@ -1427,6 +1485,9 @@ fn pde_ffi_dispatcher_primary_impl(
         17 => wire__crate__api__engine__AppEngine_start_impl(port, ptr, rust_vec_len, data_len),
         18 => wire__crate__api__engine__AppEngine_stop_impl(port, ptr, rust_vec_len, data_len),
         19 => wire__crate__api__engine__AppEngine_unpair_impl(port, ptr, rust_vec_len, data_len),
+        20 => {
+            wire__crate__api__engine__AppEngine_unsent_paths_impl(port, ptr, rust_vec_len, data_len)
+        }
         _ => unreachable!(),
     }
 }
@@ -1529,18 +1590,19 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::EventKind {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
             Self::Nearby => 0.into_dart(),
-            Self::PairQuestion => 1.into_dart(),
-            Self::OfferQuestion => 2.into_dart(),
-            Self::QuestionClosed => 3.into_dart(),
-            Self::Paired => 4.into_dart(),
-            Self::PairingFailed => 5.into_dart(),
-            Self::Started => 6.into_dart(),
-            Self::Progress => 7.into_dart(),
-            Self::Waiting => 8.into_dart(),
-            Self::Paused => 9.into_dart(),
-            Self::Finished => 10.into_dart(),
-            Self::Failed => 11.into_dart(),
-            Self::RemovedOld => 12.into_dart(),
+            Self::Reachable => 1.into_dart(),
+            Self::PairQuestion => 2.into_dart(),
+            Self::OfferQuestion => 3.into_dart(),
+            Self::QuestionClosed => 4.into_dart(),
+            Self::Paired => 5.into_dart(),
+            Self::PairingFailed => 6.into_dart(),
+            Self::Started => 7.into_dart(),
+            Self::Progress => 8.into_dart(),
+            Self::Waiting => 9.into_dart(),
+            Self::Paused => 10.into_dart(),
+            Self::Finished => 11.into_dart(),
+            Self::Failed => 12.into_dart(),
+            Self::RemovedOld => 13.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -1682,18 +1744,19 @@ impl SseEncode for crate::api::engine::EventKind {
         <i32>::sse_encode(
             match self {
                 crate::api::engine::EventKind::Nearby => 0,
-                crate::api::engine::EventKind::PairQuestion => 1,
-                crate::api::engine::EventKind::OfferQuestion => 2,
-                crate::api::engine::EventKind::QuestionClosed => 3,
-                crate::api::engine::EventKind::Paired => 4,
-                crate::api::engine::EventKind::PairingFailed => 5,
-                crate::api::engine::EventKind::Started => 6,
-                crate::api::engine::EventKind::Progress => 7,
-                crate::api::engine::EventKind::Waiting => 8,
-                crate::api::engine::EventKind::Paused => 9,
-                crate::api::engine::EventKind::Finished => 10,
-                crate::api::engine::EventKind::Failed => 11,
-                crate::api::engine::EventKind::RemovedOld => 12,
+                crate::api::engine::EventKind::Reachable => 1,
+                crate::api::engine::EventKind::PairQuestion => 2,
+                crate::api::engine::EventKind::OfferQuestion => 3,
+                crate::api::engine::EventKind::QuestionClosed => 4,
+                crate::api::engine::EventKind::Paired => 5,
+                crate::api::engine::EventKind::PairingFailed => 6,
+                crate::api::engine::EventKind::Started => 7,
+                crate::api::engine::EventKind::Progress => 8,
+                crate::api::engine::EventKind::Waiting => 9,
+                crate::api::engine::EventKind::Paused => 10,
+                crate::api::engine::EventKind::Finished => 11,
+                crate::api::engine::EventKind::Failed => 12,
+                crate::api::engine::EventKind::RemovedOld => 13,
                 _ => {
                     unimplemented!("");
                 }

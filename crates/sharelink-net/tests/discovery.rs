@@ -22,11 +22,26 @@ async fn devices_find_each_other() {
     let (a, b, stranger) = (start().await, start().await, start().await);
     let (a, b, stranger) = (a.unwrap(), b.unwrap(), stranger.unwrap());
     let key = DiscoveryKey::from_bytes([7; 32]);
+    let limit = Duration::from_secs(15);
     a.set_paired(&[paired(&b, &key)]);
+
+    // It is listed as soon as it announces itself, and not before.
+    let (tx, mut reachable) = tokio::sync::mpsc::unbounded_channel();
+    let watcher = a.clone();
+    let watching = tokio::spawn(async move {
+        watcher.watch_reachable(|ids| drop(tx.send(ids))).await;
+    });
+    assert_eq!(reachable.recv().await, Some(vec![]));
+    let (waiter, peer) = (a.clone(), b.id());
+    let appears = tokio::spawn(async move { waiter.wait_for(peer).await });
     b.set_paired(&[paired(&a, &key)]);
+    let listed = tokio::time::timeout(limit, reachable.recv()).await;
+    assert_eq!(listed.expect("not listed"), Some(vec![b.id()]));
+    let appeared = tokio::time::timeout(limit, appears).await;
+    appeared.expect("not noticed").unwrap();
+    watching.abort();
 
     // A paired device is found without an address.
-    let limit = Duration::from_secs(15);
     let accept = async { b.accept().await.unwrap().finish().await.unwrap() };
     let both = async { tokio::join!(a.connect(b.id(), &[]), accept) };
     let (out, inbound) = tokio::time::timeout(limit, both).await.expect("not found");

@@ -70,6 +70,11 @@ class FakeEngine implements AppEngine {
     return 'x';
   }
 
+  List<String> unsent = [];
+
+  @override
+  Future<List<String>> unsentPaths() async => unsent;
+
   List<HistoryItem> ended = [];
 
   @override
@@ -121,11 +126,18 @@ Future<FakeEngine> open(
   List<Device> paired = const [phone],
   Future<void> Function(List<String>)? publish,
   Future<void> Function(String?)? showTransferring,
+  Future<void> Function(List<String>)? cleanCopies,
+  Future<void> Function(String)? openFolder,
+  DateTime Function() now = DateTime.now,
+  Future<List<String>> Function()? pickFiles,
 }) async {
   final engine = FakeEngine()..paired = paired;
   final state = AppState(
     engine,
-    pickFiles: () async => ['/a', '/b'],
+    cleanCopies: cleanCopies,
+    openFolder: openFolder,
+    now: now,
+    pickFiles: pickFiles ?? () async => ['/a', '/b'],
     pickFolder: publish == null ? () async => '/new' : null,
     publish: publish,
     showTransferring: showTransferring,
@@ -399,6 +411,135 @@ void main() {
     expect(engine.calls, ['clear history']);
     expect(find.text('No transfers yet'), findsOneWidget);
     expect(find.byTooltip('Clear history'), findsNothing);
+  });
+
+  testWidgets('shows which devices are nearby', (tester) async {
+    final engine = await open(tester);
+    expect(find.text('Not seen nearby'), findsOneWidget);
+    await emit(tester, engine, event(EventKind.reachable, items: ['id1']));
+    expect(find.text('Nearby'), findsOneWidget);
+    await emit(tester, engine, event(EventKind.reachable));
+    expect(find.text('Not seen nearby'), findsOneWidget);
+  });
+
+  testWidgets('sends to several devices at once', (tester) async {
+    const others = [
+      phone,
+      Device(id: 'id2', name: 'Tablet'),
+      Device(id: 'id3', name: 'Laptop'),
+    ];
+    final engine = await open(tester, paired: others);
+    await tester.tap(find.text('Send to several devices'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose files'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, isEmpty, reason: 'no device chosen yet');
+    for (final name in ['Phone', 'Laptop']) {
+      await tester.tap(find.widgetWithText(CheckboxListTile, name));
+      await tester.pump();
+    }
+    await tester.tap(find.text('Choose files'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['send id1 [/a, /b]', 'send id3 [/a, /b]']);
+  });
+
+  testWidgets('shows speed and time left', (tester) async {
+    var now = DateTime(2026);
+    final engine = await open(tester, now: () => now);
+    final started = event(EventKind.started, number: 1, bytes: 100000000);
+    Future<void> progress(int bytes) => emit(
+      tester,
+      engine,
+      event(EventKind.progress, number: 1, bytes: bytes),
+    );
+    await emit(tester, engine, started);
+    expect(find.text('0%'), findsOneWidget);
+    await progress(0);
+    now = now.add(const Duration(seconds: 2));
+    await progress(20000000);
+    expect(find.text('20% · 10 MB/s · 8 s left'), findsOneWidget);
+
+    // What it was before an interruption says nothing.
+    await emit(tester, engine, event(EventKind.waiting, number: 1));
+    now = now.add(const Duration(minutes: 1));
+    await progress(30000000);
+    expect(find.text('30%'), findsOneWidget);
+  });
+
+  testWidgets('offers to continue after the app was closed', (tester) async {
+    final engine = await open(tester);
+    await emit(
+      tester,
+      engine,
+      event(EventKind.started, number: 1, peer: 'Phone', text: 'a.jpg'),
+    );
+    await emit(
+      tester,
+      engine,
+      event(EventKind.paused, number: 1, text: 'the app was closed'),
+    );
+    expect(find.text('Paused, since the app was closed'), findsOneWidget);
+    await tester.tap(find.byTooltip('Continue a.jpg'));
+    expect(engine.calls, ['resume 1']);
+  });
+
+  testWidgets('opens the folder of received files', (tester) async {
+    final opened = <String>[];
+    final engine = await open(
+      tester,
+      openFolder: (path) async => opened.add(path),
+    );
+    for (final incoming in [true, false]) {
+      final number = incoming ? 1 : 2;
+      final started = event(
+        EventKind.started,
+        number: number,
+        incoming: incoming,
+      );
+      await emit(tester, engine, started);
+      await emit(tester, engine, event(EventKind.finished, number: number));
+    }
+    await tester.tap(find.byTooltip('Show in folder'));
+    expect(opened, ['/in']);
+  });
+
+  testWidgets('on Android, keeps only the copies still needed', (tester) async {
+    final kept = <List<String>>[];
+    final chosen = Completer<List<String>>();
+    final engine = await open(
+      tester,
+      cleanCopies: (needed) async => kept.add(needed),
+      pickFiles: () => chosen.future,
+    );
+    expect(kept, [<String>[]], reason: 'left over from an earlier run');
+    engine.unsent = ['/copy/2'];
+    final done = event(EventKind.finished, number: 1);
+    await emit(tester, engine, done);
+    expect(kept.last, ['/copy/2']);
+
+    // The core does not know files that are just being chosen.
+    await tester.tap(find.text('Send files'));
+    await tester.pump();
+    await emit(tester, engine, done);
+    expect(kept, hasLength(2));
+    chosen.complete(['/copy/3']);
+    await tester.pump();
+    await emit(tester, engine, done);
+    expect(kept, hasLength(3));
+  });
+
+  testWidgets('puts devices and transfers side by side on a wide screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await open(tester);
+    final devices = tester.getTopLeft(find.text('Devices'));
+    final transfers = tester.getTopLeft(find.text('Transfers'));
+    // The wide test font makes one heading wrap.
+    expect(transfers.dy, closeTo(devices.dy, 20));
+    expect(transfers.dx, greaterThan(devices.dx + 300));
   });
 
   testWidgets('on Android, stays awake only while files are transferred', (

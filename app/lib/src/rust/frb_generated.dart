@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1888260634;
+  int get rustContentHash => -1314439879;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -150,6 +150,10 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiEngineAppEngineUnpair({
     required AppEngine that,
     required String id,
+  });
+
+  Future<List<String>> crateApiEngineAppEngineUnsentPaths({
+    required AppEngine that,
   });
 
   RustArcIncrementStrongCountFnType
@@ -837,6 +841,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "AppEngine_unpair",
         argNames: ["that", "id"],
+      );
+
+  @override
+  Future<List<String>> crateApiEngineAppEngineUnsentPaths({
+    required AppEngine that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppEngine(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEngineAppEngineUnsentPathsConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineAppEngineUnsentPathsConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppEngine_unsent_paths",
+        argNames: ["that"],
       );
 
   RustArcIncrementStrongCountFnType
@@ -1587,4 +1627,8 @@ class AppEngineImpl extends RustOpaque implements AppEngine {
 
   Future<void> unpair({required String id}) =>
       RustLib.instance.api.crateApiEngineAppEngineUnpair(that: this, id: id);
+
+  /// The files still needed for sending, also after a restart.
+  Future<List<String>> unsentPaths() =>
+      RustLib.instance.api.crateApiEngineAppEngineUnsentPaths(that: this);
 }

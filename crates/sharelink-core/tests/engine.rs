@@ -1,6 +1,6 @@
 //! The engine behind the app, with two devices on this computer.
 
-use sharelink_core::{Engine, Event, Settings, Store};
+use sharelink_core::{Engine, Event, Settings, Store, Unsent};
 use sharelink_net::Invite;
 use std::fs;
 use std::net::SocketAddr;
@@ -124,6 +124,12 @@ fn progress(e: &Event) -> Option<u32> {
 
 async fn paired() -> (Device, Device) {
     let (a, mut b) = (Device::new("laptop").await, Device::new("phone").await);
+    pair(&a, &mut b).await;
+    (a, b)
+}
+
+/// `a` must be called "laptop", and `b` "phone".
+async fn pair(a: &Device, b: &mut Device) {
     let link = b.link();
     let engine = a.engine.clone();
     let join = tokio::spawn(async move { engine.pair_with_link(&link).await });
@@ -143,7 +149,127 @@ async fn paired() -> (Device, Device) {
     assert_eq!(join.await.unwrap().unwrap(), "phone");
     b.wait(|e| matches!(e, Event::Paired { .. }).then_some(()))
         .await;
-    (a, b)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn four_devices_exchange_files_at_the_same_time() {
+    let mut a = Device::new("laptop").await;
+    let mut others = Vec::new();
+    for _ in 0..3 {
+        let mut b = Device::new("phone").await;
+        pair(&a, &mut b).await;
+        others.push(b);
+    }
+    // One to all, and all to one, with the same name each time.
+    let (path, data) = a.file("to-all.bin", 30 << 20);
+    for b in &others {
+        a.engine
+            .send(b.engine.id(), vec![path.clone()])
+            .await
+            .unwrap();
+        let back = b.file("to-one.bin", 20 << 20).0;
+        b.engine.send(a.engine.id(), vec![back]).await.unwrap();
+    }
+    for b in &mut others {
+        b.answer_offer(true).await;
+    }
+    for _ in 0..3 {
+        a.answer_offer(true).await;
+    }
+    for b in &mut others {
+        // One sent and one received, in any order.
+        let mut paths = b.wait(finished).await.1;
+        paths.extend(b.wait(finished).await.1);
+        assert_eq!(paths.len(), 1);
+        assert!(fs::read(&paths[0]).unwrap() == data);
+    }
+    // `wait` can skip what ended while the offers were answered, so the
+    // history tells whether everything ended well.
+    let done = async {
+        while a.engine.history().unwrap().len() < 6 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), done)
+        .await
+        .expect("not all transfers ended");
+    let history = a.engine.history().unwrap();
+    assert!(history.iter().all(|e| e.error.is_none()), "{history:?}");
+    let received: Vec<_> = fs::read_dir(a.dir.join("in"))
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .collect();
+    assert_eq!(received.len(), 3, "none was overwritten: {received:?}");
+    for path in received {
+        assert!(fs::read(path).unwrap() == data[..20 << 20]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sending_continues_after_the_app_was_closed() {
+    let (mut a, mut b) = paired().await;
+    let (path, data) = a.file("big", 400 << 20);
+    a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    b.answer_offer(true).await;
+    b.wait(progress).await;
+    a.engine.stop().await;
+    b.wait(|e| matches!(e, Event::Waiting { .. }).then_some(()))
+        .await;
+
+    // Nobody has to choose the files again.
+    (a.engine, a.events) = Device::start("laptop", &a.dir).await;
+    let label = a.wait(|e| match e {
+        Event::Started { label, .. } => Some(label.clone()),
+        _ => None,
+    });
+    assert_eq!(label.await, "big");
+    let transfer = a.wait(paused).await;
+    a.engine.add_address(b.engine.id(), b.address());
+    a.engine.resume(transfer).unwrap();
+    let (_, paths) = b
+        .wait(|e| {
+            assert_eq!(offer(e), None, "asked again");
+            finished(e)
+        })
+        .await;
+    assert!(fs::read(&paths[0]).unwrap() == data);
+    a.wait(finished).await;
+
+    // A transfer that is done does not come back.
+    let store = Store::open(&a.dir.join("store")).unwrap();
+    assert_eq!(store.unsent().unwrap(), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_that_are_gone_are_not_offered_again() {
+    let (mut a, b) = paired().await;
+    a.engine.stop().await;
+    let store = Store::open(&a.dir.join("store")).unwrap();
+    let unsent = |name: &str| Unsent {
+        to: b.engine.id(),
+        paths: vec![a.dir.join(name)],
+    };
+    let there = a.file("there", 5).0;
+    store
+        .save_unsent([&unsent("gone"), &unsent("there")])
+        .unwrap();
+    assert!(there.exists());
+    (a.engine, a.events) = Device::start("laptop", &a.dir).await;
+    assert_eq!(a.wait(paused).await, 2);
+    assert!(a.engine.resume(1).is_err());
+    assert_eq!(store.unsent().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unpairing_ends_what_is_being_sent() {
+    let (mut a, mut b) = paired().await;
+    let path = a.file("big", 400 << 20).0;
+    a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    b.answer_offer(true).await;
+    b.wait(progress).await;
+    a.engine.unpair(b.engine.id()).unwrap();
+    assert!(a.wait(failed).await.contains("cancelled"));
+    assert!(b.wait(failed).await.contains("cancelled"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -280,7 +406,7 @@ async fn cancel_from(sender: bool) {
 
 fn paused(e: &Event) -> Option<u32> {
     match e {
-        Event::Paused { transfer } => Some(*transfer),
+        Event::Paused { transfer, .. } => Some(*transfer),
         Event::Waiting { .. } => panic!("must not wait"),
         Event::Failed { message, .. } => panic!("failed: {message}"),
         _ => None,

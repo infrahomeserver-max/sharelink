@@ -173,7 +173,7 @@ An attacker in the middle has a different session with each side, and must fix i
 
 ### 5.5 Unpairing
 
-Unpairing deletes the peer's key locally and closes open connections. There is no central revocation, so a lost device must be removed on each device that paired with it. The UI must say so.
+Unpairing deletes the peer's key locally and ends all transfers with it, in both directions, including paused ones. There is no central revocation, so a lost device must be removed on each device that paired with it. The UI must say so.
 
 ## 6. Discovery, connection and path selection
 
@@ -192,6 +192,7 @@ Unpairing deletes the peer's key locally and closes open connections. There is n
 - **Tag:** the first 16 bytes of a BLAKE3 keyed hash over `sharelink discovery tag v1`, the ID of the announcing device and the number of the current 15-minute window (Unix time in seconds divided by 900, 8 bytes, little-endian). The receiver also accepts the window before and after, as clocks differ.
 - **Record:** DNS-SD service `_sharelink._udp.local.`, with the IPv4 port. The instance and host names are random, and change with the tags. Text entries: `v` is 1, `p6` is the IPv6 port, and `t0` to `t15` hold up to 7 tags each, in hex and sorted. Random tags fill the last entry, which hides how many devices are paired. At most 112 paired devices are announced.
 - **While a pairing screen is open,** the record also has `id`, the device ID, and `n`, a random temporary name (section 5.4). It is chosen when the screen opens, and shown there too. A device that is not paired with anyone, and is not pairing, announces nothing.
+- **Shown to the user:** a paired device is "nearby" while one of its records is known. One that leaves without notice stays listed for up to 2 minutes. This is only a hint: sending to a device that is not seen is allowed. A sender that waits to reconnect tries at once when the device appears.
 - **Records are not trusted.** A copied or invented record leads at most to a connection that fails the key check.
 
 **What still allows tracking:**
@@ -325,6 +326,16 @@ The app keeps a list of the last 200 transfers that ended, whether they complete
 - **Safety:** peers choose names, so control characters become spaces and each text is cut to 300 characters. Damaged lines are left out.
 - An offer the receiver declined is only in the sender's history. A transfer that is waiting or paused when the app closes is in neither, since it has not ended.
 - The command-line tool does not write a history.
+
+### 7.9 Continuing after the app was closed
+
+The app remembers what it is sending, so that the user does not have to choose the files again.
+
+- **File:** `unsent` in the data folder, with the same protection as the history.
+- **Format:** UTF-8 text, one line per transfer: the ID of the receiving device, then the absolute paths of the chosen files and folders, separated by tabs. A transfer with a path that has control characters or is not UTF-8 is not remembered. Damaged lines are left out.
+- At the next start, these transfers are listed as paused. The user continues them, and they resume as in section 7.6. If the files or the pairing are gone, the entry is dropped.
+- A transfer leaves the file when it completes, fails or is cancelled. If the other device cannot be reached for 5 minutes, it is paused instead of failing.
+- On Android the paths are the app's own copies. They are deleted once no transfer needs them.
 
 ## 8. Relay and scaling
 
