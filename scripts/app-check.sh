@@ -15,14 +15,20 @@ step() { # step <name> <command...>, run from app/
   else
     echo "FAIL  $name, see $LOGS/$name.log"
     tail -n 60 "$LOGS/$name.log"
-    FAILED=1
+    return 1
   fi
 }
 
-step codegen flutter_rust_bridge_codegen generate
-step format cargo fmt --all
+# These change files, so they run one after another.
+step codegen flutter_rust_bridge_codegen generate || FAILED=1
+step format cargo fmt --all || FAILED=1
 # The same files as CI. The generated ones under lib/src are left alone.
-step dart-format bash -c 'dart format lib/*.dart test hook'
-step analyze flutter analyze
-step test flutter test
+step dart-format bash -c 'dart format lib/*.dart test hook' || FAILED=1
+
+# These only read them.
+step analyze flutter analyze & ANALYZE=$!
+step test flutter test & TEST=$!
+for job in $ANALYZE $TEST; do
+  wait "$job" || FAILED=1
+done
 exit $FAILED
