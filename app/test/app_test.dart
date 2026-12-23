@@ -70,6 +70,17 @@ class FakeEngine implements AppEngine {
     return 'x';
   }
 
+  List<HistoryItem> ended = [];
+
+  @override
+  Future<List<HistoryItem>> history() async => ended;
+
+  @override
+  Future<void> clearHistory() async {
+    calls.add('clear history');
+    ended = [];
+  }
+
   @override
   AppSettings settings() => const AppSettings(name: 'Desk', folder: '/in');
 
@@ -340,6 +351,52 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(engine.calls, ['settings Office /new']);
+  });
+
+  testWidgets('shows ended transfers, and clears them only after asking', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final engine = await open(tester);
+    final time = DateTime(2026, 12, 23, 14, 5).millisecondsSinceEpoch ~/ 1000;
+    HistoryItem item(
+      String label, {
+      required bool incoming,
+      String error = '',
+    }) => HistoryItem(
+      time: time,
+      incoming: incoming,
+      error: error,
+      total: 2000000,
+      peer: 'Phone',
+      label: label,
+    );
+    engine.ended = [
+      item('new.jpg', incoming: true),
+      item('x' * 300, incoming: false, error: 'cancelled'),
+    ];
+    await tester.tap(find.byTooltip('History'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('From Phone\n2.0 MB received\nWed, Dec 23, 2:05 PM'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('To Phone\nStopped: cancelled'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Clear history'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, isEmpty);
+    await tester.tap(find.byTooltip('Clear history'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['clear history']);
+    expect(find.text('No transfers yet'), findsOneWidget);
+    expect(find.byTooltip('Clear history'), findsNothing);
   });
 
   testWidgets('on Android, moves received files to Downloads', (tester) async {

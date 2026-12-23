@@ -213,6 +213,43 @@ async fn declining_an_offer_fails_it_for_the_sender() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn ended_transfers_are_in_the_history_of_both() {
+    let (mut a, mut b) = paired().await;
+    for (name, yes) in [("one.txt", false), ("two.txt", true)] {
+        let path = a.file(name, 10).0;
+        a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+        b.answer_offer(yes).await;
+        if yes {
+            a.wait(finished).await;
+            b.wait(finished).await;
+        } else {
+            a.wait(failed).await;
+        }
+    }
+    let sent = a.engine.history().unwrap();
+    let labels: Vec<_> = sent.iter().map(|e| e.label.as_str()).collect();
+    assert_eq!(labels, ["two.txt", "one.txt"], "newest first");
+    assert_eq!((sent[0].peer.as_str(), sent[0].total), ("phone", 10));
+    assert!(!sent[0].incoming && sent[0].time > 1_700_000_000);
+    assert_eq!(sent[0].error, None);
+    assert!(sent[1].error.as_ref().unwrap().contains("declined"));
+
+    // An offer that was never accepted is not a transfer for the receiver.
+    let received = b.engine.history().unwrap();
+    assert_eq!(received.len(), 1);
+    assert!(received[0].incoming);
+    assert_eq!(received[0].label, "two.txt");
+
+    // Kept when the app is opened again, until it is cleared.
+    a.engine.stop().await;
+    (a.engine, a.events) = Device::start("laptop", &a.dir).await;
+    assert_eq!(a.engine.history().unwrap(), sent);
+    a.engine.clear_history().unwrap();
+    a.engine.clear_history().unwrap();
+    assert_eq!(a.engine.history().unwrap(), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_sender_can_cancel() {
     cancel_from(true).await;
 }

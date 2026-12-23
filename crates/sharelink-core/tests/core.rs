@@ -1,4 +1,4 @@
-use sharelink_core::{Settings, Store, send_until_done};
+use sharelink_core::{HistoryEntry, Settings, Store, send_until_done};
 use sharelink_net::{
     Connection, DiscoveryKey, Error, Inbound, Node, OnProgress, PairedDevice, SecretKey,
     SourceFile, receive, refuse_unpaired,
@@ -53,6 +53,36 @@ fn a_list_without_discovery_keys_still_works() {
     )
     .unwrap();
     assert!(store.devices().is_err());
+}
+
+#[test]
+fn only_the_last_200_transfers_are_kept() {
+    let dir = TempDir::new();
+    let store = Store::open(&dir.0).unwrap();
+    for time in 0..205 {
+        let entry = HistoryEntry {
+            time,
+            incoming: false,
+            error: None,
+            total: 1,
+            peer: "phone".into(),
+            label: "a".into(),
+        };
+        store.add_history(entry).unwrap();
+    }
+    let times: Vec<u64> = store.history().unwrap().iter().map(|e| e.time).collect();
+    assert_eq!(times, (5..205).collect::<Vec<_>>());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(dir.0.join("history")).unwrap().permissions();
+        assert_eq!(mode.mode() & 0o777, 0o600, "only for this user");
+    }
+
+    // Not even text.
+    fs::write(dir.0.join("history"), [0xff, 0, b'\n']).unwrap();
+    assert_eq!(store.history().unwrap(), []);
 }
 
 #[test]

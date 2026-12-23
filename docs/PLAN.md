@@ -6,7 +6,7 @@ Status: draft 1, 2026-12-20. Design details are in [SPEC.md](SPEC.md).
 
 The owner approved same-Wi-Fi transfer, pairing and resume (Phases 0 to 3), then the app (Phase 5) and the phone hotspot (Phase 6, step 2). Phase 4, the internet relay, is on hold. Until it is approved, devices connect only on a local network, and tests that need a relay do not apply.
 
-## Progress (2026-12-22)
+## Progress (2026-12-23)
 
 CI has not passed for the app yet: in run 2 the Android build failed, because Android's lint crashed on Java 17. CI now uses Java 21, which has not run yet. The results of the other jobs in that run are not confirmed. Later changes are tested on Linux in the sandbox only. Real devices and networks are untested.
 
@@ -16,7 +16,7 @@ CI has not passed for the app yet: in run 2 the Android build failed, because An
 | 1 | Command-line transfer, damaged chunks, hostile paths, parser tests with random and damaged input | Tests on two real machines: mDNS, speed against `iperf3`, packet capture |
 | 2 | Links, 6-digit comparison, device list, unpairing, refusing unpaired devices, private discovery records, temporary name while pairing | Capture of those records on a real network, OS credential store, QR image (comes with the app), security review |
 | 3 | Resume, crash recovery, automatic reconnecting, folders without receiving finished files again, free space check, clear error when the disk is full (`scripts/disk-full.sh`), removal of transfers unchanged for 7 days with a notice, pause from either side with the sender continuing (close code 5). Small files are flushed to disk in the background, up to 32 at a time: 100,000 took 75 s, before 296 s, with 39 MB of memory for the sender and 56 MB for the receiver (`scripts/many-files.sh`), and 10,000 took 4 s, before 23 s (`scripts/profile-many.sh`) | First CI run of the full disk test, of cleanup and of background saving on Windows and macOS, a receiver asking the sender to continue |
-| 5 | Engine for the app (`sharelink-core`), bridge (`sharelink-bridge`), screens for devices, pairing, sending, questions, progress and settings | Trials on real devices, background transfers, sending folders from Android, scanning QR codes, history, share sheet, drag and drop |
+| 5 | Engine for the app (`sharelink-core`), bridge (`sharelink-bridge`), screens for devices, pairing, sending, questions, progress, history and settings | Trials on real devices, background transfers, sending folders from Android, scanning QR codes, share sheet, drag and drop |
 | 6 | Not started | Everything |
 
 ## How phases work

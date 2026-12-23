@@ -17,12 +17,17 @@ abstract class AppEngine implements RustOpaqueInterface {
 
   Future<void> cancel({required int transfer});
 
+  Future<void> clearHistory();
+
   Future<List<Device>> devices();
 
   Future<void> endPairing();
 
   /// Delivers all events. Can be used once.
   Stream<AppEvent> events();
+
+  /// Newest first.
+  Future<List<HistoryItem>> history();
 
   String id();
 
@@ -172,6 +177,49 @@ enum EventKind {
   /// Partly received files older than 7 days were deleted: `count` files
   /// and `bytes`.
   removedOld,
+}
+
+/// A transfer that has ended.
+class HistoryItem {
+  /// When it ended, in seconds since 1970.
+  final PlatformInt64 time;
+  final bool incoming;
+
+  /// Why it stopped. Empty if everything arrived.
+  final String error;
+  final PlatformInt64 total;
+  final String peer;
+  final String label;
+
+  const HistoryItem({
+    required this.time,
+    required this.incoming,
+    required this.error,
+    required this.total,
+    required this.peer,
+    required this.label,
+  });
+
+  @override
+  int get hashCode =>
+      time.hashCode ^
+      incoming.hashCode ^
+      error.hashCode ^
+      total.hashCode ^
+      peer.hashCode ^
+      label.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryItem &&
+          runtimeType == other.runtimeType &&
+          time == other.time &&
+          incoming == other.incoming &&
+          error == other.error &&
+          total == other.total &&
+          peer == other.peer &&
+          label == other.label;
 }
 
 /// What the pairing screen shows about this device.

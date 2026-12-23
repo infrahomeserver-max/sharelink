@@ -2,7 +2,7 @@
 
 use crate::frb_generated::StreamSink;
 use flutter_rust_bridge::frb;
-use sharelink_core::{Engine, Event, Settings, Store};
+use sharelink_core::{Engine, Event, HistoryEntry, Settings, Store};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -24,6 +24,18 @@ pub struct AppSettings {
     pub name: String,
     /// Where received files go.
     pub folder: String,
+}
+
+/// A transfer that has ended.
+pub struct HistoryItem {
+    /// When it ended, in seconds since 1970.
+    pub time: i64,
+    pub incoming: bool,
+    /// Why it stopped. Empty if everything arrived.
+    pub error: String,
+    pub total: i64,
+    pub peer: String,
+    pub label: String,
 }
 
 pub enum EventKind {
@@ -148,6 +160,23 @@ impl AppEngine {
     /// Only for transfers this device sends.
     pub async fn resume(&self, transfer: u32) -> Result<(), String> {
         self.engine.resume(transfer)
+    }
+
+    /// Newest first.
+    pub async fn history(&self) -> Result<Vec<HistoryItem>, String> {
+        let item = |e: HistoryEntry| HistoryItem {
+            time: i64::try_from(e.time).unwrap_or(0),
+            incoming: e.incoming,
+            error: e.error.unwrap_or_default(),
+            total: i64::try_from(e.total).unwrap_or(i64::MAX),
+            peer: e.peer,
+            label: e.label,
+        };
+        Ok(self.engine.history()?.into_iter().map(item).collect())
+    }
+
+    pub async fn clear_history(&self) -> Result<(), String> {
+        self.engine.clear_history()
     }
 
     #[frb(sync)]

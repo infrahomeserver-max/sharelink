@@ -2,9 +2,11 @@
 //! Shared by the command-line tool and the app.
 
 mod engine;
+mod history;
 mod store;
 
 pub use engine::{Engine, Event, OwnInvite};
+pub use history::HistoryEntry;
 pub use sharelink_transfer::cleanup::Removed;
 pub use store::{Settings, Store, device_name};
 

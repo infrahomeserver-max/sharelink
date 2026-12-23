@@ -1,7 +1,7 @@
 //! Everything the app does, without any screens. The app calls methods, and
 //! shows the events it receives.
 
-use crate::{Removed, Settings, Store, remove_old_transfers, send_until_done};
+use crate::{HistoryEntry, Removed, Settings, Store, remove_old_transfers, send_until_done};
 use sharelink_net::{
     Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Names, Node,
     OnProgress, OpenInvite, PairRequest, PairedDevice, SourceFile, answer_pairing, cancel,
@@ -12,7 +12,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Notify, Semaphore, oneshot};
 use tokio::task::AbortHandle;
@@ -134,6 +134,8 @@ struct Inner {
     accepted: Mutex<HashMap<TransferKey, Accepted>>,
     sending: Mutex<HashMap<u32, Outgoing>>,
     paused_sends: Mutex<HashMap<u32, PausedSend>>,
+    /// What the history will say about transfers that have not ended.
+    unfinished: Mutex<HashMap<u32, HistoryEntry>>,
 }
 
 /// What the pairing screen shows about this device.
@@ -168,6 +170,7 @@ impl Engine {
             accepted: Mutex::default(),
             sending: Mutex::default(),
             paused_sends: Mutex::default(),
+            unfinished: Mutex::default(),
         }));
         tokio::spawn(engine.clone().accept_all());
         tokio::spawn(engine.clone().remove_old_daily());
@@ -401,7 +404,58 @@ impl Engine {
         self.0.node.close().await;
     }
 
+    /// Transfers that have ended, newest first.
+    pub fn history(&self) -> Result<Vec<HistoryEntry>> {
+        let mut entries = lock(&self.0.store).history().map_err(text)?;
+        entries.reverse();
+        Ok(entries)
+    }
+
+    pub fn clear_history(&self) -> Result<()> {
+        lock(&self.0.store).clear_history().map_err(text)
+    }
+
+    /// Writes a transfer to the history once it has ended.
+    fn record(&self, event: &Event) {
+        let (transfer, error) = match event {
+            Event::Started {
+                transfer,
+                incoming,
+                peer,
+                label,
+                total,
+                ..
+            } => {
+                let entry = HistoryEntry {
+                    time: 0,
+                    incoming: *incoming,
+                    error: None,
+                    total: *total,
+                    peer: peer.clone(),
+                    label: label.clone(),
+                };
+                lock(&self.0.unfinished).insert(*transfer, entry);
+                return;
+            }
+            Event::Finished { transfer, .. } => (transfer, None),
+            Event::Failed { transfer, message } => (transfer, Some(message.clone())),
+            _ => return,
+        };
+        let entry = lock(&self.0.unfinished).remove(transfer);
+        if let Some(entry) = entry {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH);
+            let time = now.unwrap_or_default().as_secs();
+            // The transfer itself is not affected if this fails.
+            let _ = lock(&self.0.store).add_history(HistoryEntry {
+                time,
+                error,
+                ..entry
+            });
+        }
+    }
+
     fn emit(&self, event: Event) {
+        self.record(&event);
         // Fails only when the app is closing.
         let _ = self.0.events.send(event);
     }
@@ -594,6 +648,8 @@ impl Engine {
             return self.emit(Event::Waiting { transfer });
         }
         accepted.remove(&key);
+        // Writing the history must not hold up other transfers.
+        drop(accepted);
         self.emit(match result {
             Ok(paths) => Event::Finished { transfer, paths },
             Err(e) => Event::Failed {

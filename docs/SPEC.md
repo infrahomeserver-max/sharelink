@@ -316,6 +316,16 @@ The receiver treats every field as hostile, even from a paired device.
 - Check free disk space before accepting. Enforce declared sizes, file counts and message sizes. Data stored by an earlier attempt counts as space already used. A disk that fills up later ends the transfer with a clear message, and sending again resumes it.
 - Limits per transfer: 200,000 files, 64 MiB for all paths together, and 4,194,304 chunks per file (16 TiB with 4 MiB chunks). They bound the memory a peer can make the receiver use.
 
+### 7.8 History
+
+The app keeps a list of the last 200 transfers that ended, whether they completed or not. It stays on the device, is never sent, and the user can clear it.
+
+- **File:** `history` in the data folder, readable only by this user on Linux, macOS and Android. It is replaced in one step, like the device list.
+- **Format:** UTF-8 text, one line per transfer, oldest first, with six fields separated by tabs: end time (seconds since 1970), `in` or `out`, total bytes, name of the other device, label (the file name, or the number of files) and error. An empty error means that the transfer completed.
+- **Safety:** peers choose names, so control characters become spaces and each text is cut to 300 characters. Damaged lines are left out.
+- An offer the receiver declined is only in the sender's history. A transfer that is waiting or paused when the app closes is in neither, since it has not ended.
+- The command-line tool does not write a history.
+
 ## 8. Relay and scaling
 
 - We run the unmodified `iroh-relay` server. It stores no user data, and relays only ciphertext.

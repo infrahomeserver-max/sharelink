@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'history_screen.dart';
 import 'pair_screen.dart';
 import 'settings_dialog.dart';
 import 'src/rust/api/engine.dart';
@@ -35,6 +36,15 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Sharelink'),
         actions: [
+          IconButton(
+            tooltip: 'History',
+            icon: const Icon(Icons.history),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => HistoryScreen(engine: state.engine),
+              ),
+            ),
+          ),
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),

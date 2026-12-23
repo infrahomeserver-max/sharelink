@@ -1,5 +1,6 @@
 //! This device's key and the list of paired devices, in a private folder.
 
+use crate::history::{self, HistoryEntry};
 use sharelink_net::{DiscoveryKey, EndpointId, PairedDevice, SecretKey};
 use std::fs::{self, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
@@ -172,6 +173,29 @@ impl Store {
                 ErrorKind::InvalidInput,
                 format!("several devices are called {name_or_id}. Use the ID"),
             )),
+        }
+    }
+
+    /// Transfers that have ended, oldest first.
+    pub fn history(&self) -> Result<Vec<HistoryEntry>> {
+        match fs::read(self.folder.join("history")) {
+            Ok(bytes) => Ok(history::parse(&String::from_utf8_lossy(&bytes))),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn add_history(&self, entry: HistoryEntry) -> Result<()> {
+        let mut entries = self.history()?;
+        entries.push(entry);
+        let old = entries.len().saturating_sub(history::KEPT);
+        self.replace("history", &history::format(&entries[old..]))
+    }
+
+    pub fn clear_history(&self) -> Result<()> {
+        match fs::remove_file(self.folder.join("history")) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
         }
     }
 
