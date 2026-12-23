@@ -64,6 +64,10 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
+      # Fails only on GitHub's machine so far, so it is repeated there, also after a failure.
+      - name: Repeat the discovery test
+        if: ${{ !cancelled() && matrix.name == 'linux' }}
+        run: bash scripts/discovery-repeat.sh
       - name: Build the test program
         run: cargo build --release --locked -p sharelink-cli
       - name: Test a full disk

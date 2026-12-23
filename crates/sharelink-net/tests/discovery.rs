@@ -2,7 +2,7 @@
 
 use sharelink_net::{DiscoveryKey, Inbound, Node, PairedDevice, SecretKey};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn paired(node: &Node, key: &DiscoveryKey) -> PairedDevice {
     PairedDevice {
@@ -42,10 +42,31 @@ async fn devices_find_each_other() {
     watching.abort();
 
     // A paired device is found without an address.
-    let accept = async { b.accept().await.unwrap().finish().await.unwrap() };
-    let both = async { tokio::join!(a.connect(b.id(), &[]), accept) };
-    let (out, inbound) = tokio::time::timeout(limit, both).await.expect("not found");
-    out.unwrap();
+    let connect = async {
+        let result = a.connect(b.id(), &[]).await;
+        result.map_err(|e| format!("connecting: {e}"))
+    };
+    let accept = async {
+        let result = b.accept().await.expect("closed").finish().await;
+        result.map_err(|e| format!("accepting: {e}"))
+    };
+    // Ends at the first error, which would otherwise be hidden by the other
+    // side, since that waits for ever.
+    let start = Instant::now();
+    let mut both = Box::pin(async { tokio::try_join!(connect, accept) });
+    let result = match tokio::time::timeout(limit, &mut both).await {
+        Ok(result) => result.map(|(_, inbound)| inbound),
+        Err(_) => {
+            // Too late, but the reason is worth waiting for.
+            let late = tokio::time::timeout(Duration::from_secs(40), &mut both).await;
+            let late = late.map(|result| result.map(|_| "connected"));
+            Err(format!("too slow, and then {late:?}"))
+        }
+    };
+    let inbound = result.unwrap_or_else(|e| {
+        let (from, to) = (a.addresses(), b.addresses());
+        panic!("{e}, after {:?}, from {from:?} to {to:?}", start.elapsed())
+    });
     assert!(matches!(inbound, Inbound::Transfer(_)));
 
     // A stranger who knows the ID does not find it.
