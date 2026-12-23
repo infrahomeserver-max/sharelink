@@ -24,8 +24,9 @@ if ! grep -qx smoke <<< "$(emulator -list-avds)"; then
   echo "FAIL  the emulator does not find the virtual device"
   exit 1
 fi
+# All of GitHub's 4 processors, since drawing the screen without a graphics card is slow.
 emulator -avd smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
-  > emulator.log 2>&1 &
+  -cores 4 -memory 4096 > emulator.log 2>&1 &
 trap 'kill %1 2>/dev/null || true' EXIT
 
 if ! timeout 400 bash -c 'adb wait-for-device
@@ -51,6 +52,9 @@ expect() { # expect <text on the screen> <what it proves>
   exit 1
 }
 
+# On GitHub's slow machine, Android can say that its own System UI does not respond, and that
+# covers the app. If the app itself crashes, its screen is missing, which still fails below.
+adb shell settings put global hide_error_dialogs 1
 adb install "$APK"
 adb shell am start -W -n "$APP/.MainActivity"
 expect "Pair your first device" "the app starts"
