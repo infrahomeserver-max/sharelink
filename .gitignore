@@ -12,4 +12,5 @@ build/
 .env*
 local.properties
 **/.cc-writes
+.claude/settings.local.json
 dist/
