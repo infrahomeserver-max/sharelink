@@ -13,4 +13,5 @@ build/
 local.properties
 **/.cc-writes
 .claude/settings.local.json
+/CLAUDE.md
 dist/
