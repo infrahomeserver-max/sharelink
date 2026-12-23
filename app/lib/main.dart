@@ -7,6 +7,7 @@ import 'android_files.dart';
 import 'app_state.dart';
 import 'home_screen.dart';
 import 'questions.dart';
+import 'send_sheet.dart';
 import 'src/rust/api/engine.dart';
 import 'src/rust/frb_generated.dart';
 
@@ -60,14 +61,17 @@ class _StartScreenState extends State<StartScreen> {
       );
       await engine.setSettings(settings: settings);
     }
-    return AppState(
+    final state = AppState(
       engine,
       pickFiles: files.pickFiles,
       pickFolder: null,
       publish: files.publish,
       cleanCopies: files.clean,
       showTransferring: files.showTransferring,
+      takeShared: files.takeShared,
     );
+    files.onShared(state.loadShared);
+    return state;
   }
 
   /// Opens the folder, never a file: those come from another device.
@@ -152,7 +156,10 @@ class SharelinkApp extends StatelessWidget {
       darkTheme: appTheme(Brightness.dark),
       // Questions appear above every screen.
       builder: (context, child) => QuestionLayer(state: state, child: child!),
-      home: HomeScreen(state: state),
+      home: SharedFilesLayer(
+        state: state,
+        child: HomeScreen(state: state),
+      ),
     );
   }
 }

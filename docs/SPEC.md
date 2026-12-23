@@ -376,6 +376,7 @@ The app remembers what it is sending, so that the user does not have to choose t
 - **"Automatic" has a limit.** An idle phone cannot receive unless the app is open, a foreground service with a visible notification is running, or a push service wakes it. v1 plans the first two.
 - **16 KB pages.** Native libraries must support 16 KB memory pages. NDK r28 does this by default. Google Play stops releasing updates without it from 2027-02-01.
 - Shared storage goes through system pickers, not paths. For now the app copies chosen files into its own cache before sending, and moves received files to Downloads/Sharelink when they are complete. Both need free space for a second copy. File descriptors in the core would avoid that, and allow folders.
+- **Share sheet.** Other apps can share files with Sharelink. The user then chooses the devices, so nothing is sent without a choice. Only `content:` addresses are accepted: a `file:` address could name the app's own private files, such as the device key. Text without a file is refused. **[HW]** Untested on real phones.
 - The device key is in the app's private storage, excluded from backups. It is not yet encrypted with a Keystore key (section 5.1).
 - The app holds a multicast lock while it is visible, since Android otherwise drops mDNS packets.
 

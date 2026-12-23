@@ -31,6 +31,23 @@ class AndroidFiles {
     }
   }
 
+  /// Calls [then] when another app shares files while this one is running.
+  void onShared(Future<void> Function() then) {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'shared') await then();
+    });
+  }
+
+  /// Copies the files that another app shared, and returns the paths of the
+  /// copies. Empty if there are none, or if they were taken before.
+  Future<List<String>> takeShared() async {
+    try {
+      return await _channel.invokeListMethod<String>('takeShared') ?? const [];
+    } on PlatformException catch (e) {
+      throw e.message ?? 'could not open the files';
+    }
+  }
+
   /// Deletes the copies made for sending, except those in [needed].
   Future<void> clean(List<String> needed) =>
       _channel.invokeMethod<void>('clean', needed);

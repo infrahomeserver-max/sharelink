@@ -3,22 +3,83 @@ import 'package:material_ui/material_ui.dart';
 import 'app_state.dart';
 import 'home_screen.dart';
 
-/// Asks which devices to send to, and then for the files.
-Future<void> showSendSheet(BuildContext context, AppState state) async {
+/// Asks which devices to send to, and then for the files, unless another app
+/// has [shared] them already.
+Future<void> showSendSheet(
+  BuildContext context,
+  AppState state, {
+  bool shared = false,
+}) async {
   final send = await showModalBottomSheet<Future<void> Function()>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (_) => _SendSheet(state: state),
+    builder: (_) => _SendSheet(state: state, shared: shared),
   );
   // After the sheet has closed, so that errors are shown on the screen.
-  if (send != null && context.mounted) await attempt(context, send);
+  if (send != null && context.mounted) {
+    await attempt(context, send);
+  } else if (shared) {
+    state.discardShared();
+  }
+}
+
+/// Opens the sheet above any screen when another app shares files.
+class SharedFilesLayer extends StatefulWidget {
+  const SharedFilesLayer({required this.state, required this.child, super.key});
+
+  final AppState state;
+  final Widget child;
+
+  @override
+  State<SharedFilesLayer> createState() => _SharedFilesLayerState();
+}
+
+class _SharedFilesLayerState extends State<SharedFilesLayer> {
+  bool _asking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.state.addListener(_check);
+    // Files may have arrived before the first screen.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  @override
+  void dispose() {
+    widget.state.removeListener(_check);
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    final state = widget.state;
+    if (!mounted || _asking || state.shared.isEmpty) return;
+    _asking = true;
+    try {
+      if (state.devices.isEmpty) {
+        state.discardShared(
+          reason: 'Pair a device first, and then share the files again.',
+        );
+      } else {
+        await showSendSheet(context, state, shared: true);
+      }
+    } finally {
+      _asking = false;
+    }
+    // More may have been shared while the last ones were sent.
+    await _check();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _SendSheet extends StatefulWidget {
-  const _SendSheet({required this.state});
+  const _SendSheet({required this.state, required this.shared});
 
   final AppState state;
+  final bool shared;
 
   @override
   State<_SendSheet> createState() => _SendSheetState();
@@ -45,6 +106,15 @@ class _SendSheetState extends State<_SendSheet> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text('Send to', style: Theme.of(context).textTheme.titleLarge),
+                if (widget.shared)
+                  Text(
+                    switch (state.shared) {
+                      [final path] => path.split('/').last,
+                      final paths => '${paths.length} files',
+                    },
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 const SizedBox(height: 8),
                 for (final device in state.devices)
                   CheckboxListTile(
@@ -62,10 +132,15 @@ class _SendSheetState extends State<_SendSheet> {
                 FilledButton(
                   onPressed: to.isEmpty
                       ? null
-                      : () => Navigator.pop(context, () => state.sendFiles(to)),
-                  child: const Text('Choose files'),
+                      : () => Navigator.pop(
+                          context,
+                          () => widget.shared
+                              ? state.sendShared(to)
+                              : state.sendFiles(to),
+                        ),
+                  child: Text(widget.shared ? 'Send' : 'Choose files'),
                 ),
-                if (state.pickFolder != null)
+                if (state.pickFolder != null && !widget.shared)
                   TextButton(
                     onPressed: to.isEmpty
                         ? null

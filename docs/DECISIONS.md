@@ -18,4 +18,5 @@ Small decisions made without asking, one line each.
 - 2026-12-24: What was being sent when the app closed is listed as paused, not started by itself, so that nothing is sent without the user knowing.
 - 2026-12-24: If the other device cannot be reached for 5 minutes, the app pauses the transfer instead of failing it.
 - 2026-12-24: "Show in folder" opens only the receive folder, with `xdg-open`, and never a received file.
+- 2026-12-24: The Android share sheet uses our own code, no package. The main screen is now `singleTask`, so that sharing never starts a second core on the same data.
 - 2026-12-24: `scripts/screenshots.sh` draws the screens with invented data, since this sandbox has no display.

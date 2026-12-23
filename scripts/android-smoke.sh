@@ -1,6 +1,7 @@
 #!/bin/bash
 # Starts the app in an Android emulator, and checks that the first screen appears. This proves that
-# the Rust core loads and runs on Android. Made for GitHub's Linux machines.
+# the Rust core loads and runs on Android. Then checks that the app refuses to share its own files.
+# Made for GitHub's Linux machines.
 # Usage: android-smoke.sh <x86_64 apk>
 set -euo pipefail
 APK=$1
@@ -22,18 +23,27 @@ if ! timeout 400 bash -c 'adb wait-for-device
   exit 1
 fi
 
+expect() { # expect <text on the screen> <what it proves>
+  for _ in $(seq 40); do
+    # The dump fails while the screen is still changing.
+    screen=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null || true)
+    if grep -q "$1" <<< "$screen"; then
+      echo "PASS  $2"
+      return
+    fi
+    sleep 2
+  done
+  echo "FAIL  $2: \"$1\" did not appear"
+  grep -oE '(text|content-desc)="[^"]+"' <<< "$screen" || true
+  adb logcat -d -t 400 | grep -iE "$APP|flutter|AndroidRuntime|DEBUG|rust" | tail -80
+  exit 1
+}
+
 adb install "$APK"
 adb shell am start -W -n "$APP/.MainActivity"
-for _ in $(seq 40); do
-  # The dump fails while the screen is still changing.
-  screen=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null || true)
-  if grep -q "Pair your first device" <<< "$screen"; then
-    echo "PASS  the app starts"
-    exit 0
-  fi
-  sleep 2
-done
-echo "FAIL  the first screen did not appear"
-grep -oE '(text|content-desc)="[^"]+"' <<< "$screen" || true
-adb logcat -d -t 400 | grep -iE "$APP|flutter|AndroidRuntime|DEBUG|rust" | tail -80
-exit 1
+expect "Pair your first device" "the app starts"
+
+# Another app must not get the app to send its own private files.
+adb shell am start -W -n "$APP/.MainActivity" -a android.intent.action.SEND -t text/plain \
+  --eu android.intent.extra.STREAM "file:///data/data/$APP/no_backup/sharelink/device.key"
+expect "Sharelink can only send files" "sharing a private file is refused"

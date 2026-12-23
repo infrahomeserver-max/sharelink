@@ -89,6 +89,7 @@ class AppState extends ChangeNotifier {
     this.showTransferring,
     this.cleanCopies,
     this.openFolder,
+    this.takeShared,
     this.now = DateTime.now,
   }) {
     if (showTransferring != null) addListener(_updateBackground);
@@ -96,7 +97,8 @@ class AppState extends ChangeNotifier {
     // Files that an earlier run did not get to. If this fails, the next
     // start tries again.
     unawaited(publish?.call(const []).catchError((_) {}));
-    unawaited(_clean());
+    // Another app may have started this one to share files.
+    unawaited(loadShared());
   }
 
   final AppEngine engine;
@@ -114,18 +116,59 @@ class AppState extends ChangeNotifier {
 
   /// Shows a folder in the file manager. Null where that is not possible.
   final Future<void> Function(String path)? openFolder;
+
+  /// Copies the files that another app shared with this one, and returns the
+  /// paths of the copies. Null where apps cannot do that.
+  final Future<List<String>> Function()? takeShared;
   final DateTime Function() now;
+
+  /// Files from another app, until the user chooses devices for them.
+  List<String> shared = const [];
+
+  /// Also called when files are shared while the app is running.
+  Future<void> loadShared() async {
+    final take = takeShared;
+    if (take != null) {
+      _choosing++;
+      try {
+        final paths = await take();
+        // The latest ones replace any that are still waiting.
+        if (paths.isNotEmpty) shared = paths;
+      } catch (e) {
+        notice = 'The shared files cannot be sent: $e';
+      } finally {
+        _choosing--;
+      }
+      if (_disposed) return;
+      notifyListeners();
+    }
+    await _clean();
+  }
+
+  Future<void> sendShared(List<Device> to) => _send(to, () async {
+    final paths = shared;
+    shared = const [];
+    return paths;
+  });
+
+  void discardShared({String reason = ''}) {
+    shared = const [];
+    if (reason.isNotEmpty) notice = reason;
+    notifyListeners();
+    unawaited(_clean());
+  }
 
   /// Above zero while files are chosen that the core does not know yet.
   int _choosing = 0;
 
   Future<void> _clean() async {
+    bool choosing() => _choosing > 0 || shared.isNotEmpty;
     final clean = cleanCopies;
-    if (clean == null || _choosing > 0) return;
+    if (clean == null || choosing()) return;
     try {
       final needed = await engine.unsentPaths();
       // Files may have been chosen meanwhile.
-      if (_choosing == 0) await clean(needed);
+      if (!choosing()) await clean(needed);
     } catch (_) {
       // The next time deletes them.
     }

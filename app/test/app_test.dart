@@ -130,6 +130,8 @@ Future<FakeEngine> open(
   Future<void> Function(String)? openFolder,
   DateTime Function() now = DateTime.now,
   Future<List<String>> Function()? pickFiles,
+  Future<List<String>> Function()? takeShared,
+  void Function(AppState)? onState,
 }) async {
   final engine = FakeEngine()..paired = paired;
   final state = AppState(
@@ -141,10 +143,13 @@ Future<FakeEngine> open(
     pickFolder: publish == null ? () async => '/new' : null,
     publish: publish,
     showTransferring: showTransferring,
+    takeShared: takeShared,
   );
+  onState?.call(state);
   addTearDown(state.dispose);
-  await tester.pumpWidget(SharelinkApp(state: state));
+  // Like the real start, which shows the app only once the devices are known.
   await state.refreshDevices();
+  await tester.pumpWidget(SharelinkApp(state: state));
   await tester.pump();
   return engine;
 }
@@ -526,6 +531,66 @@ void main() {
     await tester.pump();
     await emit(tester, engine, done);
     expect(kept, hasLength(3));
+  });
+
+  testWidgets('on Android, sends what another app shares', (tester) async {
+    final kept = <List<String>>[];
+    var waiting = ['/copy/1/a.jpg'];
+    late AppState state;
+    final engine = await open(
+      tester,
+      onState: (s) => state = s,
+      cleanCopies: (needed) async => kept.add(needed),
+      takeShared: () async {
+        final files = waiting;
+        waiting = [];
+        return files;
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('a.jpg'), findsOneWidget);
+    expect(kept, isEmpty, reason: 'the copy is still needed');
+    await tester.tap(find.text('Send'));
+    await tester.pump();
+    expect(engine.calls, isEmpty, reason: 'no device chosen yet');
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'Phone'));
+    await tester.pump();
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['send id1 [/copy/1/a.jpg]']);
+    expect(find.text('Send to'), findsNothing);
+
+    // While the app is running, above any screen. Closing it sends nothing.
+    await openPairing(tester);
+    engine.calls.clear();
+    waiting = ['/copy/2/b.jpg', '/copy/2/c.jpg'];
+    await state.loadShared();
+    await tester.pumpAndSettle();
+    expect(find.text('2 files'), findsOneWidget);
+    expect(kept, isEmpty);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Send to'), findsNothing);
+    expect(engine.calls, isEmpty);
+    expect(kept, hasLength(1), reason: 'the copies are deleted');
+  });
+
+  testWidgets('says why shared files cannot be sent', (tester) async {
+    var works = true;
+    late AppState state;
+    final engine = await open(
+      tester,
+      paired: [],
+      onState: (s) => state = s,
+      takeShared: () async => works ? ['/copy/a'] : throw 'only files work',
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Pair a device first'), findsOneWidget);
+    works = false;
+    await state.loadShared();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('only files work'), findsOneWidget);
+    expect(engine.calls, isEmpty);
   });
 
   testWidgets('puts devices and transfers side by side on a wide screen', (

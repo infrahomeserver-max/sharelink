@@ -2,6 +2,7 @@ package dev.sharelink.sharelink_app
 
 import android.Manifest
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -9,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -27,19 +29,65 @@ class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private var picking: MethodChannel.Result? = null
     private var multicast: WifiManager.MulticastLock? = null
+    private var channel: MethodChannel? = null
+
+    /** What another app shared, until the app takes it. Empty if it held no files. */
+    private var shared: List<Uri>? = null
 
     // Neither folder is part of backups. The real path is used, since the core refuses links.
     private val dataFolder get() = File(noBackupFilesDir.canonicalFile, "sharelink")
     private val receiveFolder get() = File(noBackupFilesDir.canonicalFile, "received")
     private val sendFolder get() = File(cacheDir, "outgoing")
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // When Android restores the app, or it is opened from the recent apps, the intent is an
+        // old one that was handled before.
+        val old = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !old) shared = sharedFiles(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        shared = sharedFiles(intent) ?: return
+        channel?.invokeMethod("shared", null)
+    }
+
+    /** Null if the intent does not share anything. */
+    private fun sharedFiles(intent: Intent): List<Uri>? {
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return null
+        // Any app can send this with any contents, so it may fail to unpack.
+        val items: List<Any?> = runCatching { streams(intent) }.getOrDefault(emptyList())
+        val uris = items.filterIsInstance<Uri>()
+        // A file: address could point to this app's own private files, such as the device key.
+        val allowed = uris.size == items.size && uris.all { it.scheme == ContentResolver.SCHEME_CONTENT }
+        return if (allowed) uris else emptyList()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun streams(intent: Intent): List<Any?> {
+        if (intent.action == Intent.ACTION_SEND) {
+            return listOf(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        }
+        return intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+    }
+
+    private fun takeShared(result: MethodChannel.Result) {
+        val uris = shared ?: return result.success(emptyList<String>())
+        shared = null
+        if (uris.isEmpty()) return result.error("files", "Sharelink can only send files", null)
+        inBackground(result) { copyIn(uris) }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sharelink/files")
+        this.channel = channel
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "folders" -> inBackground(result) { folders() }
                 "pick" -> pick(result)
+                "takeShared" -> takeShared(result)
                 "clean" -> inBackground(result) { clean(call.arguments<List<String>>().orEmpty()) }
                 "publish" -> inBackground(result) { publish(call.arguments<List<String>>().orEmpty()) }
                 "transferring" -> {
