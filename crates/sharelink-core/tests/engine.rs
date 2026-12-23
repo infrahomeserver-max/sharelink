@@ -44,7 +44,8 @@ impl Device {
             folder: dir.join("in"),
         };
         store.save_settings(&settings).unwrap();
-        Engine::start(store, false).await.unwrap()
+        let key = store.key().unwrap();
+        Engine::start(store, key, false).await.unwrap()
     }
 
     fn address(&self) -> SocketAddr {

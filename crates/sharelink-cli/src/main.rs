@@ -1,11 +1,11 @@
 //! Command-line tool for sending files between paired devices on one network.
 
 use clap::{Parser, Subcommand};
-use sharelink_core::{Store, device_name, remove_old_transfers, send_until_done};
+use sharelink_core::{KeyError, Store, device_name, remove_old_transfers, send_until_done};
 use sharelink_net::{
     Attempt, EndpointId, Inbound, IncomingOffer, Invite, Names, Node, OnProgress, PairRequest,
-    PairedDevice, SourceFile, answer_pairing, pair_by_code, pair_by_link, receive, refuse_unpaired,
-    temporary_name,
+    PairedDevice, SecretKey, SourceFile, answer_pairing, pair_by_code, pair_by_link, receive,
+    refuse_unpaired, temporary_name,
 };
 use std::error::Error;
 use std::io::Write;
@@ -55,6 +55,8 @@ enum Command {
     Devices,
     /// Remove a paired device, by name or ID
     Unpair { device: String },
+    /// Create a new key, if the old one cannot be used. Removes all paired devices
+    StartOver,
     /// Wait for files from paired devices
     Receive {
         /// Folder to save files in
@@ -100,7 +102,17 @@ async fn run(args: Args) -> Result<()> {
     let store = Store::open(&folder)?;
     match &args.command {
         Command::Id => {
-            println!("{}", store.key()?.public());
+            println!("{}", load_key(&store)?.public());
+            return Ok(());
+        }
+        Command::StartOver => {
+            let question = "This device gets a new identity, and every device must be paired \
+                            again. Remove it on those devices too. Continue?";
+            if !ask(question.into()).await {
+                return Err("nothing was changed".into());
+            }
+            store.start_over()?;
+            println!("New ID: {}", load_key(&store)?.public());
             return Ok(());
         }
         Command::Devices => {
@@ -118,7 +130,7 @@ async fn run(args: Args) -> Result<()> {
         _ => {}
     }
 
-    let node = Node::start(store.key()?, true).await?;
+    let node = Node::start(load_key(&store)?, true).await?;
     node.set_paired(&store.devices()?);
     let work = async {
         match args.command {
@@ -143,7 +155,7 @@ async fn run(args: Args) -> Result<()> {
             Command::Send { paths, to, addr } => {
                 send_paths(&node, store.find(&to)?, &paths, addr).await
             }
-            Command::Id | Command::Devices | Command::Unpair { .. } => Ok(()),
+            Command::Id | Command::Devices | Command::Unpair { .. } | Command::StartOver => Ok(()),
         }
     };
     tokio::pin!(work);
@@ -159,6 +171,15 @@ async fn run(args: Args) -> Result<()> {
     };
     node.close().await;
     result
+}
+
+fn load_key(store: &Store) -> Result<SecretKey> {
+    store.key().map_err(|e| match e {
+        KeyError::Unreadable(_) => {
+            format!("{e}.\nTo use a new key and pair again, run `sharelink start-over`").into()
+        }
+        KeyError::Io(_) => e.into(),
+    })
 }
 
 async fn join_by_link(

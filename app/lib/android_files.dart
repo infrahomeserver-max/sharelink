@@ -22,6 +22,21 @@ class AndroidFiles {
     );
   }
 
+  /// Encrypts this device's key with Android's key store. Like [openKey], only
+  /// carries the bytes from the core to Android and back. Empty if it fails.
+  Future<Uint8List> sealKey(Uint8List key) => _crypt('sealKey', key);
+
+  Future<Uint8List> openKey(Uint8List sealed) => _crypt('openKey', sealed);
+
+  Future<Uint8List> _crypt(String method, Uint8List data) async {
+    try {
+      return await _channel.invokeMethod<Uint8List>(method, data) ??
+          Uint8List(0);
+    } on PlatformException {
+      return Uint8List(0);
+    }
+  }
+
   /// Copies the chosen files, and returns the paths of the copies.
   Future<List<String>> pickFiles() async {
     try {

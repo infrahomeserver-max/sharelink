@@ -7,6 +7,7 @@ import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/pair_screen.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
+import 'package:sharelink_app/start_problem.dart';
 
 /// Stands in for the Rust core, and records what the app asks of it.
 class FakeEngine implements AppEngine {
@@ -708,6 +709,45 @@ void main() {
     await tester.drag(find.byType(ListView).last, const Offset(0, -600));
     // Anything that does not fit fails the test by itself.
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('starts over with a new key only after asking', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final calls = <String>[];
+    Future<void> show(Object error) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StartProblem(
+            error: error,
+            onRetry: () => calls.add('retry'),
+            onStartOver: () => calls.add('start over'),
+          ),
+        ),
+      ),
+    );
+
+    // Another problem must not cost the user the paired devices.
+    await show(const StartError(message: 'no space', keyUnreadable: false));
+    expect(find.text('no space'), findsOneWidget);
+    expect(find.text('Start over'), findsNothing);
+
+    await show(const StartError(message: 'damaged', keyUnreadable: true));
+    expect(find.text('This device needs to be paired again'), findsOneWidget);
+    expect(find.text('damaged'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    expect(calls, ['retry']);
+    await tester.tap(find.text('Start over'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(calls, ['retry']);
+    await tester.tap(find.text('Start over'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Start over'));
+    await tester.pumpAndSettle();
+    expect(calls, ['retry', 'start over']);
   });
 
   test('sizes are easy to read', () {

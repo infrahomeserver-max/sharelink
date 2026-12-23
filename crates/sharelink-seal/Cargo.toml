@@ -1,0 +1,19 @@
+[package]
+name = "sharelink-seal"
+description = "Encrypts small secrets with the operating system, so that a copied file is useless elsewhere."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+# Unlike in the other crates, one module may opt out: `dpapi`, which calls Windows.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

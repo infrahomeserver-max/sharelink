@@ -3050,6 +3050,7 @@ name = "sharelink-core"
 version = "0.1.0"
 dependencies = [
  "sharelink-net",
+ "sharelink-seal",
  "sharelink-transfer",
  "tokio",
 ]
@@ -3073,6 +3074,13 @@ name = "sharelink-proto"
 version = "0.1.0"
 dependencies = [
  "prost",
+]
+
+[[package]]
+name = "sharelink-seal"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

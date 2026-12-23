@@ -1,6 +1,7 @@
 #!/bin/bash
 # Starts the app in an Android emulator, and checks that the first screen appears. This proves that
-# the Rust core loads and runs on Android. Then checks that the app refuses to share its own files.
+# the Rust core loads and runs on Android. Then checks that the app refuses to share its own files,
+# and how it keeps the device key.
 # Made for GitHub's Linux machines.
 # Usage: android-smoke.sh <x86_64 apk>
 set -euo pipefail
@@ -47,3 +48,26 @@ expect "Pair your first device" "the app starts"
 adb shell am start -W -n "$APP/.MainActivity" -a android.intent.action.SEND -t text/plain \
   --eu android.intent.extra.STREAM "file:///data/data/$APP/no_backup/sharelink/device.key"
 expect "Sharelink can only send files" "sharing a private file is refused"
+
+# The device key. Only an emulator image without Google Play allows root.
+KEY="/data/data/$APP/no_backup/sharelink/device.key"
+key_is_sealed() { # key_is_sealed <what it proves>
+  # Version, IV, key and tag. A plain key has 32 bytes.
+  size=$(adb shell stat -c %s "$KEY" | tr -d '\r')
+  if [ "$size" = 61 ]; then echo "PASS  $1"; return; fi
+  echo "FAIL  $1: the key file has $size bytes"
+  exit 1
+}
+restart() {
+  adb shell am force-stop "$APP"
+  adb shell "$1 > $KEY"
+  adb shell am start -W -n "$APP/.MainActivity"
+}
+adb root
+adb wait-for-device
+key_is_sealed "a new key is encrypted"
+restart "head -c 32 /dev/urandom"
+expect "Pair your first device" "the app starts with a key from an older version"
+key_is_sealed "and encrypts it"
+restart "echo damaged"
+expect "needs to be paired again" "an unreadable key is explained"

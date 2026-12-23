@@ -3,11 +3,14 @@
 
 mod engine;
 mod history;
+mod key;
 mod store;
 mod unsent;
 
 pub use engine::{Engine, Event, OwnInvite};
 pub use history::HistoryEntry;
+pub use key::KeyError;
+pub use sharelink_seal::Sealer;
 pub use sharelink_transfer::cleanup::Removed;
 pub use store::{Settings, Store, device_name};
 pub use unsent::Unsent;

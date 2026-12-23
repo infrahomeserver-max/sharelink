@@ -21,6 +21,7 @@ tokio = { version = "1.54.2", features = ["fs", "io-util", "macros", "rt-multi-t
 sharelink-core = { path = "crates/sharelink-core" }
 sharelink-net = { path = "crates/sharelink-net" }
 sharelink-proto = { path = "crates/sharelink-proto" }
+sharelink-seal = { path = "crates/sharelink-seal" }
 sharelink-transfer = { path = "crates/sharelink-transfer" }
 
 [workspace.lints.rust]

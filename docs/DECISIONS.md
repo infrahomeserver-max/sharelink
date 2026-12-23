@@ -19,4 +19,6 @@ Small decisions made without asking, one line each.
 - 2026-12-24: If the other device cannot be reached for 5 minutes, the app pauses the transfer instead of failing it.
 - 2026-12-24: "Show in folder" opens only the receive folder, with `xdg-open`, and never a received file.
 - 2026-12-24: The Android share sheet uses our own code, no package. The main screen is now `singleTask`, so that sharing never starts a second core on the same data.
+- 2026-12-24 (approved by the owner): How the device key is stored, in [ADR 0001](adr/0001-device-key-storage.md). Decided without asking: the crate `sharelink-seal` holds the only hand-written unsafe code, so the other crates keep forbidding it; if a key cannot be encrypted, the app does not start instead of leaving it plain; the permission checks apply to macOS too.
+- 2026-12-24: `scripts/windows-check.sh` compiles the Windows code on Linux. It does not run it.
 - 2026-12-24: `scripts/screenshots.sh` draws the screens with invented data, since this sandbox has no display.

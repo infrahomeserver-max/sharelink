@@ -1,10 +1,11 @@
 //! The interface the app uses. Device IDs are passed as text.
 
 use crate::frb_generated::StreamSink;
-use flutter_rust_bridge::frb;
-use sharelink_core::{Engine, Event, HistoryEntry, Settings, Store};
+use flutter_rust_bridge::{DartFnFuture, frb};
+use sharelink_core::{Engine, Event, HistoryEntry, KeyError, Sealer, Settings, Store};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use tokio::runtime::Handle;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 pub struct Device {
@@ -78,6 +79,23 @@ pub struct AppEvent {
     pub devices: Vec<Device>,
 }
 
+/// Why the app could not start.
+pub struct StartError {
+    pub message: String,
+    /// There is a key, but it cannot be used. If trying again does not help,
+    /// only `AppEngine::start_over` does.
+    pub key_unreadable: bool,
+}
+
+impl From<String> for StartError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            key_unreadable: false,
+        }
+    }
+}
+
 #[frb(opaque)]
 pub struct AppEngine {
     engine: Engine,
@@ -87,13 +105,44 @@ pub struct AppEngine {
 impl AppEngine {
     /// `data_folder` holds the key, settings and paired devices. Without one,
     /// the usual place for this user is used.
-    pub async fn start(data_folder: Option<String>) -> Result<AppEngine, String> {
-        let folder = data_folder.map(PathBuf::from);
-        let folder = folder
-            .or_else(Store::default_folder)
-            .ok_or("no place to keep data was found")?;
-        let store = Store::open(&folder).map_err(|e| e.to_string())?;
-        let (engine, events) = Engine::start(store, true).await?;
+    pub async fn start(data_folder: Option<String>) -> Result<AppEngine, StartError> {
+        Self::start_with(open_store(data_folder)?).await
+    }
+
+    /// For Android, where only the app can reach the system's encryption.
+    /// `seal` encrypts the key and `open` decrypts it. Both return an empty
+    /// list if that fails.
+    pub async fn start_sealed(
+        data_folder: String,
+        seal: impl Fn(Vec<u8>) -> DartFnFuture<Vec<u8>> + Send + Sync + 'static,
+        open: impl Fn(Vec<u8>) -> DartFnFuture<Vec<u8>> + Send + Sync + 'static,
+    ) -> Result<AppEngine, StartError> {
+        let sealer = AppSealer {
+            runtime: Handle::current(),
+            seal: Box::new(seal),
+            open: Box::new(open),
+        };
+        let store = open_store(Some(data_folder))?.with_sealer(Arc::new(sealer));
+        Self::start_with(store).await
+    }
+
+    /// Deletes the key, the paired devices and what was being sent to them, so
+    /// that the next start creates a new identity. No engine may be running.
+    pub async fn start_over(data_folder: Option<String>) -> Result<(), String> {
+        let store = open_store(data_folder).map_err(|e| e.message)?;
+        store.start_over().map_err(|e| e.to_string())
+    }
+
+    #[frb(ignore)]
+    async fn start_with(store: Store) -> Result<Self, StartError> {
+        // On a thread of its own, since the app's sealer has to wait.
+        let loading = tokio::task::spawn_blocking(move || (store.key(), store));
+        let (key, store) = loading.await.map_err(|e| StartError::from(e.to_string()))?;
+        let key = key.map_err(|e| StartError {
+            key_unreadable: matches!(e, KeyError::Unreadable(_)),
+            message: e.to_string(),
+        })?;
+        let (engine, events) = Engine::start(store, key, true).await?;
         let events = Mutex::new(Some(events));
         Ok(Self { engine, events })
     }
@@ -205,6 +254,49 @@ impl AppEngine {
 
     pub async fn stop(&self) {
         self.engine.stop().await;
+    }
+}
+
+fn open_store(data_folder: Option<String>) -> Result<Store, StartError> {
+    let folder = data_folder
+        .map(PathBuf::from)
+        .or_else(Store::default_folder);
+    let folder = folder.ok_or_else(|| "no place to keep data was found".to_string())?;
+    Ok(Store::open(&folder).map_err(|e| e.to_string())?)
+}
+
+type AppFunction = Box<dyn Fn(Vec<u8>) -> DartFnFuture<Vec<u8>> + Send + Sync>;
+
+/// Passes the key to the app and back. Must not be used on an async thread.
+struct AppSealer {
+    runtime: Handle,
+    seal: AppFunction,
+    open: AppFunction,
+}
+
+impl AppSealer {
+    fn call(&self, function: &AppFunction, data: &[u8]) -> std::io::Result<Vec<u8>> {
+        let result = self.runtime.block_on(function(data.to_vec()));
+        if result.is_empty() {
+            return Err(std::io::Error::other("Android's key store refused"));
+        }
+        Ok(result)
+    }
+}
+
+impl Sealer for AppSealer {
+    fn seal(&self, secret: &[u8]) -> std::io::Result<Vec<u8>> {
+        self.call(&self.seal, secret)
+    }
+
+    fn open(&self, sealed: &[u8]) -> std::io::Result<Vec<u8>> {
+        self.call(&self.open, sealed)
+    }
+}
+
+impl std::fmt::Debug for AppSealer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AppSealer")
     }
 }
 

@@ -6,8 +6,9 @@ use crate::{
 };
 use sharelink_net::{
     Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Names, Node,
-    OnProgress, OpenInvite, PairRequest, PairedDevice, SourceFile, answer_pairing, cancel,
-    pair_by_code, pair_by_link, pause, peer_addresses, receive, refuse_unpaired, temporary_name,
+    OnProgress, OpenInvite, PairRequest, PairedDevice, SecretKey, SourceFile, answer_pairing,
+    cancel, pair_by_code, pair_by_link, pause, peer_addresses, receive, refuse_unpaired,
+    temporary_name,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -157,10 +158,14 @@ pub struct OwnInvite {
 pub struct Engine(Arc<Inner>);
 
 impl Engine {
-    /// Starts listening.
-    pub async fn start(store: Store, mdns: bool) -> Result<(Self, UnboundedReceiver<Event>)> {
+    /// Starts listening, with the key from `Store::key`. Loading it is left to
+    /// the caller, who must be able to handle one that is unreadable.
+    pub async fn start(
+        store: Store,
+        key: SecretKey,
+        mdns: bool,
+    ) -> Result<(Self, UnboundedReceiver<Event>)> {
         let settings = store.settings().map_err(text)?;
-        let key = store.key().map_err(text)?;
         let node = Node::start(key, mdns).await.map_err(text)?;
         node.set_paired(&store.devices().map_err(text)?);
         // Numbered at once, so that nothing sent meanwhile replaces them.

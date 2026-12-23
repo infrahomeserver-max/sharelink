@@ -78,7 +78,7 @@ iroh-blobs 0.105.0 does BLAKE3-verified transfer, but its README says the curren
 
 ### 3.3 Proposed dependencies
 
-Each is confirmed with the owner in the phase that first needs it. Those for Phases 4 and 6 and `keyring` are not added yet.
+Each is confirmed with the owner in the phase that first needs it. Those for Phases 4 and 6 are not added yet.
 
 | Crate | Version seen | License | Purpose | Phase |
 |---|---|---|---|---|
@@ -88,7 +88,7 @@ Each is confirmed with the owner in the phase that first needs it. Those for Pha
 | prost | 0.14.6 | Apache-2.0 | Control message encoding. Messages are declared in Rust, so `protoc` is not needed | 1 |
 | clap | 4.6.10 | MIT OR Apache-2.0 | Command-line arguments | 1 |
 | mdns-sd | 0.23.1 | Apache-2.0 OR MIT | Private discovery records | 2 |
-| keyring | 4.2.0 | MIT OR Apache-2.0 | Desktop key storage | 2 |
+| windows-sys | 0.61.2 | MIT OR Apache-2.0 | Encrypting the device key on Windows (section 5.1). Already required by others | 2 |
 | getrandom | 0.4 | MIT OR Apache-2.0 | Random nonces and secrets. Already required by iroh | 2 |
 | iroh-relay | 1.7.0 | MIT OR Apache-2.0 | Relay server, run separately | 4 |
 | n0-future | 0.3 | MIT OR Apache-2.0 | Reading iroh's discovery stream. Already required by iroh | 5 |
@@ -131,8 +131,19 @@ File contents, file names and sizes, device private keys, and the list of paired
 
 Each installation creates one Ed25519 key pair. The public key is the device ID and the iroh endpoint ID.
 
-- **Desktop:** the private key is in the OS credential store. The CLI may use a file with mode 0600 when no store is available, and says so.
-- **Android:** the key is encrypted by a non-exportable Android Keystore key, and excluded from backups.
+The private key is in the file `device.key` in the data folder. The reasons are in [ADR 0001](adr/0001-device-key-storage.md).
+
+| System | Contents of the file | Protection |
+|---|---|---|
+| Android | Sealed: byte 1, 12-byte IV, encrypted key, 16-byte tag | AES-256-GCM with a key that never leaves Android Keystore. The file is in a folder that Android leaves out of backups |
+| Windows | Sealed: byte 1, then the output of DPAPI | Only this Windows user can decrypt it |
+| Linux, macOS | The 32 bytes of the key | File mode 0600, in a folder with mode 0700. macOS is decided again in Phase 7 |
+
+- **Creating:** the file is written under a temporary name, read back and checked, and then renamed. A lock file keeps two programs from creating a key at the same time.
+- **Older versions** wrote the plain 32 bytes on every system. On Android and Windows, such a key is sealed at the next start, and the plain file is replaced in the same step. If sealing fails, the app does not start, says why, and leaves the file as it is.
+- **Permissions** are checked at every load on Linux and macOS. A key or folder that group or others can access is refused, not repaired, since the key may no longer be secret. The one exception is the folder, which is set to 0700 when the program starts, because older versions left it open. A folder with other files and no key is left alone and refused.
+- **An unreadable key is never replaced without asking.** The app says that this device must be paired again, and offers to try again or to start over. Starting over deletes the key, the paired devices and the list of unfinished sending, and creates a new identity. In the command-line tool this is `sharelink start-over`.
+- **What this does not do:** the key is in memory while the app runs, and other programs of the same user may be able to decrypt it. On Android the key passes through the app's Dart code on its way between Keystore and the core.
 - Private keys are never logged, exported or synced.
 
 ### 5.2 Session encryption
@@ -352,7 +363,7 @@ The app remembers what it is sending, so that the user does not have to choose t
 ### 9.1 Linux
 
 - BLE goes through BlueZ. Wi-Fi Direct support varies by driver and network manager, and is not planned.
-- The credential store needs a Secret Service provider, which minimal desktops may lack.
+- The device key is a file that only its owner can open, not an entry in a keyring (section 5.1).
 - Firewalls such as `ufw` and `firewalld` may block mDNS and incoming UDP.
 
 ### 9.2 Windows
@@ -377,7 +388,7 @@ The app remembers what it is sending, so that the user does not have to choose t
 - **16 KB pages.** Native libraries must support 16 KB memory pages. NDK r28 does this by default. Google Play stops releasing updates without it from 2027-02-01.
 - Shared storage goes through system pickers, not paths. For now the app copies chosen files into its own cache before sending, and moves received files to Downloads/Sharelink when they are complete. Both need free space for a second copy. File descriptors in the core would avoid that, and allow folders.
 - **Share sheet.** Other apps can share files with Sharelink. The user then chooses the devices, so nothing is sent without a choice. Only `content:` addresses are accepted: a `file:` address could name the app's own private files, such as the device key. Text without a file is refused. **[HW]** Untested on real phones.
-- The device key is in the app's private storage, excluded from backups. It is not yet encrypted with a Keystore key (section 5.1).
+- **Device key.** Encrypted with a Keystore key (section 5.1). That key works while the screen is locked, because transfers must. Some phones are reported to lose Keystore keys after updates; the app then asks to pair again. **[HW]** Untested on real phones.
 - The app holds a multicast lock while it is visible, since Android otherwise drops mDNS packets.
 
 ### 9.5 Bluetooth

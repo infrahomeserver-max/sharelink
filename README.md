@@ -76,6 +76,7 @@ If a transfer stops, run the same command again to continue it.
 | `./sharelink devices` | List paired devices |
 | `./sharelink unpair <name>` | Remove a device. Do this on both devices |
 | `./sharelink pair --with <id>` | Pair by comparing a 6-digit code |
+| `./sharelink start-over` | Create a new key if the old one cannot be used. You then pair every device again |
 | `./sharelink --help` | Show all options |
 
 ## If the devices do not find each other
@@ -91,7 +92,7 @@ Connections use TLS 1.3 over QUIC, through [iroh](https://github.com/n0-computer
 Known limits:
 
 - While a device is ready to pair, others on the network can see its fixed ID, but not its real name. At other times, what it announces changes every 15 minutes.
-- The device key is stored in a file. On Linux and macOS only your user can read it. It is not yet in the system's credential store.
+- The device key is stored in a file. Windows and Android encrypt it. On Linux and macOS it is not encrypted, but only your user can open it. Other programs you run may be able to get it on any computer.
 - If you lose a device, unpair it on every device it was paired with.
 
 See the [specification](docs/SPEC.md) for the design and threat model.

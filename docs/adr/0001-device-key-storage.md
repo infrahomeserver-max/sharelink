@@ -1,10 +1,27 @@
 # ADR 0001: Where the device key is stored
 
-- **Status:** proposed, 2026-12-24. Research only. No code or dependency has changed.
-- **Decides:** how SPEC 5.1 is met on each platform.
-- **Needs from the owner:** answers to the questions at the end.
+- **Status:** accepted by the owner on 2026-12-24, and built the same day. The sections from "Today" to "Platform findings" describe the state before that.
+- **Decides:** how the device key is stored on each platform. SPEC 5.1 has the resulting rules and file format.
+- **Tested:** the file handling, on Linux. The Windows code was only compiled there, and the Android code not at all. CI is the first to run both.
 
-## Summary
+## Decision
+
+Option D below, with these conditions from the owner:
+
+1. **Android:** the encrypted key stays out of backups. It is in `noBackupFilesDir`, which Android always leaves out. A key that cannot be read leads to a clear way to pair again.
+2. **Windows:** all unsafe code is in one commented module, `crates/sharelink-seal/src/dpapi.rs`.
+3. **Existing plain keys** are encrypted and replaced on Android and Windows.
+4. **Linux:** the file is created in one step with mode 0600, in a folder with mode 0700. Permissions are checked at every load, and a file that group or others can access is refused.
+5. **macOS:** keeps the file, with the same checks as Linux. Whether there will be an Apple Developer account is undecided. Look again in Phase 7.
+6. `windows-sys` becomes a direct dependency. The approval of `keyring` is withdrawn.
+
+Choices made while building it:
+
+- **The core owns the file.** It decides when to encrypt, migrate or refuse. The systems only offer "seal" and "open", so all of this can be tested on Linux with a stand-in.
+- **On Android the key passes through Dart**, which only carries it between Keystore and the core. Calling Android from Rust directly would avoid that, but needs another dependency and more unsafe code. The key is in the app's memory anyway.
+- **If encrypting fails, the app does not start.** The old key stays. The alternative is to go on with a plain key without anyone noticing. A phone with a broken key store therefore cannot run the app, which we accept until a real case shows up.
+
+## Summary of the proposal
 
 Keep `device.key` as a file, and let the operating system encrypt its contents where that helps:
 
@@ -102,24 +119,18 @@ The file stays where it is. Only its contents change, to a version byte and the 
 5. Tests come first, as for all key storage: a failed decrypt, a cut-off file, a crash at each step of the migration, and a downgrade.
 6. Clear our own temporary copies of the raw key from memory after use.
 
-## If this is accepted
+## How it is tested
 
-- SPEC 5.1 changes for Linux and macOS, and the format of `device.key` is written down.
-- `keyring` is removed from SPEC 3.3 and `DEPENDENCIES.md`. `windows-sys` is added as a direct dependency.
-- `scripts/e2e.sh` and the smoke tests still find `device.key`, since its name and place stay the same.
-- DPAPI can be tested in CI on Windows. Keystore needs the emulator in CI, and real phones **[HW]**.
+- `crates/sharelink-core/tests/key.rs`: sealing, migration, crashes, failures, starting over and permissions.
+- `crates/sharelink-seal`: DPAPI, in CI on Windows only.
+- `scripts/e2e.sh`: a refused key and `start-over`, with the real program on Linux.
+- `scripts/desktop-smoke.sh` and `scripts/android-smoke.sh`: that the key file is encrypted, in CI. The second also checks migration and a damaged key in the emulator.
+- **Open:** real phones **[HW]**, and a Windows password reset by an administrator.
 
 ## Not covered
 
 - The `devices` file holds a discovery key for each pair, in plain text. A thief could use them to recognise our devices on a network, but not to impersonate them. If we encrypt `device.key`, the same method could cover this file. This needs its own decision.
 - Moving an identity to a new device. SPEC 5.1 rules out exporting keys.
-
-## Questions for the owner
-
-1. **Accept option D?** Recommended: yes.
-2. **Is a 0600 file enough on Linux,** which would relax SPEC 5.1? Recommended: yes.
-3. **May `windows-sys` (MIT OR Apache-2.0) become a direct dependency,** and `keyring` lose its approval? Recommended: yes to both.
-4. **Will there be an Apple Developer account?** If so, macOS should use the data protection keychain from the first signed release.
 
 ## How sure we are
 

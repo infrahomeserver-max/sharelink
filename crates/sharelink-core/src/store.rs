@@ -1,11 +1,14 @@
 //! This device's key and the list of paired devices, in a private folder.
 
 use crate::history::{self, HistoryEntry};
+use crate::key::{self, KeyError};
 use crate::unsent::{self, Unsent};
 use sharelink_net::{DiscoveryKey, EndpointId, PairedDevice, SecretKey};
+use sharelink_seal::Sealer;
 use std::fs::{self, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// What the user can change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,15 +41,29 @@ fn downloads_folder() -> PathBuf {
 #[derive(Debug, Clone)]
 pub struct Store {
     folder: PathBuf,
+    sealer: Option<Arc<dyn Sealer>>,
 }
 
 impl Store {
-    /// Opens the folder, creating it if needed.
+    /// Opens the folder, creating it if needed. On Linux and macOS, only this
+    /// user can open it afterwards.
     pub fn open(folder: &Path) -> Result<Self> {
+        #[cfg(unix)]
+        make_private(folder)?;
+        #[cfg(not(unix))]
         fs::create_dir_all(folder)?;
         Ok(Self {
             folder: folder.into(),
+            sealer: sharelink_seal::system(),
         })
+    }
+
+    /// For Android, where only the app can reach the system's encryption.
+    pub fn with_sealer(self, sealer: Arc<dyn Sealer>) -> Self {
+        Self {
+            sealer: Some(sealer),
+            ..self
+        }
     }
 
     /// The usual place for this user, if the system names one.
@@ -66,21 +83,20 @@ impl Store {
         Some(base.join("sharelink"))
     }
 
-    /// Loads this device's private key, creating it on first use.
-    pub fn key(&self) -> Result<SecretKey> {
-        let path = self.folder.join("device.key");
-        match fs::read(&path) {
-            Ok(bytes) => {
-                let bytes = <[u8; 32]>::try_from(bytes).map_err(|_| damaged(&path))?;
-                Ok(SecretKey::from_bytes(&bytes))
-            }
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                let key = SecretKey::generate();
-                write_private(&path, &key.to_bytes())?;
-                Ok(key)
-            }
-            Err(e) => Err(e),
-        }
+    /// Loads this device's private key, creating it on first use. One that is
+    /// not sealed yet is sealed, if the system can do that.
+    pub fn key(&self) -> std::result::Result<SecretKey, KeyError> {
+        key::load(&self.folder, self.sealer.as_deref())
+    }
+
+    /// Forgets the key and everything that depends on it: the paired devices,
+    /// and what was being sent to them. The next key is a new identity, so
+    /// every device must be paired again.
+    pub fn start_over(&self) -> Result<()> {
+        // The key goes last. If this stops halfway, it can be repeated.
+        key::remove(&self.devices_path())?;
+        key::remove(&self.folder.join("unsent"))?;
+        key::delete(&self.folder)
     }
 
     /// Settings that were never saved have their default value.
@@ -270,8 +286,33 @@ fn damaged(path: &Path) -> Error {
     )
 }
 
+/// Creates the folder for this user only, or closes an existing one to others.
+#[cfg(unix)]
+fn make_private(folder: &Path) -> Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    if let Some(parent) = folder.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    match fs::DirBuilder::new().mode(0o700).create(folder) {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    if fs::metadata(folder)?.permissions().mode() & 0o077 == 0 {
+        return Ok(());
+    }
+    // Earlier versions left it open. A folder that the user chose by mistake,
+    // such as their home folder, must stay as it is.
+    if !key::exists(folder) && fs::read_dir(folder)?.next().is_some() {
+        return Err(invalid(
+            "the folder for this device's key has other files in it, and other users can open it. \
+             Choose an empty folder",
+        ));
+    }
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o700))
+}
+
 /// Creates a file that only this user can read.
-fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]

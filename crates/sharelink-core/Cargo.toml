@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 sharelink-net.workspace = true
+sharelink-seal.workspace = true
 sharelink-transfer.workspace = true
 tokio.workspace = true
 

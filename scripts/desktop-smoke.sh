@@ -21,7 +21,12 @@ done
 sleep 5
 if [ -n "$key" ] && kill -0 $APP 2>/dev/null; then
   echo "PASS  the app starts"
-  exit 0
+  # A plain key has 32 bytes. On Windows it must be encrypted, which makes it longer.
+  size=$(wc -c < "$key")
+  if ! command -v cygpath > /dev/null; then exit 0; fi
+  if [ "$size" -gt 32 ]; then echo "PASS  the key is encrypted"; exit 0; fi
+  echo "FAIL  the key file has $size bytes, so it is not encrypted"
+  exit 1
 fi
 echo "FAIL  key: ${key:-none}, still running: $(kill -0 $APP 2>/dev/null && echo yes || echo no)"
 tail -50 "$FOLDER/log"

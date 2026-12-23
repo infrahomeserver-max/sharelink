@@ -39,6 +39,21 @@ mkdir "$WORK/in"
 A="$("$BIN" --identity "$WORK/a" id)"
 B="$("$BIN" --identity "$WORK/b" id)"
 check "private key is readable only by its owner" test "$(stat -c %a "$WORK/a/device.key")" = 600
+check "so is its folder" test "$(stat -c %a "$WORK/a")" = 700
+
+echo "--- a key that others can read"
+OLD="$("$BIN" --identity "$WORK/c" id)"
+chmod 644 "$WORK/c/device.key"
+"$BIN" --identity "$WORK/c" id > "$WORK/key.log" 2>&1
+check "is refused" test $? -ne 0
+check "with the way out" grep -q 'start-over' "$WORK/key.log"
+"$BIN" --identity "$WORK/c" start-over < /dev/null > /dev/null 2>&1
+check "is kept without a yes" test "$(stat -c %a "$WORK/c/device.key")" = 644
+echo y | "$BIN" --identity "$WORK/c" start-over > "$WORK/key.log" 2>&1
+check "starting over works" test $? -eq 0
+NEW="$("$BIN" --identity "$WORK/c" id)"
+check "and gives another ID" test -n "$NEW" -a "$NEW" != "$OLD"
+
 head -c 1G /dev/urandom > "$WORK/big.bin"
 
 echo "--- pairing by link"

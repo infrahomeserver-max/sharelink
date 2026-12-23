@@ -86,6 +86,8 @@ class MainActivity : FlutterActivity() {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "folders" -> inBackground(result) { folders() }
+                "sealKey" -> inBackground(result) { KeySealer.seal(call.arguments<ByteArray>()!!) }
+                "openKey" -> inBackground(result) { KeySealer.open(call.arguments<ByteArray>()!!) }
                 "pick" -> pick(result)
                 "takeShared" -> takeShared(result)
                 "clean" -> inBackground(result) { clean(call.arguments<List<String>>().orEmpty()) }

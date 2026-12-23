@@ -10,6 +10,7 @@ import 'questions.dart';
 import 'send_sheet.dart';
 import 'src/rust/api/engine.dart';
 import 'src/rust/frb_generated.dart';
+import 'start_problem.dart';
 
 void main() => runApp(const StartScreen());
 
@@ -52,7 +53,11 @@ class _StartScreenState extends State<StartScreen> {
 
   Future<AppState> _startOnAndroid() async {
     final files = await AndroidFiles.open();
-    final engine = await AppEngine.start(dataFolder: files.dataFolder);
+    final engine = await AppEngine.startSealed(
+      dataFolder: files.dataFolder,
+      seal: files.sealKey,
+      open: files.openKey,
+    );
     if (engine.settings().folder != files.receiveFolder) {
       // The first start. The user can change the name later.
       final settings = AppSettings(
@@ -83,6 +88,15 @@ class _StartScreenState extends State<StartScreen> {
     _state = _start();
   });
 
+  void _startOver() => setState(() {
+    _state = _deleteKey().then((_) => _start());
+  });
+
+  Future<void> _deleteKey() async {
+    final files = Platform.isAndroid ? await AndroidFiles.open() : null;
+    await AppEngine.startOver(dataFolder: files?.dataFolder);
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder(
@@ -95,17 +109,15 @@ class _StartScreenState extends State<StartScreen> {
           darkTheme: appTheme(Brightness.dark),
           home: Scaffold(
             body: Center(
-              child: snapshot.hasError
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 16,
-                      children: [
-                        Text('Sharelink could not start: ${snapshot.error}'),
-                        FilledButton(
-                          onPressed: _retry,
-                          child: const Text('Try again'),
-                        ),
-                      ],
+              child:
+                  snapshot.hasError
+                      // While it tries again, the old error is still there.
+                      &&
+                      snapshot.connectionState == ConnectionState.done
+                  ? StartProblem(
+                      error: snapshot.error!,
+                      onRetry: _retry,
+                      onStartOver: _startOver,
                     )
                   : const CircularProgressIndicator(),
             ),

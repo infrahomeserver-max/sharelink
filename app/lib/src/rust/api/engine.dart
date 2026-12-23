@@ -7,7 +7,9 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `convert`, `device`, `parse`
+// These functions are ignored because they are not marked as `pub`: `call`, `convert`, `device`, `open_store`, `parse`, `start_with`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppSealer`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `from`, `open`, `seal`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AppEngine>>
 abstract class AppEngine implements RustOpaqueInterface {
@@ -50,6 +52,24 @@ abstract class AppEngine implements RustOpaqueInterface {
   /// the usual place for this user is used.
   static Future<AppEngine> start({String? dataFolder}) =>
       RustLib.instance.api.crateApiEngineAppEngineStart(dataFolder: dataFolder);
+
+  /// Deletes the key, the paired devices and what was being sent to them, so
+  /// that the next start creates a new identity. No engine may be running.
+  static Future<void> startOver({String? dataFolder}) => RustLib.instance.api
+      .crateApiEngineAppEngineStartOver(dataFolder: dataFolder);
+
+  /// For Android, where only the app can reach the system's encryption.
+  /// `seal` encrypts the key and `open` decrypts it. Both return an empty
+  /// list if that fails.
+  static Future<AppEngine> startSealed({
+    required String dataFolder,
+    required FutureOr<Uint8List> Function(Uint8List) seal,
+    required FutureOr<Uint8List> Function(Uint8List) open,
+  }) => RustLib.instance.api.crateApiEngineAppEngineStartSealed(
+    dataFolder: dataFolder,
+    seal: seal,
+    open: open,
+  );
 
   Future<void> stop();
 
@@ -247,4 +267,26 @@ class OwnInvite {
           runtimeType == other.runtimeType &&
           link == other.link &&
           name == other.name;
+}
+
+/// Why the app could not start.
+class StartError implements FrbException {
+  final String message;
+
+  /// There is a key, but it cannot be used. If trying again does not help,
+  /// only `AppEngine::start_over` does.
+  final bool keyUnreadable;
+
+  const StartError({required this.message, required this.keyUnreadable});
+
+  @override
+  int get hashCode => message.hashCode ^ keyUnreadable.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StartError &&
+          runtimeType == other.runtimeType &&
+          message == other.message &&
+          keyUnreadable == other.keyUnreadable;
 }

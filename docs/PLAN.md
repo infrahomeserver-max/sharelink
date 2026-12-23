@@ -14,9 +14,9 @@ CI has not passed for the app yet: in run 2 the Android build failed, because An
 |---|---|---|
 | 0 | Workspace, CI file, toolchains, license and advisory check (`deny.toml`, `scripts/license-test.sh`), test release for a version tag (`scripts/release.sh`) | First CI run of the license check, first test release |
 | 1 | Command-line transfer, damaged chunks, hostile paths, parser tests with random and damaged input | Tests on two real machines: mDNS, speed against `iperf3`, packet capture |
-| 2 | Links, 6-digit comparison, device list, unpairing, refusing unpaired devices, private discovery records, temporary name while pairing | Capture of those records on a real network, OS credential store, QR image (comes with the app), security review |
+| 2 | Links, 6-digit comparison, device list, unpairing, refusing unpaired devices, private discovery records, temporary name while pairing, device key encrypted on Windows and Android and checked for its permissions on Linux and macOS, starting over with a new key ([ADR 0001](adr/0001-device-key-storage.md)) | Capture of those records on a real network, first CI run of the key encryption on Windows and Android (not run yet), QR image (comes with the app), security review |
 | 3 | Resume, crash recovery, automatic reconnecting, folders without receiving finished files again, free space check, clear error when the disk is full (`scripts/disk-full.sh`), removal of transfers unchanged for 7 days with a notice, pause from either side with the sender continuing (close code 5). Small files are flushed to disk in the background, up to 32 at a time: 100,000 took 75 s, before 296 s, with 39 MB of memory for the sender and 56 MB for the receiver (`scripts/many-files.sh`), and 10,000 took 4 s, before 23 s (`scripts/profile-many.sh`) | First CI run of the full disk test, of cleanup and of background saving on Windows and macOS, a receiver asking the sender to continue |
-| 5 | Engine for the app (`sharelink-core`), bridge (`sharelink-bridge`), screens for devices, pairing, sending, questions, progress, history and settings, which devices are nearby, speed and time left, sending to several devices at once (3 devices, 1 GiB each: 3.0 s on one machine, at most 77 MB of memory per process, `scripts/multi-device.sh`), continuing what was being sent when the app closed, Android service that keeps a transfer running with the screen off (not compiled or run yet), Android share sheet (Android part not compiled or run yet) | Trials on real devices, including `[HW]` background transfers and the share sheet on Android, sending folders from Android, scanning QR codes, drag and drop |
+| 5 | Engine for the app (`sharelink-core`), bridge (`sharelink-bridge`), screens for devices, pairing, sending, questions, progress, history and settings, which devices are nearby, speed and time left, sending to several devices at once (3 devices, 1 GiB each: 3.0 s on one machine, at most 77 MB of memory per process, `scripts/multi-device.sh`), continuing what was being sent when the app closed, Android service that keeps a transfer running with the screen off (not compiled or run yet), Android share sheet (Android part not compiled or run yet) | Trials on real devices, including `[HW]` background transfers and the share sheet on Android, sending folders from Android, scanning QR codes. Drag and drop is deferred, see Phase 5 |
 | 6 | Not started | Everything |
 
 ## How phases work
@@ -142,7 +142,8 @@ Work:
 - **First, an Android trial:** the core running on a phone, with permissions, a background transfer and the 16 KB page check. This carries the most risk in the phase.
 - Bridge interface: commands in, a stream of events out. No protocol logic in Dart.
 - Screens: devices, pairing, send, incoming request, progress, history, settings.
-- Share sheet on Android, and drag and drop on desktop.
+- Share sheet on Android.
+- **Deferred (owner, 2026-12-24): drag and drop on desktop.** The package `desktop_drop` (Apache-2.0) fits, but its current version 0.9.2 needs `cross_file` 0.4, and our `file_selector` 1.1.0 allows only 0.3. Look again when `file_selector` supports 0.4. Adding the package needs approval then.
 
 Acceptance:
 
@@ -183,6 +184,7 @@ Work:
 - Longer fuzzing, and tests with loss, delay and changing networks.
 - Packages: Linux (AppImage or Flatpak, and deb), Windows installer, macOS disk image, Android bundle.
 - Signing through GitHub Actions secrets held by the owner, and checksums for releases.
+- Decide on an Apple Developer account (open since 2026-12-24). With one, move the device key on macOS from the file to the data protection keychain. See [ADR 0001](adr/0001-device-key-storage.md).
 - Relay limits and monitoring, a privacy statement, and an upgrade test between versions.
 
 Acceptance:
