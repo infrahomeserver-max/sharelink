@@ -573,11 +573,17 @@ impl Engine {
     }
 
     fn paired(&self, conn: &Connection, device: PairedDevice) -> Result<String> {
+        let name = self.save_paired(conn, device)?;
+        self.emit(Event::Paired { name: name.clone() });
+        Ok(name)
+    }
+
+    /// Returns the name of the device. The caller announces it.
+    fn save_paired(&self, conn: &Connection, device: PairedDevice) -> Result<String> {
         let name = device.name.clone();
         self.remember(conn);
         lock(&self.0.store).add(device).map_err(text)?;
         self.0.node.set_paired(&self.devices()?);
-        self.emit(Event::Paired { name: name.clone() });
         Ok(name)
     }
 
@@ -664,9 +670,15 @@ impl Engine {
         };
         let confirm = |request| self.ask_to_pair(&conn, request);
         let result = answer_pairing(&conn, self.id(), names, Some(&invite), confirm).await;
-        let result = result.map_err(text).and_then(|d| self.paired(&conn, d));
+        let result = result
+            .map_err(text)
+            .and_then(|d| self.save_paired(&conn, d));
         match result {
-            Ok(_) => self.end_pairing(),
+            Ok(name) => {
+                // First, since the app may open the next session at once.
+                self.end_pairing();
+                self.emit(Event::Paired { name });
+            }
             Err(message) => self.emit(Event::PairingFailed { message }),
         }
     }
@@ -853,4 +865,73 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn text(e: impl ToString) -> String {
     e.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::thread::sleep;
+
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    async fn start(folder: &Path) -> (Engine, UnboundedReceiver<Event>) {
+        let store = Store::open(folder).unwrap();
+        let key = store.key().unwrap();
+        Engine::start(store, key, false).await.unwrap()
+    }
+
+    /// Otherwise, a pairing screen that opens as soon as it hears of the new
+    /// device gets the old temporary name, and is then closed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_pairing_session_is_closed_before_the_new_device_is_announced() {
+        let name = format!("sharelink-pairing-order-{}", std::process::id());
+        let dir = TempDir(std::env::temp_dir().join(name));
+        let (a, _a_events) = start(&dir.0.join("a")).await;
+        let (b, mut events) = start(&dir.0.join("b")).await;
+
+        let mut invite: Invite = b.begin_pairing().unwrap().link.parse().unwrap();
+        let sockets = b.sockets();
+        let port = sockets.iter().find(|s| s.is_ipv4()).unwrap().port();
+        invite.addrs = vec![SocketAddr::from(([127, 0, 0, 1], port))];
+        let link = invite.to_string();
+        let join = tokio::spawn(async move { a.pair_with_link(&link).await });
+        let limit = Duration::from_secs(30);
+        let question = async {
+            loop {
+                if let Event::PairQuestion { question, .. } = events.recv().await.unwrap() {
+                    return question;
+                }
+            }
+        };
+        let question = tokio::time::timeout(limit, question).await.unwrap();
+
+        // The session cannot close while this is locked.
+        let session = lock(&b.0.invite);
+        b.answer(question, true);
+        let start = Instant::now();
+        while b.devices().unwrap().is_empty() {
+            assert!(start.elapsed() < limit, "the device was not saved");
+            sleep(Duration::from_millis(5));
+        }
+        // Far longer than it takes to announce a device that was saved.
+        sleep(Duration::from_millis(300));
+        while let Ok(event) = events.try_recv() {
+            assert!(!matches!(event, Event::Paired { .. }), "announced too soon");
+        }
+        drop(session);
+
+        let paired =
+            async { while !matches!(events.recv().await.unwrap(), Event::Paired { .. }) {} };
+        tokio::time::timeout(limit, paired).await.unwrap();
+        assert!(lock(&b.0.invite).is_none());
+        assert!(lock(&b.0.shown_name).is_none());
+        join.await.unwrap().unwrap();
+    }
 }
