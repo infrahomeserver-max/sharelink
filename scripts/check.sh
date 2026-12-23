@@ -15,12 +15,34 @@ step() { # step <name> <command...>
   else
     echo "FAIL  $name, see $LOGS/$name.log"
     tail -n 60 "$LOGS/$name.log"
-    FAILED=1
+    return 1
   fi
 }
 
-step format cargo fmt --all -- --check
-step lint cargo clippy --workspace --all-targets --locked -- -D warnings
-step test cargo test --workspace --locked --no-fail-fast
-grep '^test result' "$LOGS/test.log" | grep -v ' 0 passed; 0 failed'
+# Every test program except the slowest, found by file name so that a new one
+# cannot be forgotten.
+OTHERS=()
+for file in crates/*/tests/*.rs; do
+  name="$(basename "$file" .rs)"
+  [ "$name" = engine ] || OTHERS+=(--test "$name")
+done
+
+step format cargo fmt --all -- --check & FORMAT=$!
+step lint cargo clippy --workspace --all-targets --locked -- -D warnings || FAILED=1
+wait "$FORMAT" || FAILED=1
+
+# Built once, then run at the same time. Always with --workspace, because
+# choosing single packages would build everything again.
+TEST=(cargo test --workspace --locked --no-fail-fast)
+if step build "${TEST[@]}" --no-run; then
+  step test-engine "${TEST[@]}" --test engine & ENGINE=$!
+  step test-others "${TEST[@]}" --lib --bins "${OTHERS[@]}" & REST=$!
+  step test-docs "${TEST[@]}" --doc & DOCS=$!
+  for job in $ENGINE $REST $DOCS; do
+    wait "$job" || FAILED=1
+  done
+  grep -h '^test result' "$LOGS"/test-*.log | grep -v ' 0 passed; 0 failed'
+else
+  FAILED=1
+fi
 exit $FAILED

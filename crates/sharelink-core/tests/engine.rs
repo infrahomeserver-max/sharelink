@@ -83,7 +83,10 @@ impl Device {
     }
 
     fn file(&self, name: &str, size: usize) -> (PathBuf, Vec<u8>) {
-        let data: Vec<u8> = (0..size).map(|i| (i * 11 % 239) as u8).collect();
+        // Repeating a block is much faster than computing every byte.
+        let block: Vec<u8> = (0..239).map(|i| (i * 11 % 239) as u8).collect();
+        let mut data = block.repeat(size / block.len() + 1);
+        data.truncate(size);
         let path = self.dir.join(name);
         fs::write(&path, &data).unwrap();
         (path, data)
@@ -210,25 +213,32 @@ async fn declining_an_offer_fails_it_for_the_sender() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn either_side_can_cancel() {
-    for sender_cancels in [true, false] {
-        let (mut a, mut b) = paired().await;
-        let path = a.file("big", 400 << 20).0;
-        let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
-        b.answer_offer(true).await;
-        let received = b.wait(progress).await;
-        if sender_cancels {
-            a.engine.cancel(sent);
-        } else {
-            b.engine.cancel(received);
-        }
-        let no_retry = |e: &Event| {
-            assert!(!matches!(e, Event::Waiting { .. }), "must not wait");
-            failed(e)
-        };
-        assert!(a.wait(no_retry).await.contains("cancelled"));
-        assert!(b.wait(no_retry).await.contains("cancelled"));
+async fn the_sender_can_cancel() {
+    cancel_from(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_receiver_can_cancel() {
+    cancel_from(false).await;
+}
+
+async fn cancel_from(sender: bool) {
+    let (mut a, mut b) = paired().await;
+    let path = a.file("big", 400 << 20).0;
+    let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    b.answer_offer(true).await;
+    let received = b.wait(progress).await;
+    if sender {
+        a.engine.cancel(sent);
+    } else {
+        b.engine.cancel(received);
     }
+    let no_retry = |e: &Event| {
+        assert!(!matches!(e, Event::Waiting { .. }), "must not wait");
+        failed(e)
+    };
+    assert!(a.wait(no_retry).await.contains("cancelled"));
+    assert!(b.wait(no_retry).await.contains("cancelled"));
 }
 
 fn paused(e: &Event) -> Option<u32> {
@@ -241,33 +251,40 @@ fn paused(e: &Event) -> Option<u32> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn either_side_can_pause_and_the_sender_continues() {
-    for sender_pauses in [true, false] {
-        let (mut a, mut b) = paired().await;
-        let (path, data) = a.file("big", 400 << 20);
-        let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
-        b.answer_offer(true).await;
-        let received = b.wait(progress).await;
-        if sender_pauses {
-            a.engine.pause(sent);
-        } else {
-            b.engine.pause(received);
-        }
-        assert_eq!(a.wait(paused).await, sent);
-        assert_eq!(b.wait(paused).await, received);
+async fn the_sender_can_pause_and_continue() {
+    pause_from(true).await;
+}
 
-        assert!(b.engine.resume(received).is_err(), "only the sender can");
-        a.engine.resume(sent).unwrap();
-        let (number, paths) = b
-            .wait(|e| {
-                assert_eq!(offer(e), None, "asked again");
-                finished(e)
-            })
-            .await;
-        assert_eq!(number, received);
-        assert!(fs::read(&paths[0]).unwrap() == data);
-        assert_eq!(a.wait(finished).await.0, sent);
+#[tokio::test(flavor = "multi_thread")]
+async fn the_receiver_can_pause_and_the_sender_continues() {
+    pause_from(false).await;
+}
+
+async fn pause_from(sender: bool) {
+    let (mut a, mut b) = paired().await;
+    let (path, data) = a.file("big", 400 << 20);
+    let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    b.answer_offer(true).await;
+    let received = b.wait(progress).await;
+    if sender {
+        a.engine.pause(sent);
+    } else {
+        b.engine.pause(received);
     }
+    assert_eq!(a.wait(paused).await, sent);
+    assert_eq!(b.wait(paused).await, received);
+
+    assert!(b.engine.resume(received).is_err(), "only the sender can");
+    a.engine.resume(sent).unwrap();
+    let (number, paths) = b
+        .wait(|e| {
+            assert_eq!(offer(e), None, "asked again");
+            finished(e)
+        })
+        .await;
+    assert_eq!(number, received);
+    assert!(fs::read(&paths[0]).unwrap() == data);
+    assert_eq!(a.wait(finished).await.0, sent);
 }
 
 #[tokio::test(flavor = "multi_thread")]
