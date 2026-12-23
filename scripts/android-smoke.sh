@@ -15,7 +15,15 @@ PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 df -h "$ANDROID_HOME"
 "$TOOLS/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
 df -h "$ANDROID_HOME"
+# Without this, the two programs can use different folders: on GitHub's machine, the emulator
+# did not find the device that avdmanager had made.
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 echo no | "$TOOLS/avdmanager" create avd --force --name smoke --package "$IMAGE" > /dev/null
+if ! grep -qx smoke <<< "$(emulator -list-avds)"; then
+  echo "FAIL  the emulator does not find the virtual device"
+  exit 1
+fi
 emulator -avd smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
   > emulator.log 2>&1 &
 trap 'kill %1 2>/dev/null || true' EXIT
