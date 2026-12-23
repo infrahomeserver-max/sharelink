@@ -31,6 +31,11 @@ class AndroidFiles {
     }
   }
 
+  /// Keeps the app running in the background, with [text] in a notification,
+  /// until called with null.
+  Future<void> showTransferring(String? text) =>
+      _channel.invokeMethod<void>('transferring', text);
+
   /// Moves received files to Downloads/Sharelink, also those left over from
   /// an earlier run.
   Future<void> publish(List<String> paths) async {

@@ -13,3 +13,4 @@ Small decisions made without asking, one line each.
 - 2026-12-23: Small files are flushed in the background instead of not at all, so a crash still cannot leave a damaged file in place. `FileDone` keeps its format but comes before the flush, except for the last file. The limit of 32 at a time stays well under the 256 open files macOS allows.
 - 2026-12-23: The history is a text file with the last 200 ended transfers (SPEC 7.8), written by the core so that Dart keeps no data. Only the app writes it. If writing fails, the transfer still counts as done.
 - 2026-12-23: `scripts/check.sh` and `scripts/app-check.sh` run steps that do not depend on each other at the same time. The same tests run.
+- 2026-12-23: Android transfers in the background use a `connectedDevice` service, not `dataSync`, which Android limits to 6 hours a day. The app decides when it runs, from the transfers it already shows. No new package.

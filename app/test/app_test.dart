@@ -120,6 +120,7 @@ Future<FakeEngine> open(
   WidgetTester tester, {
   List<Device> paired = const [phone],
   Future<void> Function(List<String>)? publish,
+  Future<void> Function(String?)? showTransferring,
 }) async {
   final engine = FakeEngine()..paired = paired;
   final state = AppState(
@@ -127,6 +128,7 @@ Future<FakeEngine> open(
     pickFiles: () async => ['/a', '/b'],
     pickFolder: publish == null ? () async => '/new' : null,
     publish: publish,
+    showTransferring: showTransferring,
   );
   addTearDown(state.dispose);
   await tester.pumpWidget(SharelinkApp(state: state));
@@ -397,6 +399,52 @@ void main() {
     expect(engine.calls, ['clear history']);
     expect(find.text('No transfers yet'), findsOneWidget);
     expect(find.byTooltip('Clear history'), findsNothing);
+  });
+
+  testWidgets('on Android, stays awake only while files are transferred', (
+    tester,
+  ) async {
+    final shown = <String?>[];
+    final engine = await open(
+      tester,
+      showTransferring: (text) async => shown.add(text),
+    );
+    AppEvent started(int number) => event(
+      EventKind.started,
+      number: number,
+      peer: 'Phone',
+      text: 'a.jpg',
+      bytes: 1000,
+    );
+    Future<void> send(EventKind kind, int number) =>
+        emit(tester, engine, event(kind, number: number));
+
+    expect(shown, isEmpty);
+    await emit(tester, engine, started(1));
+    await send(EventKind.progress, 1);
+    expect(shown, ['a.jpg to Phone'], reason: 'progress changes nothing');
+    await emit(tester, engine, started(2));
+    await send(EventKind.finished, 1);
+    await send(EventKind.failed, 2);
+    expect(shown.skip(1), ['2 transfers', 'a.jpg to Phone', null]);
+
+    shown.clear();
+    await emit(tester, engine, started(3));
+    await send(EventKind.paused, 3);
+    expect(shown, ['a.jpg to Phone', null]);
+
+    // A lost connection is waited for, but not forever.
+    shown.clear();
+    await emit(tester, engine, started(4));
+    await send(EventKind.waiting, 4);
+    await tester.pump(const Duration(minutes: 5));
+    expect(shown, ['a.jpg to Phone']);
+    await tester.pump(const Duration(minutes: 2));
+    expect(shown, ['a.jpg to Phone', null]);
+    await send(EventKind.progress, 4);
+    expect(shown.last, 'a.jpg to Phone');
+    await send(EventKind.finished, 4);
+    expect(shown.last, null);
   });
 
   testWidgets('on Android, moves received files to Downloads', (tester) async {

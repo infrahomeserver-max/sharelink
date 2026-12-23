@@ -62,6 +62,7 @@ class _StartScreenState extends State<StartScreen> {
       pickFiles: files.pickFiles,
       pickFolder: null,
       publish: files.publish,
+      showTransferring: files.showTransferring,
     );
   }
 

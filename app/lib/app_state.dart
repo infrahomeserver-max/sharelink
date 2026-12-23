@@ -51,7 +51,9 @@ class AppState extends ChangeNotifier {
     this.pickFiles = _pickFiles,
     this.pickFolder = getDirectoryPath,
     this.publish,
+    this.showTransferring,
   }) {
+    if (showTransferring != null) addListener(_updateBackground);
     _events = engine.events().listen(_handle);
     // Files that an earlier run did not get to. If this fails, the next
     // start tries again.
@@ -66,7 +68,52 @@ class AppState extends ChangeNotifier {
 
   /// Moves received files to where the user finds them, if needed.
   final Future<void> Function(List<String> paths)? publish;
+
+  /// Keeps the app running in the background while it gets a text, if the
+  /// system needs that. Null ends it.
+  final Future<void> Function(String? text)? showTransferring;
   late final StreamSubscription<AppEvent> _events;
+
+  /// The sender gives up after 5 minutes. A receiver is not told, so it must
+  /// not keep the phone awake forever.
+  static const _longestWait = Duration(minutes: 6);
+  String? _shown;
+  Timer? _waiting;
+  bool _waitedTooLong = false;
+
+  void _updateBackground() {
+    bool any(TransferStatus status) =>
+        _transfers.values.any((t) => t.status == status);
+    if (any(TransferStatus.running) || !any(TransferStatus.waiting)) {
+      _waiting?.cancel();
+      _waiting = null;
+      _waitedTooLong = false;
+    } else if (!_waitedTooLong) {
+      _waiting ??= Timer(_longestWait, () {
+        _waiting = null;
+        _waitedTooLong = true;
+        _updateBackground();
+      });
+    }
+
+    final busy = _transfers.values
+        .where(
+          (t) =>
+              t.status == TransferStatus.running ||
+              t.status == TransferStatus.waiting,
+        )
+        .toList();
+    final text = switch (busy) {
+      [] => null,
+      _ when _waitedTooLong => null,
+      [final t] => '${t.label} ${t.incoming ? 'from' : 'to'} ${t.peer}',
+      _ => '${busy.length} transfers',
+    };
+    if (text == _shown) return;
+    _shown = text;
+    // The transfer goes on without it while the app is visible.
+    unawaited(showTransferring?.call(text).catchError((_) {}));
+  }
 
   List<Device> devices = const [];
   List<Device> nearby = const [];
@@ -188,6 +235,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _waiting?.cancel();
     unawaited(_events.cancel());
     super.dispose();
   }

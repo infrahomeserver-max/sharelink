@@ -1,9 +1,11 @@
 package dev.sharelink.sharelink_app
 
+import android.Manifest
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -39,6 +41,10 @@ class MainActivity : FlutterActivity() {
                 "folders" -> inBackground(result) { folders() }
                 "pick" -> pick(result)
                 "publish" -> inBackground(result) { publish(call.arguments<List<String>>().orEmpty()) }
+                "transferring" -> {
+                    transferring(call.arguments<String>())
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -75,6 +81,19 @@ class MainActivity : FlutterActivity() {
                 )
             }
         }
+    }
+
+    /** Shows a notification while files are transferred. Null means that none are. */
+    private fun transferring(text: String?) {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (text != null && !asked && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+        ) {
+            // Transfers work without it, so the answer does not matter here.
+            asked = true
+            requestPermissions(arrayOf(permission), NOTIFY)
+        }
+        TransferService.show(this, text)
     }
 
     private fun folders(): Map<String, String> {
@@ -200,10 +219,14 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val PICK = 1
+        const val NOTIFY = 2
         const val BUFFER = 1 shl 20
         const val WAITING = "waiting"
 
         /** Once per process: the screen can be recreated while files are being sent. */
         var cleaned = false
+
+        /** Asks about notifications at most once per process. */
+        var asked = false
     }
 }
