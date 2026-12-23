@@ -2,6 +2,7 @@
 
 use sharelink_core::{Engine, Event, Settings, Store, Unsent};
 use sharelink_net::Invite;
+use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -60,21 +61,31 @@ impl Device {
         invite.to_string()
     }
 
-    /// Skips events until one gives a value.
+    /// Skips events until one gives a value. Fails after 30 seconds in which
+    /// nothing happened. Only a transfer that gets further counts as something,
+    /// so a slow computer may take longer, but one that is stuck or starts
+    /// again and again may not.
     async fn wait<T>(&mut self, mut pick: impl FnMut(&Event) -> Option<T>) -> T {
+        let limit = Duration::from_secs(30);
+        let mut deadline = tokio::time::Instant::now() + limit;
+        let mut furthest = HashMap::new();
         let mut seen = Vec::new();
-        let search = async {
-            while let Some(event) = self.events.recv().await {
-                if let Some(value) = pick(&event) {
-                    return value;
-                }
-                seen.push(event);
+        loop {
+            let event = match tokio::time::timeout_at(deadline, self.events.recv()).await {
+                Ok(event) => event.expect("the engine stopped"),
+                Err(_) => panic!("{} saw only {seen:?}", self.name),
+            };
+            if let Some(value) = pick(&event) {
+                return value;
             }
-            panic!("the engine stopped");
-        };
-        match tokio::time::timeout(Duration::from_secs(30), search).await {
-            Ok(value) => value,
-            Err(_) => panic!("{} saw only {seen:?}", self.name),
+            if let Event::Progress { transfer, done } = &event {
+                let before = furthest.entry(*transfer).or_insert(0);
+                if *done > *before {
+                    *before = *done;
+                    deadline = tokio::time::Instant::now() + limit;
+                }
+            }
+            seen.push(event);
         }
     }
 
