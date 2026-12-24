@@ -3,14 +3,27 @@
 use crate::frb_generated::StreamSink;
 use flutter_rust_bridge::{DartFnFuture, frb};
 use sharelink_core::{Engine, Event, HistoryEntry, KeyError, Sealer, Settings, Store};
+use sharelink_net::Platform;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+/// The system a device runs. Dart has a `Platform` of its own.
+pub enum DeviceSystem {
+    Linux,
+    Windows,
+    MacOs,
+    Android,
+}
+
 pub struct Device {
     pub id: String,
     pub name: String,
+    /// Not known until the first transfer, or with an older version.
+    pub system: Option<DeviceSystem>,
+    /// The version of Sharelink on it, as it was at the last transfer.
+    pub version: Option<String>,
 }
 
 pub struct LastSeen {
@@ -82,6 +95,8 @@ pub enum EventKind {
     QuestionClosed,
     Paired,
     PairingFailed,
+    /// Ask for `devices` again.
+    DevicesChanged,
     Started,
     Progress,
     Waiting,
@@ -217,7 +232,16 @@ impl AppEngine {
     }
 
     pub async fn devices(&self) -> Result<Vec<Device>, String> {
-        Ok(self.engine.devices()?.into_iter().map(device).collect())
+        let mut about = self.engine.about_devices();
+        let known = |d: sharelink_net::PairedDevice| {
+            let info = about.remove(&d.id).unwrap_or_default();
+            Device {
+                system: info.platform.map(system),
+                version: info.version,
+                ..device(d)
+            }
+        };
+        Ok(self.engine.devices()?.into_iter().map(known).collect())
     }
 
     /// When devices were last on this network. Those never seen are left out.
@@ -384,6 +408,17 @@ fn device(d: sharelink_net::PairedDevice) -> Device {
     Device {
         id: d.id.to_string(),
         name: d.name,
+        system: None,
+        version: None,
+    }
+}
+
+fn system(platform: Platform) -> DeviceSystem {
+    match platform {
+        Platform::Linux => DeviceSystem::Linux,
+        Platform::Windows => DeviceSystem::Windows,
+        Platform::MacOs => DeviceSystem::MacOs,
+        Platform::Android => DeviceSystem::Android,
     }
 }
 
@@ -450,6 +485,7 @@ fn convert(event: Event) -> AppEvent {
             out.text = message;
             EventKind::PairingFailed
         }
+        Event::DevicesChanged => EventKind::DevicesChanged,
         Event::Started {
             transfer,
             incoming,

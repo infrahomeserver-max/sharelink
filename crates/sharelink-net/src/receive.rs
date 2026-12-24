@@ -2,8 +2,8 @@
 
 use crate::control::Control;
 use crate::{
-    CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_PAUSED, CLOSE_REPLACED, Connection, EndpointId, Error,
-    IN_FLIGHT, OnProgress, Progress, Result, closed_with,
+    About, CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_PAUSED, CLOSE_REPLACED, Connection, EndpointId,
+    Error, IN_FLIGHT, Node, OnProgress, Progress, Result, closed_with,
 };
 use iroh::endpoint::RecvStream;
 use sharelink_proto::{Accept, Body, ChunkHeader, ChunkRange, FileDone, FileEntry, Reason, Want};
@@ -159,6 +159,7 @@ impl Saver {
 #[derive(Debug, Clone)]
 pub struct IncomingOffer {
     pub from: EndpointId,
+    pub about: About,
     /// The same when an unfinished transfer is sent again.
     pub transfer_id: [u8; 16],
     /// Names as sent by the peer, in order. Escape them before display.
@@ -181,6 +182,7 @@ pub async fn wait_for_sender(conn: &Connection) {
 /// background until the sender closes it.
 pub async fn receive<F, Fut>(
     conn: &Connection,
+    me: &Node,
     root: &Path,
     decide: F,
     on_progress: OnProgress,
@@ -189,7 +191,7 @@ where
     F: FnOnce(IncomingOffer) -> Fut,
     Fut: Future<Output = bool>,
 {
-    let mut result = receive_inner(conn, root, decide, on_progress).await;
+    let mut result = receive_inner(conn, me, root, decide, on_progress).await;
     if matches!(result, Err(Error::Connection(_))) {
         if closed_with(conn, CLOSE_CANCELLED) {
             result = Err(Error::Cancelled);
@@ -212,6 +214,7 @@ where
 
 async fn receive_inner<F, Fut>(
     conn: &Connection,
+    me: &Node,
     root: &Path,
     decide: F,
     on_progress: OnProgress,
@@ -222,12 +225,13 @@ where
 {
     let (tx, rx) = conn.accept_bi().await.map_err(Error::connection)?;
     let mut control = Control { tx, rx };
-    control.expect_hello().await?;
+    let about = control.expect_hello().await?;
     let (transfer_id, total_size, entries) = read_manifest(&mut control).await?;
-    control.send_hello().await?;
+    control.send_hello(me).await?;
 
     let offer = IncomingOffer {
         from: conn.remote_id(),
+        about,
         transfer_id,
         files: entries.iter().map(|e| (e.path.clone(), e.size)).collect(),
         total_size,

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `call`, `convert`, `device`, `medium`, `open_store`, `parse`, `start_with`
+// These functions are ignored because they are not marked as `pub`: `call`, `convert`, `device`, `medium`, `open_store`, `parse`, `start_with`, `system`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppSealer`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `from`, `open`, `seal`
 
@@ -197,10 +197,22 @@ class Device {
   final String id;
   final String name;
 
-  const Device({required this.id, required this.name});
+  /// Not known until the first transfer, or with an older version.
+  final DeviceSystem? system;
+
+  /// The version of Sharelink on it, as it was at the last transfer.
+  final String? version;
+
+  const Device({
+    required this.id,
+    required this.name,
+    this.system,
+    this.version,
+  });
 
   @override
-  int get hashCode => id.hashCode ^ name.hashCode;
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ system.hashCode ^ version.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -208,8 +220,13 @@ class Device {
       other is Device &&
           runtimeType == other.runtimeType &&
           id == other.id &&
-          name == other.name;
+          name == other.name &&
+          system == other.system &&
+          version == other.version;
 }
+
+/// The system a device runs. Dart has a `Platform` of its own.
+enum DeviceSystem { linux, windows, macOs, android }
 
 enum EventKind {
   nearby,
@@ -226,6 +243,9 @@ enum EventKind {
   questionClosed,
   paired,
   pairingFailed,
+
+  /// Ask for `devices` again.
+  devicesChanged,
   started,
   progress,
   waiting,

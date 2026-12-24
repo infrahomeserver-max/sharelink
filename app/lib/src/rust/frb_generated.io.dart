@@ -74,7 +74,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppSettings dco_decode_box_autoadd_app_settings(dynamic raw);
 
   @protected
+  DeviceSystem dco_decode_box_autoadd_device_system(dynamic raw);
+
+  @protected
   Device dco_decode_device(dynamic raw);
+
+  @protected
+  DeviceSystem dco_decode_device_system(dynamic raw);
 
   @protected
   EventKind dco_decode_event_kind(dynamic raw);
@@ -123,6 +129,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  DeviceSystem? dco_decode_opt_box_autoadd_device_system(dynamic raw);
 
   @protected
   OwnInvite dco_decode_own_invite(dynamic raw);
@@ -187,7 +196,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AppSettings sse_decode_box_autoadd_app_settings(SseDeserializer deserializer);
 
   @protected
+  DeviceSystem sse_decode_box_autoadd_device_system(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Device sse_decode_device(SseDeserializer deserializer);
+
+  @protected
+  DeviceSystem sse_decode_device_system(SseDeserializer deserializer);
 
   @protected
   EventKind sse_decode_event_kind(SseDeserializer deserializer);
@@ -236,6 +253,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  DeviceSystem? sse_decode_opt_box_autoadd_device_system(
+    SseDeserializer deserializer,
+  );
 
   @protected
   OwnInvite sse_decode_own_invite(SseDeserializer deserializer);
@@ -317,7 +339,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_device_system(
+    DeviceSystem self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_device(Device self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_device_system(DeviceSystem self, SseSerializer serializer);
 
   @protected
   void sse_encode_event_kind(EventKind self, SseSerializer serializer);
@@ -372,6 +403,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_device_system(
+    DeviceSystem? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_own_invite(OwnInvite self, SseSerializer serializer);

@@ -5,9 +5,9 @@ use sharelink_core::{
     ConnectionNews, KeyError, Store, device_name, remove_old_transfers, send_until_done,
 };
 use sharelink_net::{
-    Attempt, EndpointId, Inbound, IncomingOffer, Invite, Names, Node, OnProgress, PairRequest,
-    PairedDevice, SecretKey, SourceFile, answer_pairing, pair_by_code, pair_by_link, receive,
-    refuse_unpaired, temporary_name, wait_for_sender,
+    About, Attempt, EndpointId, Inbound, IncomingOffer, Invite, Names, Node, OnProgress,
+    PairRequest, PairedDevice, SecretKey, SourceFile, answer_pairing, pair_by_code, pair_by_link,
+    receive, refuse_unpaired, temporary_name, wait_for_sender,
 };
 use std::error::Error;
 use std::io::Write;
@@ -156,7 +156,7 @@ async fn run(args: Args) -> Result<()> {
                 receive_all(&node, &store, &folder, yes, once).await
             }
             Command::Send { paths, to, addr } => {
-                send_paths(&node, store.find(&to)?, &paths, addr).await
+                send_paths(&node, &store, store.find(&to)?, &paths, addr).await
             }
             Command::Id | Command::Devices | Command::Unpair { .. } | Command::StartOver => Ok(()),
         }
@@ -257,8 +257,16 @@ async fn confirm_pairing(request: PairRequest) -> bool {
     }
 }
 
+/// Keeps the current name of a paired device. The transfer does not need it.
+fn remember(store: &Store, id: EndpointId, about: &About) {
+    if let Err(e) = store.met(id, about) {
+        eprintln!("The name of the other device could not be saved: {e}");
+    }
+}
+
 async fn send_paths(
     node: &Node,
+    store: &Store,
     to: PairedDevice,
     paths: &[PathBuf],
     addr: Option<SocketAddr>,
@@ -278,10 +286,10 @@ async fn send_paths(
     eprintln!("Connecting to {}...", to.name);
     let addrs: Vec<SocketAddr> = addr.into_iter().collect();
     let start = Instant::now();
-    let news = |news: ConnectionNews| {
-        if let ConnectionNews::Lost(e) = news {
-            eprintln!("\n{e}. Trying again...");
-        }
+    let news = |news: ConnectionNews| match news {
+        ConnectionNews::Lost(e) => eprintln!("\n{e}. Trying again..."),
+        ConnectionNews::Met(about) => remember(store, to.id, &about),
+        ConnectionNews::Runs(_) => {}
     };
     let never = tokio::sync::Notify::new();
     let sent = send_until_done(node, to.id, &addrs, &files, progress(), news, &never).await;
@@ -320,9 +328,12 @@ async fn receive_all(
         tokio::select! {
             attempt = node.accept() => {
                 let Some(attempt) = attempt else { break };
-                let (store, folder) = (store.clone(), folder.to_path_buf());
+                let (node, store) = (node.clone(), store.clone());
+                let folder = folder.to_path_buf();
                 // Separate tasks, so one device cannot hold up the others.
-                transfers.spawn(async move { receive_one(attempt, &store, &folder, yes).await });
+                transfers.spawn(async move {
+                    receive_one(attempt, &node, &store, &folder, yes).await
+                });
             }
             Some(done) = transfers.join_next() => match done? {
                 Ok(()) if once => return Ok(()),
@@ -336,7 +347,13 @@ async fn receive_all(
     Ok(())
 }
 
-async fn receive_one(attempt: Attempt, store: &Store, folder: &Path, yes: bool) -> Result<()> {
+async fn receive_one(
+    attempt: Attempt,
+    node: &Node,
+    store: &Store,
+    folder: &Path,
+    yes: bool,
+) -> Result<()> {
     let Inbound::Transfer(conn) = attempt.finish().await? else {
         return Err("unexpected pairing request".into());
     };
@@ -345,8 +362,12 @@ async fn receive_one(attempt: Attempt, store: &Store, folder: &Path, yes: bool) 
         refuse_unpaired(&conn);
         return Err(format!("refused {id}, which is not paired").into());
     };
-    let decide = async |offer| yes || accept_offer(&device.name, offer).await;
-    let received = receive(&conn, folder, decide, progress()).await;
+    let decide = async |offer: IncomingOffer| {
+        remember(store, id, &offer.about);
+        let name = offer.about.name.clone();
+        yes || accept_offer(name.as_ref().unwrap_or(&device.name), offer).await
+    };
+    let received = receive(&conn, node, folder, decide, progress()).await;
     if let Err(sharelink_net::Error::Paused) = received {
         return Err(format!("{} paused it. It continues when sent again", device.name).into());
     }

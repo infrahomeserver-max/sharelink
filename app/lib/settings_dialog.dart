@@ -64,7 +64,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
               maxLength: 64,
               decoration: const InputDecoration(
                 labelText: 'Name of this device',
-                helperText: 'Other devices see it when you pair',
+                helperText:
+                    'Paired devices see a new name with the next transfer',
+                helperMaxLines: 2,
               ),
             ),
             const SizedBox(height: 16),

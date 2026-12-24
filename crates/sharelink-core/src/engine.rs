@@ -2,13 +2,13 @@
 //! shows the events it receives.
 
 use crate::{
-    ConnectionNews, HistoryEntry, Removed, Settings, Store, Unsent, remove_old_transfers,
-    send_until_done,
+    ConnectionNews, DeviceInfo, HistoryEntry, Removed, Settings, Store, Unsent,
+    remove_old_transfers, send_until_done,
 };
 use sharelink_net::{
-    Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Link, Medium, Names,
-    NetworkReport, Node, OnProgress, OpenInvite, PairRequest, PairedDevice, SecretKey, SourceFile,
-    answer_pairing, cancel, pair_by_code, pair_by_link, pause, peer_addresses, receive,
+    About, Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Link, Medium,
+    Names, NetworkReport, Node, OnProgress, OpenInvite, PairRequest, PairedDevice, SecretKey,
+    SourceFile, answer_pairing, cancel, pair_by_code, pair_by_link, pause, peer_addresses, receive,
     refuse_unpaired, temporary_name, watch_link,
 };
 use std::collections::{BTreeMap, HashMap};
@@ -66,6 +66,8 @@ pub enum Event {
     PairingFailed {
         message: String,
     },
+    /// A paired device has a new name, platform or version.
+    DevicesChanged,
     /// Sent again with the same number when a transfer resumes.
     Started {
         transfer: u32,
@@ -197,6 +199,7 @@ impl Engine {
         let settings = store.settings().map_err(text)?;
         let node = Node::start(key, mdns).await.map_err(text)?;
         node.set_paired(&store.devices().map_err(text)?);
+        node.set_name(&settings.name);
         // Numbered at once, so that nothing sent meanwhile replaces them.
         let unsent: BTreeMap<u32, Unsent> = (1..).zip(store.unsent().map_err(text)?).collect();
         let next_number = AtomicU32::new(unsent.len() as u32 + 1);
@@ -260,6 +263,20 @@ impl Engine {
         lock(&self.0.store).devices().map_err(text)
     }
 
+    /// What paired devices said about themselves, if they said anything.
+    pub fn about_devices(&self) -> HashMap<EndpointId, DeviceInfo> {
+        lock(&self.0.store).about()
+    }
+
+    /// Takes over what a paired device says about itself.
+    fn met(&self, id: EndpointId, about: &About) {
+        // Only for the screen, so a transfer goes on if this fails.
+        let changed = lock(&self.0.store).met(id, about);
+        if changed.unwrap_or(false) {
+            self.emit(Event::DevicesChanged);
+        }
+    }
+
     pub fn unpair(&self, id: EndpointId) -> Result<()> {
         lock(&self.0.store).remove(id).map_err(text)?;
         self.0.node.set_paired(&self.devices()?);
@@ -296,7 +313,11 @@ impl Engine {
         if !settings.folder.is_dir() {
             return Err("this folder does not exist".into());
         }
-        lock(&self.0.store).save_settings(&settings).map_err(text)?;
+        let store = lock(&self.0.store);
+        store.save_settings(&settings).map_err(text)?;
+        // Saving cleans the name.
+        let settings = store.settings().map_err(text)?;
+        self.0.node.set_name(&settings.name);
         *lock(&self.0.settings) = settings;
         Ok(())
     }
@@ -448,11 +469,10 @@ impl Engine {
             let sizes = files.iter().map(SourceFile::size).collect();
             let on_progress = engine.progress(transfer, sizes);
             let addrs = engine.known_addresses(to);
-            let news = |news: ConnectionNews| {
-                engine.emit(match news {
-                    ConnectionNews::Lost(_) => Event::Waiting { transfer },
-                    ConnectionNews::Runs(link) => Event::Link { transfer, link },
-                });
+            let news = |news: ConnectionNews| match news {
+                ConnectionNews::Lost(_) => engine.emit(Event::Waiting { transfer }),
+                ConnectionNews::Runs(link) => engine.emit(Event::Link { transfer, link }),
+                ConnectionNews::Met(about) => engine.met(to, &about),
             };
             let result =
                 send_until_done(&node, to, &addrs, files, on_progress, news, &paused).await;
@@ -767,9 +787,11 @@ impl Engine {
         let sizes: Arc<Mutex<Option<OnProgress>>> = Arc::default();
         let decide = async |offer: IncomingOffer| {
             let key = (id, offer.transfer_id);
+            self.met(id, &offer.about);
+            let name = offer.about.name.clone().unwrap_or(device.name);
             // A transfer that was accepted before resumes without asking.
             let known = lock(&self.0.accepted).contains_key(&key);
-            if !known && !self.ask_to_receive(&conn, &device.name, &offer).await {
+            if !known && !self.ask_to_receive(&conn, &name, &offer).await {
                 return false;
             }
             let (number, attempt) = self.accept(key, &conn);
@@ -780,7 +802,7 @@ impl Engine {
                 transfer: number,
                 incoming: true,
                 id,
-                peer: device.name.clone(),
+                peer: name,
                 label: label(
                     offer.files.iter().map(|(n, _)| n.as_str()),
                     offer.files.len(),
@@ -808,7 +830,7 @@ impl Engine {
             }
         };
         let result = tokio::select! {
-            result = receive(&conn, &folder, decide, on_progress) => result,
+            result = receive(&conn, &self.0.node, &folder, decide, on_progress) => result,
             never = watch_link(&conn, on_link) => match never {},
         };
 

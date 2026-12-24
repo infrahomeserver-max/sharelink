@@ -1,5 +1,6 @@
 //! Connections and transfers. The only crate that uses iroh.
 
+mod about;
 mod control;
 mod discovery;
 mod link;
@@ -9,6 +10,7 @@ mod receive;
 mod send;
 mod version;
 
+pub use about::{About, Platform, clean_name};
 pub use discovery::DiscoveryKey;
 pub use iroh::endpoint::Connection;
 pub use iroh::{EndpointId, SecretKey};
@@ -27,7 +29,7 @@ use iroh::{Endpoint, EndpointAddr, RelayMode, TransportAddr};
 use sharelink_proto::{ALPN_PAIR, ALPN_TRANSFER, FormatError};
 use std::fmt::Display;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Chunks read, sent or received at the same time.
 const IN_FLIGHT: usize = 8;
@@ -125,6 +127,7 @@ pub fn transport_config() -> QuicTransportConfig {
 pub struct Node {
     endpoint: Endpoint,
     discovery: Option<Discovery>,
+    name: Arc<Mutex<String>>,
 }
 
 impl Node {
@@ -150,7 +153,19 @@ impl Node {
         Ok(Self {
             endpoint,
             discovery,
+            name: Arc::default(),
         })
+    }
+
+    /// Sets the name that paired devices are told with every transfer. Until
+    /// then, they are told none, and keep the one they know.
+    pub fn set_name(&self, name: &str) {
+        *self.name.lock().unwrap_or_else(PoisonError::into_inner) = name.into();
+    }
+
+    fn name(&self) -> String {
+        let name = self.name.lock().unwrap_or_else(PoisonError::into_inner);
+        name.clone()
     }
 
     /// Sets the paired devices, which can then find this one and be found.

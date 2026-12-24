@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'connection_info.dart';
+import 'device_info.dart';
 import 'home_screen.dart';
 
 /// Asks which devices to send to, and then for the files, unless another app
@@ -123,7 +124,10 @@ class _SendSheetState extends State<_SendSheet> {
                     onChanged: (yes) => setState(() {
                       yes! ? _chosen.add(device.id) : _chosen.remove(device.id);
                     }),
-                    secondary: DeviceIcon(reachable: state.isOnline(device)),
+                    secondary: DeviceIcon(
+                      system: device.system,
+                      reachable: state.isOnline(device),
+                    ),
                     title: Text(device.name),
                     subtitle: Text(presence(context, state, device)),
                   ),

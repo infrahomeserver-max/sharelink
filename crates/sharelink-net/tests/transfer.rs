@@ -1,12 +1,12 @@
 //! Transfers between two nodes over real, encrypted local connections.
 
 use sharelink_net::{
-    Connection, Error, Inbound, IncomingOffer, Node, OnProgress, SecretKey, SourceFile, receive,
-    send,
+    About, Connection, Error, Inbound, IncomingOffer, Node, OnProgress, Platform, SecretKey,
+    SourceFile, receive, send,
 };
 use sharelink_proto::{
-    Body, ChunkHeader, FileEnd, FileEntry, Hello, ManifestPart, Offer, control_len, decode_control,
-    encode_control,
+    Accept, Body, ChunkHeader, FileDone, FileEnd, FileEntry, Hello, ManifestPart, Offer, Want,
+    control_len, decode_control, encode_control,
 };
 use sharelink_transfer::Layout;
 use std::fs;
@@ -89,8 +89,8 @@ async fn files_of_many_sizes_arrive_intact() {
         .unzip();
     let (out, inc) = link(&a, &b).await;
     let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&inc, &dst.0, yes, quiet())
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, yes, quiet())
     );
     sent.unwrap();
     let paths = got.unwrap();
@@ -130,10 +130,10 @@ async fn a_lost_connection_resumes_where_it_stopped() {
     };
     // In a task of its own, since holding back stops everything in the same task.
     let sender = {
-        let (out, id, files) = (out.clone(), a.id(), files.clone());
-        tokio::spawn(async move { send(&out, id, &files, hold).await })
+        let (out, a, files) = (out.clone(), a.clone(), files.clone());
+        tokio::spawn(async move { send(&out, &a, &files, |_| {}, hold).await })
     };
-    let got = receive(&inc, &dst.0, yes, on_progress).await;
+    let got = receive(&inc, &b, &dst.0, yes, on_progress).await;
     let sent = sender.await.unwrap();
     // A close code we do not know, as from a newer version, is a lost
     // connection, so sending again is worth it.
@@ -154,8 +154,8 @@ async fn a_lost_connection_resumes_where_it_stopped() {
         })
     };
     let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&inc, &dst.0, yes, on_progress)
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, yes, on_progress)
     );
     sent.unwrap();
     assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
@@ -185,15 +185,15 @@ async fn a_file_that_arrived_as_the_connection_ended_is_not_received_again() {
         })
     };
     let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&inc, &dst.0, yes, on_progress)
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, yes, on_progress)
     );
     assert!(sent.is_err() && got.is_err(), "{sent:?} {got:?}");
 
     let (out, inc) = link(&a, &b).await;
     let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&inc, &dst.0, yes, quiet())
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, yes, quiet())
     );
     sent.unwrap();
     assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
@@ -223,8 +223,8 @@ async fn pause_and_resume(by_receiver: bool) {
         }
     });
     let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&inc, &dst.0, yes, on_progress)
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, yes, on_progress)
     );
     // The side that was told stops for good, and does not see a lost connection.
     let told = if by_receiver {
@@ -236,8 +236,8 @@ async fn pause_and_resume(by_receiver: bool) {
 
     let (out, inc) = link(&a, &b).await;
     let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&inc, &dst.0, yes, quiet())
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, yes, quiet())
     );
     sent.unwrap();
     assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
@@ -261,8 +261,8 @@ async fn declining_writes_nothing() {
     let (out, inc) = link(&a, &b).await;
     let no = |_: IncomingOffer| async { false };
     let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&inc, &dst.0, no, quiet())
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, no, quiet())
     );
     assert!(matches!(sent, Err(Error::Rejected(_))), "{sent:?}");
     assert!(matches!(got, Err(Error::Rejected(_))), "{got:?}");
@@ -293,11 +293,81 @@ async fn hear(rx: &mut iroh::endpoint::RecvStream) -> Option<Body> {
     Some(decode_control(&bytes).unwrap())
 }
 
+/// Without a name and platform, which older versions do not send.
+fn old_hello() -> Hello {
+    Hello {
+        app_version: "0.1.0".into(),
+        ..Hello::default()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn devices_tell_each_other_about_themselves() {
+    let (src, dst) = (TempDir::new(), TempDir::new());
+    let (a, b) = (node().await, node().await);
+    a.set_name("Desk\u{202e}");
+    b.set_name("Phone");
+    let files = [src.file("a", 10).0];
+    let (out, inc) = link(&a, &b).await;
+    let (of_a, of_b) = (Mutex::new(None), Mutex::new(None));
+    let decide = async |offer: IncomingOffer| {
+        *of_a.lock().unwrap() = Some(offer.about);
+        true
+    };
+    let on_about = |about| *of_b.lock().unwrap() = Some(about);
+    let (sent, got) = tokio::join!(
+        send(&out, &a, &files, on_about, quiet()),
+        receive(&inc, &b, &dst.0, decide, quiet())
+    );
+    sent.unwrap();
+    got.unwrap();
+    for (about, name) in [(of_a, "Desk"), (of_b, "Phone")] {
+        let expected = About {
+            name: Some(name.into()),
+            platform: Platform::this_device(),
+            version: Some(sharelink_net::VERSION.into()),
+        };
+        assert_eq!(about.into_inner().unwrap(), Some(expected));
+    }
+}
+
+/// The other direction, from an older sender, is part of the tests with
+/// `offer` below.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_can_be_sent_to_an_older_version() {
+    let src = TempDir::new();
+    let (a, b) = (node().await, node().await);
+    a.set_name("Desk");
+    let files = [src.file("empty", 0).0];
+    let (out, inc) = link(&a, &b).await;
+    let about = Mutex::new(None);
+    let on_about = |a| *about.lock().unwrap() = Some(a);
+    let older = async {
+        let (mut tx, mut rx) = inc.accept_bi().await.unwrap();
+        assert!(matches!(hear(&mut rx).await, Some(Body::Hello(_))));
+        assert!(matches!(hear(&mut rx).await, Some(Body::Offer(_))));
+        assert!(matches!(hear(&mut rx).await, Some(Body::ManifestPart(_))));
+        say(&mut tx, Body::Hello(old_hello())).await;
+        say(&mut tx, Body::Accept(Accept {})).await;
+        say(&mut tx, Body::Want(Want::default())).await;
+        assert!(matches!(hear(&mut rx).await, Some(Body::FileEnd(_))));
+        say(&mut tx, Body::FileDone(FileDone::default())).await;
+        inc.closed().await;
+    };
+    let (sent, ()) = tokio::join!(send(&out, &a, &files, on_about, quiet()), older);
+    sent.unwrap();
+    let expected = About {
+        version: Some("0.1.0".into()),
+        ..About::default()
+    };
+    assert_eq!(about.into_inner().unwrap(), Some(expected));
+}
+
 async fn offer(tx: &mut iroh::endpoint::SendStream, path: &str, size: u64, claimed: u64) {
     let hello = Hello {
         minor: 7,
         features: vec!["from-the-future".into()],
-        app_version: "test".into(),
+        ..old_hello()
     };
     say(tx, Body::Hello(hello)).await;
     let offer = Offer {
@@ -341,7 +411,7 @@ async fn hostile_offers_are_refused_before_the_user_is_asked() {
             offer(&mut tx, path, size, claimed).await;
             out.closed().await;
         };
-        let (got, ()) = tokio::join!(receive(&inc, &dst.0, decide, quiet()), attack);
+        let (got, ()) = tokio::join!(receive(&inc, &b, &dst.0, decide, quiet()), attack);
         assert!(got.is_err(), "{path:?}");
         assert!(!asked.load(Ordering::SeqCst), "{path:?}");
         assert!(dst.is_empty());
@@ -401,7 +471,7 @@ async fn a_damaged_chunk_is_asked_for_again() {
             .await;
         }
     };
-    let (got, ()) = tokio::join!(receive(&inc, &dst.0, yes, quiet()), sender);
+    let (got, ()) = tokio::join!(receive(&inc, &b, &dst.0, yes, quiet()), sender);
     assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
     assert_eq!(*requests.lock().unwrap(), [vec![0, 1, 2], vec![1]]);
 }
@@ -422,8 +492,8 @@ async fn a_folder_arrives_with_its_structure() {
     let (a, b) = (node().await, node().await);
     let (out, inc) = link(&a, &b).await;
     let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&inc, &dst.0, yes, quiet())
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, yes, quiet())
     );
     sent.unwrap();
     got.unwrap();
@@ -439,9 +509,11 @@ async fn sending_again_replaces_a_connection_that_hangs() {
 
     // The first sender starts, then stays connected without sending anything.
     let (hung, hung_in) = link(&a, &b).await;
-    let folder = dst.0.clone();
-    let first =
-        tokio::spawn(async move { receive(&hung_in, &folder, yes, quiet()).await.map(|_| ()) });
+    let (folder, me) = (dst.0.clone(), b.clone());
+    let first = tokio::spawn(async move {
+        let got = receive(&hung_in, &me, &folder, yes, quiet()).await;
+        got.map(|_| ())
+    });
     let (mut hung_tx, mut hung_rx) = hung.open_bi().await.unwrap();
     offer(&mut hung_tx, "file", 5, 5).await;
     while !matches!(hear(&mut hung_rx).await, Some(Body::Want(_))) {}
@@ -475,7 +547,7 @@ async fn sending_again_replaces_a_connection_that_hangs() {
         assert!(matches!(hear(&mut rx).await, Some(Body::FileDone(_))));
         out.close(0u32.into(), b"");
     };
-    let both = async { tokio::join!(receive(&inc, &dst.0, yes, quiet()), sender) };
+    let both = async { tokio::join!(receive(&inc, &b, &dst.0, yes, quiet()), sender) };
     let limit = std::time::Duration::from_secs(5);
     let (got, ()) = tokio::time::timeout(limit, both).await.expect("too slow");
     assert_eq!(fs::read(&got.unwrap()[0]).unwrap(), data);
@@ -502,7 +574,7 @@ async fn receiving_ends_even_if_the_sender_never_hangs_up() {
         assert!(matches!(hear(&mut rx).await, Some(Body::FileDone(_))));
         (tx, rx)
     };
-    let both = async { tokio::join!(receive(&inc, &dst.0, yes, quiet()), sender) };
+    let both = async { tokio::join!(receive(&inc, &b, &dst.0, yes, quiet()), sender) };
     // Far less than the 30 seconds after which a silent connection ends.
     let limit = std::time::Duration::from_secs(5);
     let (got, _streams) = tokio::time::timeout(limit, both).await.expect("too slow");
@@ -536,18 +608,18 @@ async fn small_files_still_being_saved_are_not_received_again() {
         };
         let receiver = async {
             tokio::select! {
-                got = receive(&inc, &dst.0, yes, on_progress) => assert!(got.is_err()),
+                got = receive(&inc, &b, &dst.0, yes, on_progress) => assert!(got.is_err()),
                 () = stop.notified() => {}
             }
             inc.close(9u32.into(), b"simulated loss");
         };
-        let (sent, ()) = tokio::join!(send(&out, a.id(), &files, quiet()), receiver);
+        let (sent, ()) = tokio::join!(send(&out, &a, &files, |_| {}, quiet()), receiver);
         assert!(sent.is_err());
 
         let (out, inc) = link(&a, &b).await;
         let (sent, got) = tokio::join!(
-            send(&out, a.id(), &files, quiet()),
-            receive(&inc, &dst.0, yes, quiet())
+            send(&out, &a, &files, |_| {}, quiet()),
+            receive(&inc, &b, &dst.0, yes, quiet())
         );
         sent.unwrap();
         let expected: Vec<PathBuf> = names.iter().map(|n| dst.0.join(n)).collect();
@@ -569,12 +641,7 @@ async fn a_small_file_that_cannot_be_saved_fails_the_transfer() {
 
     let sender = async {
         let (mut tx, mut rx) = out.open_bi().await.unwrap();
-        let hello = Hello {
-            minor: 0,
-            features: Vec::new(),
-            app_version: "test".into(),
-        };
-        say(&mut tx, Body::Hello(hello)).await;
+        say(&mut tx, Body::Hello(old_hello())).await;
         let offer = Offer {
             transfer_id: vec![3; 16],
             total_size: 10,
@@ -627,7 +694,7 @@ async fn a_small_file_that_cannot_be_saved_fails_the_transfer() {
         }
         answers
     };
-    let (got, answers) = tokio::join!(receive(&inc, &dst.0, yes, quiet()), sender);
+    let (got, answers) = tokio::join!(receive(&inc, &b, &dst.0, yes, quiet()), sender);
     assert!(got.is_err());
     // The last answer decides whether the sender reports success.
     assert!(!answers.contains(&(1, true)), "{answers:?}");
@@ -649,15 +716,15 @@ async fn files_that_arrived_are_not_received_again() {
         })
     };
     let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&inc, &dst.0, yes, on_progress)
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, yes, on_progress)
     );
     assert!(sent.is_err() && got.is_err());
 
     let (out, inc) = link(&a, &b).await;
     let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&inc, &dst.0, yes, quiet())
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, yes, quiet())
     );
     sent.unwrap();
     got.unwrap();

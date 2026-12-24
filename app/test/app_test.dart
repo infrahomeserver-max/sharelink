@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/app_state.dart';
-import 'package:sharelink_app/home_screen.dart';
+import 'package:sharelink_app/device_info.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/pair_screen.dart';
 import 'package:sharelink_app/progress.dart';
@@ -419,6 +419,36 @@ void main() {
     expect(find.text('Pair your first device'), findsOneWidget);
   });
 
+  testWidgets('shows the system, version and new name of a device', (
+    tester,
+  ) async {
+    final engine = await open(tester);
+    expect(find.byIcon(Icons.devices), findsOneWidget, reason: 'not known');
+    const icons = {
+      DeviceSystem.linux: Icons.terminal,
+      DeviceSystem.windows: Icons.window,
+      DeviceSystem.macOs: Icons.laptop_mac,
+      DeviceSystem.android: Icons.android,
+    };
+    for (final MapEntry(key: system, value: icon) in icons.entries) {
+      engine.paired = [
+        Device(id: 'id1', name: 'New', system: system, version: '0.1.0-rc.2'),
+      ];
+      await emit(tester, engine, event(EventKind.devicesChanged));
+      expect(find.byIcon(icon), findsOneWidget);
+    }
+    // In words too, since not everyone knows each icon.
+    expect(find.text('Android · Not seen nearby'), findsOneWidget);
+    expect(find.text('New'), findsOneWidget);
+    await tester.tap(find.byTooltip('More for New'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Android'), findsOneWidget);
+    expect(find.text('0.1.0-rc.2'), findsOneWidget);
+    expect(find.text('Not known yet'), findsNothing);
+  });
+
   testWidgets('shows the version, and copies it for bug reports', (
     tester,
   ) async {
@@ -453,6 +483,8 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Office ');
+    await tester.ensureVisible(find.text('Choose another folder'));
+    await tester.pump();
     await tester.tap(find.text('Choose another folder'));
     await tester.pump();
     expect(find.text('/new'), findsOneWidget);

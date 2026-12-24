@@ -1,7 +1,7 @@
 //! The engine behind the app, with two devices on this computer.
 
 use sharelink_core::{Engine, Event, Settings, Store, Unsent};
-use sharelink_net::Invite;
+use sharelink_net::{Invite, Platform, VERSION};
 use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
@@ -299,6 +299,36 @@ async fn files_go_both_ways_after_pairing_once() {
         assert!(fs::read(&paths[0]).unwrap() == data);
         a.wait(finished).await;
         std::mem::swap(&mut a, &mut b);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_name_reaches_the_other_device_with_the_next_transfer() {
+    let (mut a, mut b) = paired().await;
+    for (device, name) in [(&a, "New laptop\u{202e}"), (&b, "New phone")] {
+        let mut settings = device.engine.settings();
+        settings.name = name.into();
+        device.engine.set_settings(settings).unwrap();
+    }
+    assert_eq!(a.engine.settings().name, "New laptop", "cleaned at once");
+    let path = a.file("a", 10).0;
+    a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    let asked = b.wait(|e| match e {
+        Event::OfferQuestion { question, from, .. } => Some((*question, from.clone())),
+        _ => None,
+    });
+    let (question, from) = asked.await;
+    assert_eq!(from, "New laptop", "already in the question");
+    b.engine.answer(question, true);
+    let changed = |e: &Event| matches!(e, Event::DevicesChanged).then_some(());
+    a.wait(changed).await;
+    b.wait(finished).await;
+    for (device, name) in [(&a, "New phone"), (&b, "New laptop")] {
+        let other = device.engine.devices().unwrap().remove(0);
+        assert_eq!(other.name, name);
+        let about = &device.engine.about_devices()[&other.id];
+        assert_eq!(about.platform, Platform::this_device());
+        assert_eq!(about.version.as_deref(), Some(VERSION));
     }
 }
 

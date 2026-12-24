@@ -18,7 +18,6 @@ use std::time::{Duration, Instant};
 const TIME_LIMIT: Duration = Duration::from_secs(120);
 const INVITE_LIFETIME: Duration = Duration::from_secs(300);
 const LINK_PREFIX: &str = "sharelink://pair/1/";
-const MAX_NAME: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairedDevice {
@@ -463,17 +462,7 @@ fn device(conn: &Connection, name: &str, session: &Session) -> PairedDevice {
 
 /// A peer chooses its own name, so it must be safe to show and store.
 pub(crate) fn clean_name(name: &str) -> String {
-    // Also removes invisible characters that change text direction.
-    let hidden = |c: char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
-    let name: String = name
-        .chars()
-        .filter(|c| !c.is_control() && !hidden(*c))
-        .take(MAX_NAME)
-        .collect();
-    match name.trim() {
-        "" => "unnamed device".into(),
-        name => name.into(),
-    }
+    crate::clean_name(name).unwrap_or_else(|| "unnamed device".into())
 }
 
 fn nonce(value: &[u8]) -> Result<[u8; 32]> {
@@ -545,8 +534,6 @@ mod tests {
     #[test]
     fn names_are_cleaned() {
         assert_eq!(clean_name("My\x1b[31m phone\n"), "My[31m phone");
-        assert_eq!(clean_name("a\u{202e}b"), "ab");
         assert_eq!(clean_name(" \t"), "unnamed device");
-        assert_eq!(clean_name(&"x".repeat(500)).len(), MAX_NAME);
     }
 }

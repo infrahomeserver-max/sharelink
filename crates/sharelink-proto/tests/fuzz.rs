@@ -60,6 +60,8 @@ fn samples() -> Vec<Vec<u8>> {
             minor: 3,
             features: vec!["a".into(), "b".into()],
             app_version: "1.2".into(),
+            name: "Büro".into(),
+            platform: "linux".into(),
         }),
         Body::Offer(Offer {
             transfer_id: vec![7; 16],

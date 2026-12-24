@@ -1,7 +1,7 @@
-use sharelink_core::{ConnectionNews, HistoryEntry, Settings, Store, send_until_done};
+use sharelink_core::{ConnectionNews, DeviceInfo, HistoryEntry, Settings, Store, send_until_done};
 use sharelink_net::{
-    Connection, DiscoveryKey, Error, Inbound, Node, OnProgress, PairedDevice, SecretKey,
-    SourceFile, receive, refuse_unpaired,
+    About, Connection, DiscoveryKey, Error, Inbound, Node, OnProgress, PairedDevice, Platform,
+    SecretKey, SourceFile, receive, refuse_unpaired,
 };
 use std::fs;
 use std::net::SocketAddr;
@@ -140,10 +140,56 @@ fn settings_are_kept_and_checked() {
     fs::write(dir.0.join("settings"), "name\tOld\nfolder\t/in\n").unwrap();
     let old = store.settings().unwrap();
     assert_eq!((old.name.as_str(), old.reduce_animations), ("Old", false));
-    for bad in ["", "  ", "a\nfolder\t/etc"] {
+    for bad in ["", "  ", "\u{202e}\n"] {
         settings.name = bad.into();
         assert!(store.save_settings(&settings).is_err());
     }
+    // Other devices would clean it in the same way.
+    settings.name = "a\nfolder\t/etc\u{202e}".into();
+    store.save_settings(&settings).unwrap();
+    let saved = store.settings().unwrap();
+    assert_eq!(saved.name, "afolder/etc");
+    assert_eq!(saved.folder, settings.folder);
+}
+
+#[test]
+fn what_devices_say_about_themselves_is_kept() {
+    let dir = TempDir::new();
+    let store = Store::open(&dir.0).unwrap();
+    let (phone, laptop, stranger) = (device("phone"), device("laptop"), device("x"));
+    store.add(phone.clone()).unwrap();
+    store.add(laptop.clone()).unwrap();
+    let new = About {
+        name: Some("New phone".into()),
+        platform: Some(Platform::Android),
+        version: Some("0.1.0-rc.1".into()),
+    };
+    assert!(store.met(phone.id, &new).unwrap());
+    assert!(!store.met(phone.id, &new).unwrap(), "nothing is new");
+    // An older version says less, which must not remove anything.
+    assert!(!store.met(phone.id, &About::default()).unwrap());
+    assert!(!store.met(stranger.id, &new).unwrap(), "not paired");
+
+    let renamed = PairedDevice {
+        name: "New phone".into(),
+        ..phone.clone()
+    };
+    assert_eq!(store.devices().unwrap(), [renamed, laptop.clone()]);
+    let info = DeviceInfo {
+        platform: new.platform,
+        version: new.version.clone(),
+    };
+    assert_eq!(store.about(), [(phone.id, info)].into());
+
+    let damaged = format!("{}\tbeos\t\nx\tlinux\t1\n\u{0}", laptop.id);
+    fs::write(dir.0.join("about"), damaged).unwrap();
+    assert_eq!(
+        store.about(),
+        [(laptop.id, DeviceInfo::default())].into(),
+        "an unknown platform is none"
+    );
+    store.start_over().unwrap();
+    assert!(store.about().is_empty());
 }
 
 #[test]
@@ -209,11 +255,11 @@ async fn sending_continues_by_itself_after_losing_the_connection() {
                     }
                 })
             };
-            let lost = receive(&conn, &dst.0, |_| async { true }, on_progress).await;
+            let lost = receive(&conn, &b, &dst.0, |_| async { true }, on_progress).await;
             assert!(lost.is_err());
         }
         let conn = accept(&b).await;
-        receive(&conn, &dst.0, |_| async { true }, Arc::new(|_| {})).await
+        receive(&conn, &b, &dst.0, |_| async { true }, quiet()).await
     };
     let (sent, got) = tokio::join!(sender, receiver);
     sent.unwrap();

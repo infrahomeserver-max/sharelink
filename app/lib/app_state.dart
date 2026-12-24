@@ -322,7 +322,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> refreshDevices() async {
     devices = await engine.devices();
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> sendFiles(List<Device> to) => _send(to, pickFiles);
@@ -401,6 +401,8 @@ class AppState extends ChangeNotifier {
         unawaited(refreshDevices());
       case EventKind.pairingFailed:
         pairingError = event.text;
+      case EventKind.devicesChanged:
+        unawaited(refreshDevices());
       case EventKind.started:
         // A resumed transfer keeps its place in the list.
         _transfers[event.number] = Transfer(event)..done = transfer?.done ?? 0;

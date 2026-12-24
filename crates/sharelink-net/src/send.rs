@@ -2,8 +2,8 @@
 
 use crate::control::Control;
 use crate::{
-    CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_NOT_PAIRED, CLOSE_PAUSED, CLOSE_REPLACED, Connection,
-    EndpointId, Error, IN_FLIGHT, OnProgress, Progress, Result,
+    About, CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_NOT_PAIRED, CLOSE_PAUSED, CLOSE_REPLACED,
+    Connection, EndpointId, Error, IN_FLIGHT, Node, OnProgress, Progress, Result,
 };
 use iroh::endpoint::ConnectionError;
 use sharelink_proto::{Body, ChunkHeader, ChunkRange, FileEnd, FileEntry, ManifestPart, Offer};
@@ -158,15 +158,17 @@ impl Display for NetworkReport {
 }
 
 /// Sends files over a connection, and returns once the receiver has them all.
+/// `on_about` gets what the receiver says about itself.
 pub async fn send(
     conn: &Connection,
-    me: EndpointId,
+    me: &Node,
     files: &[SourceFile],
+    on_about: impl FnOnce(About),
     on_progress: OnProgress,
 ) -> Result<NetworkReport> {
     // Dropping this future before it ends means that the user cancelled.
     let _guard = CancelOnDrop(conn);
-    let mut result = send_inner(conn, me, files, on_progress).await;
+    let mut result = send_inner(conn, me, files, on_about, on_progress).await;
     // If the receiver ended the transfer on purpose, trying again is no use.
     if let (Err(Error::Connection(_)), Some(ConnectionError::ApplicationClosed(close))) =
         (&result, conn.close_reason())
@@ -205,15 +207,16 @@ impl Drop for CancelOnDrop<'_> {
 
 async fn send_inner(
     conn: &Connection,
-    me: EndpointId,
+    me: &Node,
     files: &[SourceFile],
+    on_about: impl FnOnce(About),
     on_progress: OnProgress,
 ) -> Result<()> {
-    let id = transfer_id(me, conn.remote_id(), files);
+    let id = transfer_id(me.id(), conn.remote_id(), files);
     let (tx, rx) = conn.open_bi().await.map_err(Error::connection)?;
     let mut control = Control { tx, rx };
 
-    control.send_hello().await?;
+    control.send_hello(me).await?;
     control
         .send(Body::Offer(Offer {
             transfer_id: id.to_vec(),
@@ -240,7 +243,7 @@ async fn send_inner(
             .await?;
     }
 
-    control.expect_hello().await?;
+    on_about(control.expect_hello().await?);
     match control.next().await? {
         Body::Accept(_) => {}
         Body::Reject(reason) => return Err(Error::Rejected(reason.text)),

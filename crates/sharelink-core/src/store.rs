@@ -3,7 +3,9 @@
 use crate::history::{self, HistoryEntry};
 use crate::key::{self, KeyError};
 use crate::unsent::{self, Unsent};
-use sharelink_net::{DiscoveryKey, EndpointId, PairedDevice, SecretKey};
+use sharelink_net::{
+    About, DiscoveryKey, EndpointId, PairedDevice, Platform, SecretKey, clean_name,
+};
 use sharelink_seal::Sealer;
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -20,6 +22,13 @@ pub struct Settings {
     pub folder: PathBuf,
     /// Show changes at once instead of moving them.
     pub reduce_animations: bool,
+}
+
+/// What a paired device last said about itself, besides its name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceInfo {
+    pub platform: Option<Platform>,
+    pub version: Option<String>,
 }
 
 /// The name this computer gives itself.
@@ -100,6 +109,7 @@ impl Store {
         key::remove(&self.devices_path())?;
         key::remove(&self.folder.join("unsent"))?;
         key::remove(&self.folder.join("seen"))?;
+        key::remove(&self.folder.join("about"))?;
         key::delete(&self.folder)
     }
 
@@ -124,16 +134,15 @@ impl Store {
     }
 
     pub fn save_settings(&self, settings: &Settings) -> Result<()> {
-        let name = settings.name.trim();
+        // Like others will see it.
+        let name = clean_name(&settings.name)
+            .ok_or_else(|| invalid("the name needs at least one visible character"))?;
         // Each setting is one line of text.
         let folder = settings
             .folder
             .to_str()
             .filter(|f| !f.contains(['\n', '\r']));
         let folder = folder.ok_or_else(|| invalid("this folder name is not supported"))?;
-        if name.is_empty() || name.contains(|c: char| c.is_control()) {
-            return Err(invalid("this name is not supported"));
-        }
         let reduce = if settings.reduce_animations {
             "yes"
         } else {
@@ -185,6 +194,67 @@ impl Store {
         let mut devices = self.devices()?;
         devices.retain(|d| d.id != id);
         self.save(&devices)
+    }
+
+    /// Keeps what a paired device says about itself. What it does not say stays
+    /// as it was. Returns whether anything changed.
+    pub fn met(&self, id: EndpointId, about: &About) -> Result<bool> {
+        let mut devices = self.devices()?;
+        let Some(device) = devices.iter_mut().find(|d| d.id == id) else {
+            return Ok(false);
+        };
+        let mut changed = false;
+        if let Some(name) = &about.name
+            && *name != device.name
+        {
+            device.name.clone_from(name);
+            self.save(&devices)?;
+            changed = true;
+        }
+        let mut all = self.about();
+        let known = all.entry(id).or_default();
+        let new = DeviceInfo {
+            platform: about.platform.or(known.platform),
+            version: about.version.clone().or_else(|| known.version.clone()),
+        };
+        if *known != new {
+            *known = new;
+            self.save_about(&devices, &all)?;
+            changed = true;
+        }
+        Ok(changed)
+    }
+
+    /// What paired devices said about themselves. Only for the screen, so
+    /// damaged lines are left out.
+    pub fn about(&self) -> HashMap<EndpointId, DeviceInfo> {
+        let text = fs::read(self.folder.join("about")).unwrap_or_default();
+        let entry = |line: &str| {
+            let mut fields = line.split('\t');
+            let id = fields.next()?.parse().ok()?;
+            let platform = Platform::parse(fields.next()?);
+            let version = fields.next()?;
+            let version = (!version.is_empty()).then(|| version.to_owned());
+            Some((id, DeviceInfo { platform, version }))
+        };
+        let text = String::from_utf8_lossy(&text);
+        text.lines().filter_map(entry).collect()
+    }
+
+    /// Keeps only devices that are paired.
+    fn save_about(
+        &self,
+        devices: &[PairedDevice],
+        all: &HashMap<EndpointId, DeviceInfo>,
+    ) -> Result<()> {
+        let line = |d: &PairedDevice| {
+            let info = all.get(&d.id)?;
+            let platform = info.platform.map_or("", Platform::as_str);
+            let version = info.version.as_deref().unwrap_or_default();
+            Some(format!("{}\t{platform}\t{version}\n", d.id))
+        };
+        let text: String = devices.iter().filter_map(line).collect();
+        self.replace("about", &text)
     }
 
     /// Finds a paired device by name or ID. Names need not be unique.

@@ -262,7 +262,14 @@ The connection to the relay runs over HTTPS, so transfers still work, more slowl
 
 - Protocol identifiers (ALPN): `sharelink/1` for transfers, `sharelink-pair/1` for pairing.
 - The number changes only on incompatible changes. Everything else uses feature negotiation.
-- The first message each way is `Hello`: protocol minor version, feature names, limits and app version. The session uses only features both sides list. Unknown names are ignored.
+- The first message each way is `Hello`: protocol minor version, feature names, limits, app version, and since 2026-12-24 the device's name (field 4) and platform (field 5). The session uses only features both sides list. Unknown names are ignored.
+- **Name and platform** are optional. Older versions do not send them and skip them when they arrive, so old and new versions work together. A missing or unusable value leaves what was known before.
+  - They are only for the screen and nothing depends on them, since a device can claim anything. A paired device can take the name of another one, but it keeps its own entry and cannot use the other's.
+  - Name: control characters and invisible characters, including those that change the direction of text, are removed. Then it is cut to 64 characters. If nothing is left, it counts as missing. The app cleans its own name in the same way.
+  - Platform: exactly `linux`, `windows`, `macos` or `android`. Anything else counts as missing, and the app shows a neutral icon.
+  - App version: at most 32 letters, digits, `.`, `-` and `+`. Anything else counts as missing.
+  - A device learns them with the first transfer in either direction, not while pairing. A new name is therefore seen after the next transfer. The command-line tool sends no name, so that one given at pairing stays.
+  - The name is kept in the list of paired devices. Platform and version are in the file `about` in the data folder (one line per device: ID, platform and version, separated by tabs), with the same protection as the history.
 
 ### 7.2 Streams
 
@@ -277,7 +284,7 @@ The connection to the relay runs over HTTPS, so transfers still work, more slowl
 
 | Message | Direction | Content |
 |---|---|---|
-| `Hello` | Both | Versions, features, limits |
+| `Hello` | Both | Versions, features, limits, name and platform (7.1) |
 | `Offer` | Sender | Transfer ID, total size, file count |
 | `ManifestPart` | Sender | File entries, split over several messages |
 | `Accept` / `Reject` | Receiver | Decision and reason |

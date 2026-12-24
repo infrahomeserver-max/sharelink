@@ -14,11 +14,12 @@ pub use key::KeyError;
 pub use sharelink_seal::Sealer;
 pub use sharelink_transfer::cleanup::Removed;
 pub use show::{SOURCE_URL, open_page, show_in_folder};
-pub use store::{Settings, Store, device_name};
+pub use store::{DeviceInfo, Settings, Store, device_name};
 pub use unsent::Unsent;
 
 use sharelink_net::{
-    EndpointId, Error, Link, NetworkReport, Node, OnProgress, Result, SourceFile, send, watch_link,
+    About, EndpointId, Error, Link, NetworkReport, Node, OnProgress, Result, SourceFile, send,
+    watch_link,
 };
 use sharelink_transfer::cleanup::{KEEP, find_old};
 use std::net::SocketAddr;
@@ -44,6 +45,8 @@ pub enum ConnectionNews<'a> {
     Lost(&'a Error),
     /// How it runs, about once a second.
     Runs(Link),
+    /// What the other device says about itself.
+    Met(About),
 }
 
 /// Sends files, and reconnects and resumes if the connection is lost. A notice
@@ -74,7 +77,8 @@ pub async fn send_until_done(
         };
         let result = match conn {
             Ok(conn) => {
-                let sending = send(&conn, node.id(), files, tracked);
+                let met = |about| on_news(ConnectionNews::Met(about));
+                let sending = send(&conn, node, files, met, tracked);
                 tokio::pin!(sending);
                 tokio::select! {
                     result = &mut sending => result,

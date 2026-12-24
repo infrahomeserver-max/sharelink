@@ -37,8 +37,8 @@ void _screen(
   Size size,
   Future<void> Function(WidgetTester tester, FakeEngine engine) prepare, {
   List<Device> paired = const [
-    Device(id: 'id1', name: 'Pixel 9'),
-    Device(id: 'id2', name: 'Office laptop'),
+    Device(id: 'id1', name: 'Pixel 9', system: DeviceSystem.android),
+    Device(id: 'id2', name: 'Office laptop', system: DeviceSystem.windows),
     Device(id: 'id3', name: 'Living room tablet'),
   ],
   Brightness brightness = Brightness.light,

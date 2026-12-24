@@ -8,8 +8,8 @@
 use iroh::endpoint::{QuicTransportConfig, presets};
 use iroh::{Endpoint, EndpointAddr, RelayMode};
 use sharelink_net::{
-    Connection, IncomingOffer, OnProgress, SourceFile, peer_addresses, receive, send,
-    transport_config,
+    Connection, Inbound, IncomingOffer, Node, OnProgress, SecretKey, SourceFile, peer_addresses,
+    receive, send, transport_config,
 };
 use sharelink_transfer::{FileMeta, Layout, PartialFile};
 use std::collections::VecDeque;
@@ -344,15 +344,29 @@ async fn network(
 }
 
 async fn whole_transfer(source: &Path, folder: &Path) -> Result<Duration> {
-    let (a, _b, out, incoming) = connect(None, true).await?;
+    let a = Node::start(SecretKey::generate(), false).await?;
+    let b = Node::start(SecretKey::generate(), false).await?;
+    let port = b.sockets().iter().find(|s| s.is_ipv4()).map(|s| s.port());
+    let address = [SocketAddr::from((
+        [127, 0, 0, 1],
+        port.ok_or("no address")?,
+    ))];
+    let accept = async {
+        let attempt = b.accept().await.ok_or("closed")?;
+        Ok::<_, Box<dyn Error + Send + Sync>>(attempt.finish().await?)
+    };
+    let (out, incoming) = tokio::join!(a.connect(b.id(), &address), accept);
+    let (out, Inbound::Transfer(incoming)) = (out?, incoming?) else {
+        return Err("expected a transfer".into());
+    };
     let quiet = || -> OnProgress { Arc::new(|_| {}) };
     let files = [SourceFile::new(source)?];
     let yes = async |_: IncomingOffer| true;
     let begin = Instant::now();
     // Also ends once everything is in place, like a real transfer.
     let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&incoming, folder, yes, quiet())
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&incoming, &b, folder, yes, quiet())
     );
     let took = begin.elapsed();
     sent?;

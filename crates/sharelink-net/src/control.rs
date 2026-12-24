@@ -1,8 +1,9 @@
 //! The control stream: framed messages in both directions.
 
-use crate::{Error, Result};
+use crate::about::{self, About};
+use crate::{Error, Node, Result};
 use iroh::endpoint::{RecvStream, SendStream};
-use sharelink_proto::{Body, Hello, control_len, decode_control, encode_control};
+use sharelink_proto::{Body, control_len, decode_control, encode_control};
 
 pub struct Control {
     pub tx: SendStream,
@@ -24,18 +25,14 @@ impl Control {
         }
     }
 
-    pub async fn send_hello(&mut self) -> Result<()> {
-        self.send(Body::Hello(Hello {
-            minor: 0,
-            features: Vec::new(),
-            app_version: crate::VERSION.into(),
-        }))
-        .await
+    pub async fn send_hello(&mut self, me: &Node) -> Result<()> {
+        self.send(Body::Hello(about::hello(&me.name()))).await
     }
 
-    pub async fn expect_hello(&mut self) -> Result<Hello> {
+    /// Returns what the other device says about itself.
+    pub async fn expect_hello(&mut self) -> Result<About> {
         match self.next().await? {
-            Body::Hello(hello) => Ok(hello),
+            Body::Hello(hello) => Ok(About::from_peer(&hello)),
             _ => Err(Error::Protocol("expected a hello message")),
         }
     }

@@ -1633,9 +1633,27 @@ impl SseDecode for crate::api::engine::Device {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_id = <String>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_system = <Option<crate::api::engine::DeviceSystem>>::sse_decode(deserializer);
+        let mut var_version = <Option<String>>::sse_decode(deserializer);
         return crate::api::engine::Device {
             id: var_id,
             name: var_name,
+            system: var_system,
+            version: var_version,
+        };
+    }
+}
+
+impl SseDecode for crate::api::engine::DeviceSystem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::engine::DeviceSystem::Linux,
+            1 => crate::api::engine::DeviceSystem::Windows,
+            2 => crate::api::engine::DeviceSystem::MacOs,
+            3 => crate::api::engine::DeviceSystem::Android,
+            _ => unreachable!("Invalid variant for DeviceSystem: {}", inner),
         };
     }
 }
@@ -1653,13 +1671,14 @@ impl SseDecode for crate::api::engine::EventKind {
             5 => crate::api::engine::EventKind::QuestionClosed,
             6 => crate::api::engine::EventKind::Paired,
             7 => crate::api::engine::EventKind::PairingFailed,
-            8 => crate::api::engine::EventKind::Started,
-            9 => crate::api::engine::EventKind::Progress,
-            10 => crate::api::engine::EventKind::Waiting,
-            11 => crate::api::engine::EventKind::Paused,
-            12 => crate::api::engine::EventKind::Finished,
-            13 => crate::api::engine::EventKind::Failed,
-            14 => crate::api::engine::EventKind::RemovedOld,
+            8 => crate::api::engine::EventKind::DevicesChanged,
+            9 => crate::api::engine::EventKind::Started,
+            10 => crate::api::engine::EventKind::Progress,
+            11 => crate::api::engine::EventKind::Waiting,
+            12 => crate::api::engine::EventKind::Paused,
+            13 => crate::api::engine::EventKind::Finished,
+            14 => crate::api::engine::EventKind::Failed,
+            15 => crate::api::engine::EventKind::RemovedOld,
             _ => unreachable!("Invalid variant for EventKind: {}", inner),
         };
     }
@@ -1835,6 +1854,17 @@ impl SseDecode for Option<String> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<String>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::engine::DeviceSystem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::engine::DeviceSystem>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -2046,6 +2076,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::Device {
         [
             self.id.into_into_dart().into_dart(),
             self.name.into_into_dart().into_dart(),
+            self.system.into_into_dart().into_dart(),
+            self.version.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2053,6 +2085,29 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::Device {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::engine::Device {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::Device> for crate::api::engine::Device {
     fn into_into_dart(self) -> crate::api::engine::Device {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::engine::DeviceSystem {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Linux => 0.into_dart(),
+            Self::Windows => 1.into_dart(),
+            Self::MacOs => 2.into_dart(),
+            Self::Android => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::engine::DeviceSystem
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::DeviceSystem>
+    for crate::api::engine::DeviceSystem
+{
+    fn into_into_dart(self) -> crate::api::engine::DeviceSystem {
         self
     }
 }
@@ -2068,13 +2123,14 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::EventKind {
             Self::QuestionClosed => 5.into_dart(),
             Self::Paired => 6.into_dart(),
             Self::PairingFailed => 7.into_dart(),
-            Self::Started => 8.into_dart(),
-            Self::Progress => 9.into_dart(),
-            Self::Waiting => 10.into_dart(),
-            Self::Paused => 11.into_dart(),
-            Self::Finished => 12.into_dart(),
-            Self::Failed => 13.into_dart(),
-            Self::RemovedOld => 14.into_dart(),
+            Self::DevicesChanged => 8.into_dart(),
+            Self::Started => 9.into_dart(),
+            Self::Progress => 10.into_dart(),
+            Self::Waiting => 11.into_dart(),
+            Self::Paused => 12.into_dart(),
+            Self::Finished => 13.into_dart(),
+            Self::Failed => 14.into_dart(),
+            Self::RemovedOld => 15.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -2292,6 +2348,26 @@ impl SseEncode for crate::api::engine::Device {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.id, serializer);
         <String>::sse_encode(self.name, serializer);
+        <Option<crate::api::engine::DeviceSystem>>::sse_encode(self.system, serializer);
+        <Option<String>>::sse_encode(self.version, serializer);
+    }
+}
+
+impl SseEncode for crate::api::engine::DeviceSystem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::engine::DeviceSystem::Linux => 0,
+                crate::api::engine::DeviceSystem::Windows => 1,
+                crate::api::engine::DeviceSystem::MacOs => 2,
+                crate::api::engine::DeviceSystem::Android => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -2308,13 +2384,14 @@ impl SseEncode for crate::api::engine::EventKind {
                 crate::api::engine::EventKind::QuestionClosed => 5,
                 crate::api::engine::EventKind::Paired => 6,
                 crate::api::engine::EventKind::PairingFailed => 7,
-                crate::api::engine::EventKind::Started => 8,
-                crate::api::engine::EventKind::Progress => 9,
-                crate::api::engine::EventKind::Waiting => 10,
-                crate::api::engine::EventKind::Paused => 11,
-                crate::api::engine::EventKind::Finished => 12,
-                crate::api::engine::EventKind::Failed => 13,
-                crate::api::engine::EventKind::RemovedOld => 14,
+                crate::api::engine::EventKind::DevicesChanged => 8,
+                crate::api::engine::EventKind::Started => 9,
+                crate::api::engine::EventKind::Progress => 10,
+                crate::api::engine::EventKind::Waiting => 11,
+                crate::api::engine::EventKind::Paused => 12,
+                crate::api::engine::EventKind::Finished => 13,
+                crate::api::engine::EventKind::Failed => 14,
+                crate::api::engine::EventKind::RemovedOld => 15,
                 _ => {
                     unimplemented!("");
                 }
@@ -2470,6 +2547,16 @@ impl SseEncode for Option<String> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <String>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::engine::DeviceSystem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::engine::DeviceSystem>::sse_encode(value, serializer);
         }
     }
 }

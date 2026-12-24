@@ -1,0 +1,128 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'app_state.dart';
+import 'connection_info.dart';
+import 'src/rust/api/engine.dart';
+
+/// Null for a device that has not said what it runs.
+String? systemName(DeviceSystem? system) => switch (system) {
+  DeviceSystem.linux => 'Linux',
+  DeviceSystem.windows => 'Windows',
+  DeviceSystem.macOs => 'macOS',
+  DeviceSystem.android => 'Android',
+  null => null,
+};
+
+IconData systemIcon(DeviceSystem? system) => switch (system) {
+  DeviceSystem.linux => Icons.terminal,
+  DeviceSystem.windows => Icons.window,
+  DeviceSystem.macOs => Icons.laptop_mac,
+  DeviceSystem.android => Icons.android,
+  null => Icons.devices,
+};
+
+/// Shows the system a device runs, with a green dot while it is on this
+/// network. The text next to it says the same, for those who cannot see the
+/// color.
+class DeviceIcon extends StatelessWidget {
+  const DeviceIcon({required this.system, required this.reachable, super.key});
+
+  final DeviceSystem? system;
+  final bool reachable;
+
+  static const online = Color(0xFF2EA855);
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Stack(
+      children: [
+        _icon(colors),
+        Positioned(
+          right: 0,
+          bottom: 0,
+          child: Container(
+            width: 13,
+            height: 13,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: reachable ? online : colors.outline,
+              border: Border.all(
+                color:
+                    CardTheme.of(context).color ??
+                    colors.surfaceContainerLowest,
+                width: 2,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _icon(ColorScheme colors) {
+    return CircleAvatar(
+      backgroundColor: reachable
+          ? colors.primaryContainer
+          : colors.surfaceContainerHighest,
+      child: Icon(
+        systemIcon(system),
+        semanticLabel: systemName(system),
+        color: reachable ? colors.onPrimaryContainer : colors.outline,
+      ),
+    );
+  }
+}
+
+/// What is known about a paired device.
+Future<void> showDeviceDetails(
+  BuildContext context,
+  AppState state,
+  Device device,
+) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    icon: Icon(systemIcon(device.system)),
+    title: Text(device.name),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          _Detail('System', systemName(device.system) ?? 'Not known yet'),
+          _Detail('Sharelink version', device.version ?? 'Not known yet'),
+          _Detail('Connection', presence(context, state, device)),
+          if (device.system == null || device.version == null)
+            Text(
+              'Devices tell each other this with every transfer. Older '
+              'versions of Sharelink do not say which system they run on.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+    ],
+  ),
+);
+
+class _Detail extends StatelessWidget {
+  const _Detail(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: Theme.of(context).textTheme.labelMedium),
+      SelectableText(value),
+    ],
+  );
+}

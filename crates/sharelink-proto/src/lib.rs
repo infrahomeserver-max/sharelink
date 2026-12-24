@@ -49,6 +49,12 @@ pub struct Hello {
     pub features: Vec<String>,
     #[prost(string, tag = "3")]
     pub app_version: String,
+    /// What the user calls the device. Empty in versions before 2026-12-24.
+    #[prost(string, tag = "4")]
+    pub name: String,
+    /// `linux`, `windows`, `macos` or `android`. Empty like the name.
+    #[prost(string, tag = "5")]
+    pub platform: String,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -304,6 +310,48 @@ mod tests {
             decode_control(&[0xa2, 0x06, 0x00]),
             Err(FormatError::UnknownMessage)
         );
+    }
+
+    /// `Hello` as it was before it had a name and a platform.
+    #[derive(Clone, PartialEq, Message)]
+    struct OldHello {
+        #[prost(uint32, tag = "1")]
+        minor: u32,
+        #[prost(string, repeated, tag = "2")]
+        features: Vec<String>,
+        #[prost(string, tag = "3")]
+        app_version: String,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct OldControl {
+        #[prost(message, optional, tag = "1")]
+        hello: Option<OldHello>,
+    }
+
+    #[test]
+    fn old_and_new_versions_understand_each_others_hello() {
+        let old = OldControl {
+            hello: Some(OldHello {
+                minor: 0,
+                features: vec!["x".into()],
+                app_version: "0.1.0".into(),
+            }),
+        };
+        let mut new = Hello {
+            minor: 0,
+            features: vec!["x".into()],
+            app_version: "0.1.0".into(),
+            name: String::new(),
+            platform: String::new(),
+        };
+        let read = decode_control(&old.encode_to_vec()).unwrap();
+        assert_eq!(read, Body::Hello(new.clone()));
+
+        new.name = "Desk".into();
+        new.platform = "linux".into();
+        let bytes = encode_control(Body::Hello(new)).unwrap();
+        assert_eq!(OldControl::decode(&bytes[4..]).unwrap(), old);
     }
 
     #[test]
