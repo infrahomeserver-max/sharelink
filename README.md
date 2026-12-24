@@ -24,7 +24,11 @@ Sharelink runs on **Linux, Windows, macOS and Android**. There is an app for all
 
 ## Download
 
-Install Sharelink on **both** devices. On Linux, macOS and Windows, one command installs the newest release for your user, without administrator rights. On Android, [install the APK](#android).
+Install Sharelink on **both** devices. On Linux, macOS and Windows, one command installs the newest release for your user, without administrator rights.
+
+**Android**: open this link on the phone, then follow the [Android steps](#android):
+
+**[Download the APK (v0.1.0-test2)](https://github.com/infrahomeserver-max/sharelink/releases/download/v0.1.0-test2/sharelink-android.apk)**. Newer versions, if any, are on the [Releases](https://github.com/infrahomeserver-max/sharelink/releases) page.
 
 **Linux and macOS**, in a terminal:
 
@@ -44,8 +48,7 @@ irm https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install
 curl -fsSL https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.sh | sh -s -- --cli
 ```
 
-- **They need a release.** Until the first one is published, the scripts say that there is none. Use a [build from CI](#download-by-hand) until then.
-- **They check the download** against the release's `SHA256SUMS`, and stop if it does not match. This finds damaged and swapped files. It cannot prove who made them, because the builds are not signed yet.
+- **The scripts check the download** against the release's `SHA256SUMS`, and stop if it does not match. This finds damaged and swapped files. It cannot prove who made them, because the builds are not signed yet.
 - **Windows and macOS do not show their usual warning** about unsigned programs for files that a script downloads. If you want to see it, download by hand.
 - **You can read them first:** [install.sh](install.sh) and [install.ps1](install.ps1). They are new, and have not been tried on a real Mac or Windows computer yet.
 
@@ -169,7 +172,7 @@ If Safari has already unpacked the zip, drag `sharelink_app` from Downloads to A
 
 Needs Android 10 or later on a 64-bit ARM phone.
 
-1. Download `sharelink-android.apk` on the phone, or copy it there.
+1. On the phone, [download `sharelink-android.apk`](https://github.com/infrahomeserver-max/sharelink/releases/download/v0.1.0-test2/sharelink-android.apk), or copy it there.
 2. Open it from the Files app or the browser's downloads.
 3. The first time, Android says that this source may not install apps. Tap **Settings**, allow it, and go back.
 4. Tap **Install**. If Play Protect warns about an unknown app, choose to install it anyway.
