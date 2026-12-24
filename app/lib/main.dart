@@ -229,7 +229,10 @@ ThemeData appTheme(Brightness brightness) {
     ),
     cardTheme: CardThemeData(
       elevation: 0,
-      color: colors.surfaceContainerLowest,
+      // Lighter than the page in both themes, so that cards stand out.
+      color: brightness == Brightness.dark
+          ? colors.surfaceContainerHigh
+          : colors.surfaceContainerLowest,
       margin: const EdgeInsets.symmetric(vertical: 4),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),

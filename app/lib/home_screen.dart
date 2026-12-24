@@ -101,7 +101,7 @@ class HomeScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 380,
+              width: 420,
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(24, 8, 12, 24),
                 children: devices,
@@ -485,7 +485,9 @@ class DeviceIcon extends StatelessWidget {
               shape: BoxShape.circle,
               color: reachable ? online : colors.outline,
               border: Border.all(
-                color: colors.surfaceContainerLowest,
+                color:
+                    CardTheme.of(context).color ??
+                    colors.surfaceContainerLowest,
                 width: 2,
               ),
             ),
