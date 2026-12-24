@@ -3,8 +3,8 @@
 # Usage: build-version.sh                          writes the file build-version, which
 #                                                  crates/sharelink-net/build.rs reads
 #        build-version.sh check <file or folder>   checks that a finished build contains it
-# The file has the version, a tab and the short commit. For the tag v0.1.0-rc.1, the version is
-# 0.1.0-rc.1. Without a tag it is 0.1.0-dev. A file is used because Flutter hides unknown variables
+# The file has the version, a tab and the short commit. For the tag v0.1.1, the version is
+# 0.1.1. Without a tag it is 0.1.1-dev. A file is used because Flutter hides unknown variables
 # from the step that builds the Rust core.
 set -euo pipefail
 START="$PWD"

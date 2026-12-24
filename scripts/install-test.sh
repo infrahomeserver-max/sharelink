@@ -45,10 +45,15 @@ release() { # release <tag>
   tar -cf "$dir/sharelink-app-macos.zip" -C "$build" sharelink_app.app
   (cd "$dir" && sha256sum -- * > "$WORK/sums" && mv "$WORK/sums" SHA256SUMS)
 }
-releases() { # releases <tags, in GitHub's order>
+releases() { # releases <tags, in GitHub's order>, with a + before a real release
+  local tag pre
   {
     echo '['
-    printf '  {\n    "tag_name": "%s",\n    "body": "\\"tag_name\\": \\"v99.0.0\\""\n  },\n' "$@"
+    for tag; do
+      case "$tag" in +*) pre=false ;; *) pre=true ;; esac
+      printf '  {\n    "tag_name": "%s",\n    "draft": false,\n    "prerelease": %s,\n' "${tag#+}" "$pre"
+      printf '    "body": "\\"tag_name\\": \\"v99.0.0\\", \\"prerelease\\": false"\n  },\n'
+    done
     echo ']'
   } > "$WEB/releases"
 }
@@ -68,42 +73,43 @@ clean() { # no leftovers, whether it worked or not
   if [ -z "$(find "$WORK" -name '.sharelink-install.*')" ]; then pass "nothing is left over"; else flunk "nothing is left over"; fi
 }
 
-for tag in v0.1.0-test2 v0.1.0-rc.1 v0.1.0-rc.2 v0.1.0-rc.10 v0.1.0 v0.2.0-rc.1 v0.9.0 v0.10.0; do
+for tag in v0.1.0-test1 v0.1.0-test2 v0.1.0 v0.1.1 v0.1.2 v0.1.10 v0.9.0 v0.10.0 v1.0.0 v1.1.0 v2.0.0; do
   release "$tag"
 done
-picks() { # picks <what> <version> <options> <tags>
-  local what="$1" want="$2" options="$3"; shift 3
+picks() { # picks <what> <version> <tags>
+  local what="$1" want="$2"; shift 2
   releases "$@"
-  # Without quotes, since there may be no option.
-  if install pick "Linux x86_64" --cli $options && grep -q "version $want\$" "$WORK/log"; then
+  if install pick "Linux x86_64" --cli && grep -qF "Installing Sharelink $want (" "$WORK/log" &&
+    grep -qF "Installed Sharelink $want in " "$WORK/log"; then
     pass "$what"
   else flunk "$what"; fi
 }
-picks "an old test version installs if there is nothing else" v0.1.0-test2 "" v0.1.0-test2
-has "and it says so" log "v0.1.0-test2 is a test version"
-picks "an rc is newer than the old test versions" v0.1.0-rc.1 "" v0.1.0-test2 v0.1.0-rc.1
-picks "rc versions are sorted by number" v0.1.0-rc.10 "" v0.1.0-rc.2 v0.1.0-rc.10 v0.1.0-rc.1
-picks "a real release is preferred once there is one" v0.1.0 "" v0.2.0-rc.1 v0.1.0 v0.1.0-rc.10
-if grep -q "test version" "$WORK/log"; then flunk "and is not called a test"; else pass "and is not called a test"; fi
-picks "a test version installs with --pre" v0.2.0-rc.1 --pre v0.1.0 v0.2.0-rc.1 v0.1.0-test2
-picks "a real release is newer than its own rc" v0.1.0 --pre v0.1.0-rc.10 v0.1.0
-picks "with --pre too, a newer real one wins" v0.10.0 --pre v0.9.0 v0.10.0 v0.2.0-rc.1
-picks "tags in another form are left out" v0.1.0 --pre nightly v1.0 v1.0.0-rc1 v01.0.0 v1.0.0-beta.1 v0.1.0
+picks "an old test version installs if there is nothing else" v0.1.0-test2 v0.1.0-test2 v0.1.0-test1
+picks "a plain version is newer than the old tests" v0.1.0 v0.1.0-test2 v0.1.0
+picks "a pre-release installs before 1.0.0" v0.1.1 v0.1.1 v0.1.0-test2
+picks "versions are sorted by number" v0.1.10 v0.1.2 v0.1.10 v0.1.1
+picks "also in the middle number" v0.10.0 v0.9.0 v0.10.0 v0.1.10
+picks "a newer pre-release wins over a real one before 1.0.0" v0.1.2 v0.1.2 +v0.1.1
+picks "a real one wins if it is newer" v0.1.2 v0.1.1 +v0.1.2
+picks "from 1.0.0 on, a real release installs" v1.1.0 v0.10.0 +v1.0.0 +v1.1.0
+picks "and a pre-release does not" v1.0.0 v2.0.0 v1.1.0 +v1.0.0 v0.10.0
+picks "not even if it is the only one from 1.0.0 on" v0.10.0 v1.0.0 v0.10.0
+picks "tags in another form are left out" v0.1.0 +nightly +v3.0 +v3.0.0-rc.1 +v03.0.0 v0.3.0-rc.1 v0.3.0-test1 v0.1.0
 
-releases v0.1.0-rc.1
+releases v0.1.1
 works "the app installs on Linux" linux "Linux x86_64"
-has "in the right place" linux/.local/opt/sharelink-app/sharelink_app "app v0.1.0-rc.1"
+has "in the right place" linux/.local/opt/sharelink-app/sharelink_app "app v0.1.1"
 has "with a menu entry" linux/.local/share/applications/sharelink.desktop "Exec=\"$WORK/linux/.local/opt/sharelink-app/sharelink_app\""
-releases v0.1.0-rc.2 v0.1.0-rc.1
+releases v0.1.2 v0.1.1
 works "it updates" linux "Linux x86_64"
-has "to the newest version" linux/.local/opt/sharelink-app/sharelink_app "app v0.1.0-rc.2"
+has "to the newest version" linux/.local/opt/sharelink-app/sharelink_app "app v0.1.2"
 works "the command-line tool installs" linux "Linux x86_64" --cli
-has "and is the right one" linux/.local/bin/sharelink "v0.1.0-rc.2"
-SHARELINK_VERSION=v0.1.0-rc.1 works "a chosen version installs" chosen "Linux x86_64"
-has "and is that version" chosen/.local/opt/sharelink-app/sharelink_app "app v0.1.0-rc.1"
+has "and is the right one" linux/.local/bin/sharelink "v0.1.2"
+SHARELINK_VERSION=v0.1.1 works "a chosen version installs" chosen "Linux x86_64"
+has "and is that version" chosen/.local/opt/sharelink-app/sharelink_app "app v0.1.1"
 if [ -w /Applications ]; then echo "SKIP  macOS: this computer has a real /Applications"; else
   works "the app installs on macOS" mac "Darwin arm64"
-  has "in the user's folder if the shared one is closed" mac/Applications/sharelink_app.app/program "app v0.1.0-rc.2"
+  has "in the user's folder if the shared one is closed" mac/Applications/sharelink_app.app/program "app v0.1.2"
 fi
 clean
 
@@ -116,21 +122,21 @@ echo mine > "$WORK/taken/.local/opt/sharelink-app/notes"
 refuses "another folder with that name is kept" "is not Sharelink" taken "Linux x86_64"
 has "with its files" taken/.local/opt/sharelink-app/notes mine
 
-echo x >> "$WEB/v0.1.0-rc.2/sharelink-app-linux.tar.gz"
+echo x >> "$WEB/v0.1.2/sharelink-app-linux.tar.gz"
 refuses "a changed download is refused" "does not match its checksum" linux "Linux x86_64"
-has "and the old version still there" linux/.local/opt/sharelink-app/sharelink_app "app v0.1.0-rc.2"
+has "and the old version still there" linux/.local/opt/sharelink-app/sharelink_app "app v0.1.2"
 refuses "also at the first install" "does not match its checksum" fresh "Linux x86_64"
 if [ -e "$WORK/fresh/.local/opt/sharelink-app" ]; then flunk "and nothing is installed"; else pass "and nothing is installed"; fi
-echo "$(printf '%064d' 0)  other-sharelink-app-linux.tar.gz" > "$WEB/v0.1.0-rc.2/SHA256SUMS"
+echo "$(printf '%064d' 0)  other-sharelink-app-linux.tar.gz" > "$WEB/v0.1.2/SHA256SUMS"
 refuses "a missing checksum is refused" "no checksum for" fresh "Linux x86_64"
-rm "$WEB/v0.1.0-rc.2/SHA256SUMS"
+rm "$WEB/v0.1.2/SHA256SUMS"
 refuses "a missing list is refused" "no list of checksums" fresh "Linux x86_64"
 printf '[\n\n]\n' > "$WEB/releases"
 refuses "without a release it says so" "no release yet" fresh "Linux x86_64"
 clean
 
 # A download of the script that breaks off must run nothing.
-releases v0.1.0-rc.1
+releases v0.1.1
 head -c $(($(wc -c < install.sh) - 12)) install.sh > "$WORK/part.sh"
 HOME="$WORK/part" SYSTEM="Linux x86_64" PATH="$WORK/bin:$PATH" sh "$WORK/part.sh" > "$WORK/log" 2>&1
 if [ -e "$WORK/part" ]; then flunk "half a script does nothing"; else pass "half a script does nothing"; fi

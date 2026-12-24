@@ -1,9 +1,9 @@
 //! Which build this is. `build.rs` sets it.
 
-/// For example `0.1.0-rc.1`, or `0.1.0-dev` for a build without a version tag.
+/// For example `0.1.1`, or `0.1.1-dev` for a build without a version tag.
 pub const VERSION: &str = env!("SHARELINK_VERSION");
 
-/// The same with the commit, for example `0.1.0-rc.1 (build 1234567)`.
+/// The same with the commit, for example `0.1.1 (build 1234567)`.
 pub const VERSION_TEXT: &str = concat!(
     env!("SHARELINK_VERSION"),
     " (build ",

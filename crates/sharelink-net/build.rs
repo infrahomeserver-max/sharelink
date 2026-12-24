@@ -29,11 +29,7 @@ fn main() {
         }
         Err(_) => (format!("{core}-dev"), commit_here(&root)),
     };
-    let rest = version.strip_prefix(core);
-    let number = |rc: &str| !rc.is_empty() && rc.bytes().all(|b| b.is_ascii_digit());
-    let fits = rest.is_some_and(|rest| {
-        rest.is_empty() || rest == "-dev" || rest.strip_prefix("-rc.").is_some_and(number)
-    });
+    let fits = version == core || version == format!("{core}-dev");
     assert!(fits, "build-version has {version}, but Cargo.toml {core}");
     assert!(!commit.is_empty(), "build-version has no commit");
 

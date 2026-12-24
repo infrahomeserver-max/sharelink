@@ -215,7 +215,7 @@ impl AppEngine {
         self.engine.id().to_string()
     }
 
-    /// For example `0.1.0-rc.1 (build 1234567)`.
+    /// For example `0.1.1 (build 1234567)`.
     #[frb(sync)]
     pub fn version(&self) -> String {
         sharelink_net::VERSION_TEXT.into()

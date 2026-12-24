@@ -2299,7 +2299,7 @@ class AppEngineImpl extends RustOpaque implements AppEngine {
   Future<List<String>> unsentPaths() =>
       RustLib.instance.api.crateApiEngineAppEngineUnsentPaths(that: this);
 
-  /// For example `0.1.0-rc.1 (build 1234567)`.
+  /// For example `0.1.1 (build 1234567)`.
   String version() =>
       RustLib.instance.api.crateApiEngineAppEngineVersion(that: this);
 }

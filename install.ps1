@@ -3,8 +3,8 @@
 #
 #   irm https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.ps1 | iex
 #
-# This installs the newest finished release. Until there is one, it installs the newest test version,
-# and says so. For the newest version even if it is a test version, first set $env:SHARELINK_PRE = 1.
+# This installs the newest release. Until version 1.0.0, that may be one that GitHub marks as a
+# pre-release. From then on, those are left out.
 # For a certain version, first set $env:SHARELINK_VERSION to its tag.
 # The download is compared with the release's SHA256SUMS before it is unpacked. That finds damaged
 # and swapped files. It does not prove who made them: the builds are not signed yet.
@@ -32,34 +32,32 @@
 
     $tag = $env:SHARELINK_VERSION
     if (-not $tag) {
-        # GitHub's address for the "latest" release leaves out test versions, so this asks for the list.
+        # GitHub's address for the "latest" release leaves out pre-releases, so this asks for the list.
         $releases = Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$repo/releases?per_page=100"
-        $number = '(0|[1-9][0-9]*)'
-        $form = "^v($number\.$number\.$number)(?:-(rc\.|test)$number)?$"
+        $number = '(?:0|[1-9][0-9]*)'
         $versions = @(foreach ($release in $releases) {
-            if ($release.tag_name -cmatch $form) {
-                # The first tests were called -testN. Sorted as plain semantic versions, those would
-                # come after every rc.
-                $kind = if (-not $Matches[5]) { 2 } elseif ($Matches[5] -eq 'rc.') { 1 } else { 0 }
-                [pscustomobject]@{
-                    Tag = $release.tag_name; Core = [version]$Matches[1]; Kind = $kind; Number = [long]$Matches[6]
+            $name = $release.tag_name
+            if ($name -cmatch "^v($number\.$number\.$number)$") {
+                $core = [version]$Matches[1]
+                if ($core.Major -eq 0 -or -not $release.prerelease) {
+                    [pscustomobject]@{ Tag = $name; Core = $core; Kind = 1; Number = 0 }
                 }
+            } elseif ($name -cmatch "^v0\.1\.0-test($number)$") {
+                # The first tests, which come before v0.1.0.
+                [pscustomobject]@{ Tag = $name; Core = [version]'0.1.0'; Kind = 0; Number = [long]$Matches[1] }
             }
         })
         $versions = @($versions | Sort-Object Core, Kind, Number)
-        $real = @($versions | Where-Object { $_.Kind -eq 2 })
-        if ($real.Count -gt 0 -and -not $env:SHARELINK_PRE) { $versions = $real }
         if ($versions.Count -eq 0) { throw 'There is no Sharelink release yet.' }
         $tag = $versions[-1].Tag
     }
     if ($tag -notmatch '^[A-Za-z0-9.-]+$') { throw "$tag is not a version." }
-    if ($tag -match '-') { Write-Host "$tag is a test version" }
 
     # In the same folder, so that putting the new version in place is only a rename.
     $temp = Join-Path $folder ('.sharelink-install-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $temp | Out-Null
     try {
-        Write-Host "Downloading $file, version $tag"
+        Write-Host "Installing Sharelink $tag ($file)"
         $from = "https://github.com/$repo/releases/download/$tag"
         $zip = Join-Path $temp $file
         $sums = Join-Path $temp 'SHA256SUMS'
@@ -101,6 +99,6 @@
     $shortcut.WorkingDirectory = $installed
     $shortcut.Save()
 
-    Write-Host "Installed $installed"
+    Write-Host "Installed Sharelink $tag in $installed"
     Write-Host 'Start Sharelink from the Start menu. If Windows Firewall asks, allow private networks.'
 }

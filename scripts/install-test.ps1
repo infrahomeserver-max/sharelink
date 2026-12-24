@@ -22,8 +22,11 @@ function Release([string]$tag) {
     Compress-Archive -Path $app -DestinationPath $zip
     Set-Content (Join-Path $folder 'SHA256SUMS') "$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower())  $file"
 }
-function Releases([string[]]$tags) {
-    $items = @($tags | ForEach-Object { '{"tag_name": "' + $_ + '"}' })
+function Releases([string[]]$tags) { # a + before a tag marks a real release
+    $items = @($tags | ForEach-Object {
+        $pre = if ($_.StartsWith('+')) { 'false' } else { 'true' }
+        '{"tag_name": "' + $_.TrimStart('+') + '", "prerelease": ' + $pre + '}'
+    })
     Set-Content (Join-Path $work 'releases.json') ('[' + ($items -join ',') + ']')
 }
 function Check([string]$what, [bool]$good) {
@@ -41,8 +44,7 @@ function Refused([string]$words) {
 New-Item -ItemType Directory $work | Out-Null
 $env:LOCALAPPDATA = Join-Path $work 'local'
 $env:SHARELINK_VERSION = $null
-$env:SHARELINK_PRE = $null
-$all = 'v0.1.0-test2', 'v0.1.0-rc.2', 'v0.1.0-rc.10', 'v0.1.0', 'v0.2.0-rc.1', 'v0.10.0'
+$all = 'v0.1.0-test2', 'v0.1.1', 'v0.1.2', 'v0.1.10', 'v1.0.0', 'v1.1.0'
 foreach ($tag in $all) { Release $tag }
 
 Set-Content (Join-Path $work 'releases.json') '[]'
@@ -50,25 +52,23 @@ Check 'without a release it says so' (Refused 'no Sharelink release yet')
 Releases 'v0.1.0-test2'
 Install
 Check 'an old test version installs if there is nothing else' (Installed 'v0.1.0-test2')
-Releases 'v0.1.0-test2', 'v0.1.0-rc.10', 'v0.1.0-rc.2'
+Releases 'v0.1.0-test2', 'v0.1.1'
 Install
-Check 'then the newest rc, by number' (Installed 'v0.1.0-rc.10')
-Releases 'v0.2.0-rc.1', 'v0.1.0', 'v0.1.0-rc.10', 'v0.1.0-test2', 'nightly'
+Check 'a plain version is newer than the old tests' (Installed 'v0.1.1')
+Releases 'v0.1.2', 'v0.1.10', '+v0.1.1', 'v0.2.0-rc.1', 'v01.0.0', 'nightly'
 Install
-Check 'a real release is preferred once there is one' (Installed 'v0.1.0')
-$env:SHARELINK_PRE = '1'
+Check 'the newest by number, pre-release or not' (Installed 'v0.1.10')
+Releases 'v1.1.0', '+v1.0.0', 'v0.1.10'
 Install
-Check 'a test version installs when asked for' (Installed 'v0.2.0-rc.1')
-Releases 'v0.10.0', 'v0.2.0-rc.1'
-Install
-Check 'but not if a real one is newer' (Installed 'v0.10.0')
-$env:SHARELINK_VERSION = 'v0.1.0'
-Install
-Check 'a chosen version installs' (Installed 'v0.1.0')
-Add-Content (Join-Path $work "v0.2.0-rc.1\$file") 'x'
-$env:SHARELINK_VERSION = 'v0.2.0-rc.1'
+Check 'from 1.0.0 on, only a real release' (Installed 'v1.0.0')
+$env:SHARELINK_VERSION = 'v0.1.1'
+$said = Install 6>&1 | Out-String
+Check 'a chosen version installs' (Installed 'v0.1.1')
+Check 'and it says which' ($said -match 'Installing Sharelink v0\.1\.1 ')
+Add-Content (Join-Path $work "v0.1.2\$file") 'x'
+$env:SHARELINK_VERSION = 'v0.1.2'
 Check 'a changed download is refused' (Refused 'does not match its checksum')
-Check 'and the old version is still there' (Installed 'v0.1.0')
+Check 'and the old version is still there' (Installed 'v0.1.1')
 
 Remove-Item -Recurse -Force $work
 if ($failed) { exit 1 }

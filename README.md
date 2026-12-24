@@ -4,7 +4,7 @@
 
 Sharelink runs on **Linux, Windows, macOS and Android**. There is an app for all four, and a command-line tool for the three desktop systems.
 
-> **Status: early test version (0.1.0).** Automated tests pass on Linux, Windows and macOS, and the app starts on all three and in an Android emulator. It has not been tried on real phones or between real computers yet, and its security has not been independently reviewed. Do not rely on it for sensitive files.
+> **Status: early test version (0.1.x).** Automated tests pass on Linux, Windows and macOS, and the app starts on all three and in an Android emulator. It has not been tried on real phones or between real computers yet, and its security has not been independently reviewed. Do not rely on it for sensitive files.
 
 ## Highlights
 
@@ -48,7 +48,8 @@ irm https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install
 curl -fsSL https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.sh | sh -s -- --cli
 ```
 
-- **Test versions** have `-rc.` in their number, such as `v0.1.0-rc.1`. The commands install the newest finished release. Until there is one, they install the newest test version and say so. To get test versions later too, end the command with `| sh -s -- --pre` on Linux and macOS, or first run `$env:SHARELINK_PRE = 1` in PowerShell.
+- **Every version before 1.0.0 is a test version.** The commands install the newest one, also if GitHub marks it "Pre-release", and say which it is. From 1.0.0 on, they leave pre-releases out.
+- **For a certain version**, such as `v0.1.1`, end the command with `| SHARELINK_VERSION=v0.1.1 sh` on Linux and macOS, or first run `$env:SHARELINK_VERSION = 'v0.1.1'` in PowerShell.
 - **The scripts check the download** against the release's `SHA256SUMS`, and stop if it does not match. This finds damaged and swapped files. It cannot prove who made them, because the builds are not signed yet.
 - **Windows and macOS do not show their usual warning** about unsigned programs for files that a script downloads. If you want to see it, download by hand.
 - **You can read them first:** [install.sh](install.sh) and [install.ps1](install.ps1). They are new, and have not been tried on a real Mac or Windows computer yet.
@@ -377,16 +378,17 @@ cd app && flutter test
 
 **Where things are:** `crates/` has the Rust core and the command-line tool, `app/` the Flutter app, `scripts/` the checks and measurements, and `docs/` the design.
 
-### Publish a test version
+### Publish a version
 
-For maintainers. Once CI is green for the latest commit, tag it. Tags are [semantic versions](https://semver.org): `v0.1.0-rc.1`, `v0.1.0-rc.2` and so on for test versions, then `v0.1.0` for the real release. The part before `-rc.` must match the version in `Cargo.toml` and `app/pubspec.yaml`. Use a new number after `-rc.` each time, and never move a tag.
+For maintainers. Set the new version in `Cargo.toml` and `app/pubspec.yaml`, where the number after the `+` must grow too, and run `cargo update --workspace`. Once CI is green for that commit, tag it. A tag is `v` and that version, such as `v0.1.1`, with nothing after it. Use a new version each time, and never move a tag.
 
 ```bash
-git tag v<version>-rc.<number>
-git push origin v<version>-rc.<number>
+bash scripts/release.sh check v<version>
+git tag v<version>
+bash scripts/push-tag.sh v<version>
 ```
 
-CI then builds and tests everything again, and puts the builds on the Releases page as a pre-release. For a real version it only prepares a draft, which the owner publishes. The first two test versions have older names, `v0.1.0-test1` and `v0.1.0-test2`.
+CI then builds and tests everything again, and puts the builds on the Releases page as a pre-release. The owner marks a real release there by hand. The first two versions have older names, `v0.1.0-test1` and `v0.1.0-test2`.
 
 ## Plans
 

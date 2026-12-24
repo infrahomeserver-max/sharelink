@@ -102,7 +102,7 @@ class FakeEngine implements AppEngine {
   }
 
   @override
-  String version() => '0.1.0-rc.1 (build 1234567)';
+  String version() => '0.1.1 (build 1234567)';
 
   @override
   String sourceUrl() => 'https://example.com/source';
@@ -462,7 +462,7 @@ void main() {
         return null;
       },
     );
-    const version = 'Sharelink 0.1.0-rc.1 (build 1234567)';
+    const version = 'Sharelink 0.1.1 (build 1234567)';
     final engine = await open(tester, paired: []);
     expect(find.text(version), findsOneWidget);
     await tester.tap(find.byTooltip('Settings'));

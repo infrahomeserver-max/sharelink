@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: ["**"]
-    # Real versions, and test versions such as v0.1.0-rc.1. scripts/release.sh checks them exactly.
-    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"]
+    # Only versions such as v0.1.1. scripts/release.sh checks them exactly.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
     # Documents do not need the builds, and macOS minutes are expensive.
     paths-ignore: ["**.md"]
   workflow_dispatch:
@@ -268,7 +268,7 @@ jobs:
         if: matrix.name == 'macos'
         run: bash ../scripts/desktop-smoke.sh build/macos/Build/Products/Release/sharelink_app.app/Contents/MacOS/sharelink_app
 
-  # Only for a version tag such as v0.1.0-rc.1, and only if everything above passed.
+  # Only for a version tag such as v0.1.1, and only if everything above passed.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [dependencies, test, android, desktop]
@@ -288,5 +288,5 @@ jobs:
           persist-credentials: false
       - name: Get the builds
         run: gh run download "$GITHUB_RUN_ID" --dir "$RUNNER_TEMP/builds"
-      - name: Publish a test release, or prepare a real one as a draft
+      - name: Publish as a pre-release
         run: bash scripts/release.sh publish "$GITHUB_REF_NAME" "$RUNNER_TEMP/builds"

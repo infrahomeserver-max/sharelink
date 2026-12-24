@@ -169,7 +169,7 @@ class AppState extends ChangeNotifier {
     return openPage?.call(url) ?? engine.openPage(url: url);
   }
 
-  /// For example "Sharelink 0.1.0-rc.1 (build 1234567)".
+  /// For example "Sharelink 0.1.1 (build 1234567)".
   late final String version = 'Sharelink ${engine.version()}';
 
   /// Copies the files that another app shared with this one, and returns the

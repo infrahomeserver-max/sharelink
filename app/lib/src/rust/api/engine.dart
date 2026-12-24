@@ -90,7 +90,7 @@ abstract class AppEngine implements RustOpaqueInterface {
   /// The files still needed for sending, also after a restart.
   Future<List<String>> unsentPaths();
 
-  /// For example `0.1.0-rc.1 (build 1234567)`.
+  /// For example `0.1.1 (build 1234567)`.
   String version();
 }
 

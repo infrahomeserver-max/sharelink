@@ -21,15 +21,15 @@ core=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
 commit=$(git rev-parse --short=7 HEAD)
 
 export GITHUB_REF_TYPE=tag
-for version in "$core-rc.7" "$core"; do
-  export GITHUB_REF_NAME="v$version"
-  bash scripts/build-version.sh > "$LOG" || { cat "$LOG"; FAILED=1; }
-  says "a build for v$version" "$version (build $commit)"
-  bash scripts/build-version.sh check target/debug/sharelink || FAILED=1
-done
+export GITHUB_REF_NAME="v$core"
+bash scripts/build-version.sh > "$LOG" || { cat "$LOG"; FAILED=1; }
+says "a build for v$core" "$core (build $commit)"
+bash scripts/build-version.sh check target/debug/sharelink || FAILED=1
 
-export GITHUB_REF_NAME=v9.9.9-rc.1
-if bash scripts/build-version.sh > "$LOG"; then echo "FAIL  a wrong tag is refused"; FAILED=1; else echo "PASS  a wrong tag is refused"; fi
+for tag in v9.9.9 "v$core-rc.1"; do
+  export GITHUB_REF_NAME="$tag"
+  if bash scripts/build-version.sh > "$LOG"; then echo "FAIL  tag $tag is refused"; FAILED=1; else echo "PASS  tag $tag is refused"; fi
+done
 printf '9.9.9\t1234567\n' > build-version
 if bash scripts/build-version.sh check target/debug/sharelink > "$LOG"; then
   echo "FAIL  a build without its version is refused"; FAILED=1
