@@ -24,17 +24,40 @@ if ! grep -qx smoke <<< "$(emulator -list-avds)"; then
   echo "FAIL  the emulator does not find the virtual device"
   exit 1
 fi
-# All of GitHub's 4 processors, since drawing the screen without a graphics card is slow.
-emulator -avd smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
-  -cores 4 -memory 4096 > emulator.log 2>&1 &
-trap 'kill %1 2>/dev/null || true' EXIT
+EMULATOR=
+trap 'if [ -n "$EMULATOR" ]; then kill "$EMULATOR" 2>/dev/null || true; fi' EXIT
 
-if ! timeout 400 bash -c 'adb wait-for-device
-  until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'; then
-  echo "FAIL  the emulator did not start"
-  tail -30 emulator.log
+# Starts the emulator like a new phone, without anything from an earlier start.
+boot() {
+  # All of GitHub's 4 processors, since drawing the screen without a graphics card is slow.
+  emulator -avd smoke -wipe-data -no-window -no-audio -no-boot-anim -no-snapshot \
+    -gpu swiftshader_indirect -cores 4 -memory 4096 > emulator.log 2>&1 &
+  EMULATOR=$!
+  if ! timeout 400 bash -c 'adb wait-for-device
+    until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'; then
+    echo "FAIL  the emulator did not start"
+    tail -30 emulator.log
+    exit 1
+  fi
+  # On GitHub's slow machine, Android can say that its own System UI does not respond, and that
+  # covers the app. If the app itself crashes, its screen is missing, which still fails below.
+  adb shell settings put global hide_error_dialogs 1
+}
+
+shut_down() {
+  kill "$EMULATOR"
+  for _ in $(seq 60); do
+    if ! kill -0 "$EMULATOR" 2>/dev/null; then
+      EMULATOR=
+      # Forgets the old emulator, so that nothing waits for it.
+      adb kill-server
+      return
+    fi
+    sleep 1
+  done
+  echo "FAIL  the emulator did not stop"
   exit 1
-fi
+}
 
 expect() { # expect <text on the screen> <what it proves>
   for _ in $(seq 40); do
@@ -55,6 +78,8 @@ expect() { # expect <text on the screen> <what it proves>
 explain() {
   echo "--- last answer of the screen reader"
   echo "${screen:0:3000}"
+  echo "--- steps of the start"
+  steps
   echo "--- window in front, and load"
   adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'
   adb shell uptime
@@ -77,12 +102,20 @@ explain() {
   echo
 }
 
-# On GitHub's slow machine, Android can say that its own System UI does not respond, and that
-# covers the app. If the app itself crashes, its screen is missing, which still fails below.
-adb shell settings put global hide_error_dialogs 1
-adb install "$APK"
-adb shell am start -W -n "$APP/.MainActivity"
-expect "Pair your first device" "the app starts"
+# How long each step of the start took, from the app's own log.
+steps() { adb logcat -d -s flutter:I | grep -o 'Sharelink start .*' || echo "no steps in the log"; }
+
+# The very first start once failed in CI, with the same app that passed before and after. Only a
+# new phone shows that: later starts are faster. Each failure ends the check, and nothing is tried
+# again. The last phone is used for the rest.
+for phone in 1 2 3; do
+  if [ "$phone" != 1 ]; then shut_down; fi
+  boot
+  adb install "$APK"
+  adb shell am start -W -n "$APP/.MainActivity"
+  expect "Pair your first device" "the app starts on new phone $phone of 3"
+  steps
+done
 
 # Another app must not get the app to send its own private files.
 adb shell am start -W -n "$APP/.MainActivity" -a android.intent.action.SEND -t text/plain \
@@ -112,7 +145,7 @@ key_is_sealed "and encrypts it"
 restart "echo damaged"
 expect "needs to be paired again" "an unreadable key is explained"
 
-# The first start once failed in CI, and passed the time before.
+# A new key and new settings each time, on a phone that has been running for a while.
 for run in 1 2 3 4 5; do
   adb shell pm clear "$APP" > /dev/null
   adb shell am start -W -n "$APP/.MainActivity" > /dev/null
