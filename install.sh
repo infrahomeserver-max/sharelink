@@ -3,7 +3,11 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.sh | sh
 #   ... | sh -s -- --cli                    the command-line tool instead of the app
+#   ... | sh -s -- --pre                    the newest version, even if it is a test version
 #   ... | SHARELINK_VERSION=<tag> sh        a certain version instead of the newest
+#
+# Without --pre, it installs the newest finished release. Until there is one, it installs the newest
+# test version, and says so.
 #
 # Every download is compared with the release's SHA256SUMS before anything is unpacked. That finds
 # damaged and swapped files. It does not prove who made them: the builds are not signed yet.
@@ -34,19 +38,35 @@ replace() { # replace <new> <installed>
   fi
 }
 
-newest() {
-  download "https://api.github.com/repos/$REPO/releases?per_page=1" "$TMP/releases" ||
+# Turns tags into "major minor patch kind number tag", lowest version first. The kind is 2 for a real
+# release, 1 for -rc.N and 0 for the first tests, called -testN. Sorted as plain semantic versions,
+# those would come after every rc. Other tags are left out.
+sort_versions() {
+  n='(0|[1-9][0-9]*)'
+  sed -nE -e "s/^v$n\.$n\.$n\$/\1 \2 \3 2 0 &/p" \
+    -e "s/^v$n\.$n\.$n-rc\.$n\$/\1 \2 \3 1 \4 &/p" \
+    -e "s/^v$n\.$n\.$n-test$n\$/\1 \2 \3 0 \4 &/p" |
+    sort -k 1,1n -k 2,2n -k 3,3n -k 4,4n -k 5,5n
+}
+
+newest() { # newest <yes: also test versions>
+  # GitHub's address for the "latest" release leaves out test versions, so this asks for the list.
+  download "https://api.github.com/repos/$REPO/releases?per_page=100" "$TMP/releases" ||
     fail "could not ask GitHub for the newest version"
-  grep -o '"tag_name": *"[^"]*"' "$TMP/releases" | head -n 1 | cut -d '"' -f 4
+  grep -o '"tag_name": *"[^"]*"' "$TMP/releases" | cut -d '"' -f 4 | sort_versions |
+    awk -v pre="$1" '{ any = $6 } $4 == 2 { real = $6 } END { print (pre == "yes" || real == "") ? any : real }'
 }
 
 main() {
   what=app
-  case "${1:-}" in
-    '') ;;
-    --cli) what=cli ;;
-    *) fail "unknown option $1. The only one is --cli" ;;
-  esac
+  pre=no
+  for option; do
+    case "$option" in
+      --cli) what=cli ;;
+      --pre) pre=yes ;;
+      *) fail "unknown option $option. There are --cli and --pre" ;;
+    esac
+  done
   [ "$(id -u)" != 0 ] || fail "run it as your normal user, without sudo"
   command -v curl > /dev/null || fail "it needs curl"
 
@@ -71,10 +91,11 @@ main() {
   trap 'rm -rf "$TMP"' EXIT
   trap 'exit 1' HUP INT TERM
 
-  tag=${SHARELINK_VERSION:-$(newest)}
+  tag=${SHARELINK_VERSION:-$(newest "$pre")}
   [ -n "$tag" ] || fail "there is no release yet"
   case "$tag" in
     *[!A-Za-z0-9.-]*) fail "$tag is not a version" ;;
+    *-*) echo "$tag is a test version" ;;
   esac
 
   echo "Downloading $file, version $tag"

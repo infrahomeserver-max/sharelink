@@ -48,6 +48,7 @@ irm https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install
 curl -fsSL https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.sh | sh -s -- --cli
 ```
 
+- **Test versions** have `-rc.` in their number, such as `v0.1.0-rc.1`. The commands install the newest finished release. Until there is one, they install the newest test version and say so. To get test versions later too, end the command with `| sh -s -- --pre` on Linux and macOS, or first run `$env:SHARELINK_PRE = 1` in PowerShell.
 - **The scripts check the download** against the release's `SHA256SUMS`, and stop if it does not match. This finds damaged and swapped files. It cannot prove who made them, because the builds are not signed yet.
 - **Windows and macOS do not show their usual warning** about unsigned programs for files that a script downloads. If you want to see it, download by hand.
 - **You can read them first:** [install.sh](install.sh) and [install.ps1](install.ps1). They are new, and have not been tried on a real Mac or Windows computer yet.
@@ -378,14 +379,14 @@ cd app && flutter test
 
 ### Publish a test version
 
-For maintainers. Once CI is green for the latest commit, tag it. The number must match the version in `Cargo.toml` and `app/pubspec.yaml`. Use a new number after `-test` each time, and never move a tag.
+For maintainers. Once CI is green for the latest commit, tag it. Tags are [semantic versions](https://semver.org): `v0.1.0-rc.1`, `v0.1.0-rc.2` and so on for test versions, then `v0.1.0` for the real release. The part before `-rc.` must match the version in `Cargo.toml` and `app/pubspec.yaml`. Use a new number after `-rc.` each time, and never move a tag.
 
 ```bash
-git tag v<version>-test<number>
-git push origin v<version>-test<number>
+git tag v<version>-rc.<number>
+git push origin v<version>-rc.<number>
 ```
 
-CI then builds and tests everything again, and puts the builds on the Releases page.
+CI then builds and tests everything again, and puts the builds on the Releases page as a pre-release. For a real version it only prepares a draft, which the owner publishes. The first two test versions have older names, `v0.1.0-test1` and `v0.1.0-test2`.
 
 ## Plans
 

@@ -12,7 +12,7 @@ The owner approved these, in this order. A batch starts once CI is green for the
 
 1. The finished transfer that stays "active" on Android, and transfer speed.
 2. Transfer screen and look: progress, main screen, online status, history, showing files in their folder. Also a "connected via" label on device cards and active transfers, with a sheet that explains it. It follows a change of path without restarting the transfer. Addresses in it are local only and are never logged at the default level.
-3. Devices and settings: renaming, removing for real, more settings, the option for local network connections, update check.
+3. Devices and settings: renaming, removing for real, more settings, the option for local network connections, update check, and an icon for the other device's system (optional platform field in `Hello`). The update check compares semantic versions, and offers a test version only to those who run one or chose to get them. A test build has the version 0.1.0 inside, without `-rc.N`, so CI must first build the tag into the app.
 4. Android file picker, and an app icon of our own.
 
 New dependencies, new network hosts, and changes to the messages or to pairing still need a yes each. iOS is not approved.

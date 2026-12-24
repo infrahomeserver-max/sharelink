@@ -43,5 +43,12 @@ Small decisions made without asking, one line each.
 - 2026-12-24: The history keeps 5,000 entries instead of 200, each with the other device's ID and the path of the first received file. The type filter goes by the file name's ending. Both "Clear finished" and "Clear history" ask first.
 - 2026-12-24: "Show in folder" selects the file and never opens it. On Android it opens the folder Downloads/Sharelink, since Android may have saved the file under another name.
 - 2026-12-24: A device counts as online while discovery sees it or a transfer with it runs. "Last seen" shows a time or a date, not "5 minutes ago", so it stays right without redrawing.
+- 2026-12-24 (owner): Tags are semantic versions: `v0.1.0-rc.1`, `v0.1.0-rc.2` and so on for test versions, `v0.1.0` for real releases, which only the owner tags. This replaces `-testN`. The tags `v0.1.0-test1` and `v0.1.0-test2` stay as they are.
+- 2026-12-24 (owner): The install scripts take the newest real release once there is one, and test versions only when asked (`--pre`, or `SHARELINK_PRE` on Windows).
+- 2026-12-24: Until there is a real release, the install scripts install the newest test version and say so, so that the commands in the README keep working. If a real release is newer than every test version, it is also the one that `--pre` installs.
+- 2026-12-24 (owner): The update check never offers a test version to someone on a real version, unless they choose that. Versions are compared by the rules of semantic versioning.
+- 2026-12-24: The old `-testN` tags count as older than every `-rc.N` of the same version. Plain semantic versioning sorts "test" after "rc", which would offer the old builds forever.
+- 2026-12-24: A tag for a real version makes only a draft release, which the owner publishes. This replaces the rule that such tags are refused.
+- 2026-12-24 (owner): Devices may send their platform in an optional field of `Hello`, next to the name. Only the four known values are accepted. Anything else shows a neutral icon.
 - 2026-12-24: `scripts/check-all.sh` runs the Rust and the app checks at the same time, after the code generator, which changes files.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.

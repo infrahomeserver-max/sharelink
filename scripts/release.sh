@@ -1,5 +1,6 @@
 #!/bin/bash
-# Publishes test builds on GitHub's Releases page. Runs in CI, for version tags only.
+# Puts builds on GitHub's Releases page: v0.1.0-rc.1 as a pre-release, v0.1.0 as a draft for the
+# owner. Runs in CI, for version tags only.
 # Usage: release.sh check <tag>              checks that the tag fits the version numbers
 #        release.sh publish <tag> <folder>   publishes the builds found in the folder
 set -euo pipefail
@@ -18,16 +19,22 @@ check() {
     echo "FAIL  Cargo.toml has version $core, but app/pubspec.yaml has $app"
     exit 1
   fi
-  # Only test releases for now: a real one needs signed builds.
-  if ! [[ "$1" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-test[0-9]+$ ]] || [ "${BASH_REMATCH[1]}" != "$core" ]; then
-    echo "FAIL  the tag must look like v$core-test1, not $1"
+  # Semantic versions, without leading zeros. Of the pre-releases it allows, only rc is used here.
+  local n='(0|[1-9][0-9]*)'
+  if ! [[ "$1" =~ ^v($n\.$n\.$n)(-rc\.$n)?$ ]] || [ "${BASH_REMATCH[1]}" != "$core" ]; then
+    echo "FAIL  the tag must be v$core-rc.1 (or a higher number) or v$core, not $1"
     exit 1
   fi
   echo "PASS  the tag fits version $core"
 }
 
 publish() {
-  local tag=$1 folder=$2 out file found
+  local tag=$1 folder=$2 out file found kind
+  case "$tag" in
+    *-rc.*) kind=--prerelease ;;
+    # A real release is the owner's: nobody sees a draft until the owner publishes it.
+    *) kind=--draft ;;
+  esac
   out="$folder/files"
   mkdir "$out"
   for file in "${FILES[@]}"; do
@@ -40,8 +47,12 @@ publish() {
     mv "$found" "$out/"
   done
   (cd "$out" && sha256sum "${FILES[@]}" > SHA256SUMS)
-  cat > "$folder/notes.md" << 'EOF'
-**Test version. Do not use it for sensitive files.** Its security has not been independently reviewed.
+  : > "$folder/notes.md"
+  if [ "$kind" = --prerelease ]; then
+    printf '**Test version.** ' > "$folder/notes.md"
+  fi
+  cat >> "$folder/notes.md" << 'EOF'
+**Do not use it for sensitive files.** Its security has not been independently reviewed.
 
 | System | App | Command line |
 |---|---|---|
@@ -54,7 +65,7 @@ The builds are not signed, so Windows and macOS show a warning. The README says 
 
 `SHA256SUMS` has the checksum of each file.
 EOF
-  gh release create "$tag" --verify-tag --prerelease --title "Sharelink $tag" \
+  gh release create "$tag" --verify-tag "$kind" --title "Sharelink $tag" \
     --notes-file "$folder/notes.md" "$out"/*
 }
 
