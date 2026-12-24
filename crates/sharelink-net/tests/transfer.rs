@@ -118,16 +118,32 @@ async fn a_lost_connection_resumes_where_it_stopped() {
             }
         })
     };
-    let (sent, got) = tokio::join!(
-        send(&out, a.id(), &files, quiet()),
-        receive(&inc, &dst.0, yes, on_progress)
-    );
+    // What already arrived is still read after a connection ends, and that can
+    // be the whole file. So the sender holds back the rest until then.
+    let hold: OnProgress = {
+        let (out, runtime) = (out.clone(), tokio::runtime::Handle::current());
+        Arc::new(move |p| {
+            if p.file_done >= 20 * MIB as u64 {
+                tokio::task::block_in_place(|| runtime.block_on(out.closed()));
+            }
+        })
+    };
+    // In a task of its own, since holding back stops everything in the same task.
+    let sender = {
+        let (out, id, files) = (out.clone(), a.id(), files.clone());
+        tokio::spawn(async move { send(&out, id, &files, hold).await })
+    };
+    let got = receive(&inc, &dst.0, yes, on_progress).await;
+    let sent = sender.await.unwrap();
     // A close code we do not know, as from a newer version, is a lost
     // connection, so sending again is worth it.
     assert!(matches!(sent, Err(Error::Connection(_))), "{sent:?}");
     assert!(got.is_err());
     let stored = stored.load(Ordering::SeqCst);
-    assert!(stored >= 15 * MIB as u64 && stored < 40 * MIB as u64);
+    assert!(
+        stored >= 15 * MIB as u64 && stored < 40 * MIB as u64,
+        "{stored}"
+    );
 
     let (out, inc) = link(&a, &b).await;
     let resent = Arc::new(AtomicU64::new(0));
@@ -144,6 +160,48 @@ async fn a_lost_connection_resumes_where_it_stopped() {
     sent.unwrap();
     assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
     assert_eq!(resent.load(Ordering::SeqCst), 40 * MIB as u64 - stored);
+}
+
+/// The connection ends once the whole file is here, but before the sender hears
+/// of it. That also happens much earlier with a slow disk, since what already
+/// arrived is still read after a connection ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_arrived_as_the_connection_ended_is_not_received_again() {
+    let (src, dst) = (TempDir::new(), TempDir::new());
+    let (a, b) = (node().await, node().await);
+    let (file, data) = src.file("big.bin", 5 * MIB);
+    let files = [file];
+
+    let (out, inc) = link(&a, &b).await;
+    let on_progress: OnProgress = {
+        let inc = inc.clone();
+        Arc::new(move |p| {
+            if p.file_done == p.file_size {
+                // Lets the end of the file arrive too. If it is late, the file
+                // is only saved by the second attempt, which must work as well.
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                inc.close(9u32.into(), b"simulated loss");
+            }
+        })
+    };
+    let (sent, got) = tokio::join!(
+        send(&out, a.id(), &files, quiet()),
+        receive(&inc, &dst.0, yes, on_progress)
+    );
+    assert!(sent.is_err() && got.is_err(), "{sent:?} {got:?}");
+
+    let (out, inc) = link(&a, &b).await;
+    let (sent, got) = tokio::join!(
+        send(&out, a.id(), &files, quiet()),
+        receive(&inc, &dst.0, yes, quiet())
+    );
+    sent.unwrap();
+    assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
+    let names: Vec<_> = fs::read_dir(&dst.0)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["big.bin"]);
 }
 
 /// Pauses a 40 MiB transfer from one side after 10 MiB, then sends again.

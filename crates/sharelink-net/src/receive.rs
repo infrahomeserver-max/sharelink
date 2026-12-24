@@ -120,16 +120,15 @@ impl Saver {
             self.saved(saved)?;
         }
         let small = file.size() <= MAX_BACKGROUND_SIZE;
-        let record = self.paths.len() > 1;
         let (active, finished) = (self.active.clone(), self.finished.clone());
         self.tasks.spawn_blocking(move || {
             // Released last, once the file is recorded.
             let _active = active;
             let path = file.save()?;
-            if record {
-                let mut finished = finished.lock().unwrap_or_else(PoisonError::into_inner);
-                finished.add(file_index, &path)?;
-            }
+            // A single file too: the connection can end before the sender hears
+            // that it arrived, and it is then sent again.
+            let mut finished = finished.lock().unwrap_or_else(PoisonError::into_inner);
+            finished.add(file_index, &path)?;
             Ok((file_index, path))
         });
         if small { Ok(()) } else { self.wait().await }
