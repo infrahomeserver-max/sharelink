@@ -25,6 +25,7 @@ class TransferTile extends StatelessWidget {
       TransferStatus.paused when transfer.message.isNotEmpty =>
         'Paused, since ${transfer.message}',
       TransferStatus.paused => 'Paused at $done',
+      TransferStatus.saving => '$size received. Saving in Downloads/Sharelink',
       TransferStatus.finished =>
         transfer.incoming
             ? '$size received${transfer.message}'
@@ -66,6 +67,11 @@ class TransferTile extends StatelessWidget {
         colors.surfaceContainerHighest,
         colors.onSurfaceVariant,
       ),
+      TransferStatus.saving => (
+        Icons.save_alt,
+        colors.secondaryContainer,
+        colors.onSecondaryContainer,
+      ),
       TransferStatus.running => (
         transfer.incoming ? Icons.arrow_downward : Icons.arrow_upward,
         colors.secondaryContainer,
@@ -97,7 +103,7 @@ class TransferTile extends StatelessWidget {
           onPressed: () =>
               attempt(context, () => engine.resume(transfer: number)),
         ),
-      if (transfer.active)
+      if (transfer.canCancel)
         IconButton(
           tooltip: 'Cancel ${transfer.label}',
           icon: const Icon(Icons.close),
@@ -166,11 +172,16 @@ class TransferTile extends StatelessWidget {
                 children: [
                   if (transfer.active)
                     LinearProgressIndicator(
-                      value: transfer.fraction,
+                      // How far saving is, is not known.
+                      value: transfer.status == TransferStatus.saving
+                          ? null
+                          : transfer.fraction,
                       minHeight: 6,
                       borderRadius: BorderRadius.circular(3),
                       semanticsLabel: transfer.label,
-                      color: running ? null : colors.outline,
+                      color: running || transfer.status == TransferStatus.saving
+                          ? null
+                          : colors.outline,
                     ),
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,

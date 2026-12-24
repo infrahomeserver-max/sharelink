@@ -703,6 +703,51 @@ void main() {
     expect(find.text('Choose another folder'), findsNothing);
   });
 
+  testWidgets('on Android, says that a received file is being saved', (
+    tester,
+  ) async {
+    final saved = Completer<void>();
+    final shown = <String?>[];
+    final engine = await open(
+      tester,
+      publish: (paths) => paths.isEmpty ? Future.value() : saved.future,
+      showTransferring: (text) async => shown.add(text),
+    );
+    final started = event(
+      EventKind.started,
+      number: 1,
+      peer: 'Phone',
+      text: 'a.jpg',
+      bytes: 1000,
+      incoming: true,
+    );
+    await emit(tester, engine, started);
+    await emit(tester, engine, event(EventKind.progress, number: 1, bytes: 5));
+    await emit(
+      tester,
+      engine,
+      event(EventKind.finished, number: 1, items: ['/received/a.jpg']),
+    );
+    // Everything arrived, so it must not look like it is still arriving.
+    expect(
+      find.text('1.0 kB received. Saving in Downloads/Sharelink'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('100%'), findsNothing);
+    expect(find.byTooltip('Pause a.jpg'), findsNothing);
+    expect(find.byTooltip('Cancel a.jpg'), findsNothing);
+    expect(shown, ['a.jpg from Phone'], reason: 'the phone must stay awake');
+
+    saved.complete();
+    await tester.pumpAndSettle();
+    expect(
+      find.text('1.0 kB received, in Downloads/Sharelink'),
+      findsOneWidget,
+    );
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(shown.last, null);
+  });
+
   testWidgets('fits a small phone with large text', (tester) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;

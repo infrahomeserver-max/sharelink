@@ -5,7 +5,16 @@ import 'package:flutter/foundation.dart';
 
 import 'src/rust/api/engine.dart';
 
-enum TransferStatus { running, waiting, paused, finished, failed }
+enum TransferStatus {
+  running,
+  waiting,
+  paused,
+
+  /// Everything arrived, and is being moved to where the user finds it.
+  saving,
+  finished,
+  failed,
+}
 
 class Transfer {
   Transfer(AppEvent event)
@@ -61,7 +70,10 @@ class Transfer {
     return Duration(seconds: ((total - done) / speed).ceil());
   }
 
-  bool get active =>
+  bool get active => canCancel || status == TransferStatus.saving;
+
+  /// Once everything has arrived, there is nothing left to stop.
+  bool get canCancel =>
       status == TransferStatus.running ||
       status == TransferStatus.waiting ||
       status == TransferStatus.paused;
@@ -194,7 +206,9 @@ class AppState extends ChangeNotifier {
   void _updateBackground() {
     bool any(TransferStatus status) =>
         _transfers.values.any((t) => t.status == status);
-    if (any(TransferStatus.running) || !any(TransferStatus.waiting)) {
+    if (any(TransferStatus.running) ||
+        any(TransferStatus.saving) ||
+        !any(TransferStatus.waiting)) {
       _waiting?.cancel();
       _waiting = null;
       _waitedTooLong = false;
@@ -210,6 +224,7 @@ class AppState extends ChangeNotifier {
         .where(
           (t) =>
               t.status == TransferStatus.running ||
+              t.status == TransferStatus.saving ||
               t.status == TransferStatus.waiting,
         )
         .toList();
@@ -353,6 +368,8 @@ class AppState extends ChangeNotifier {
   Future<void> _finish(Transfer transfer, List<String> paths) async {
     final publish = this.publish;
     if (transfer.incoming && publish != null) {
+      // Copying a large file takes a while.
+      transfer.interrupt(TransferStatus.saving);
       try {
         await publish(paths);
         transfer.message = ', in Downloads/Sharelink';

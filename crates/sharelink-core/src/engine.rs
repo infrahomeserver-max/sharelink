@@ -8,7 +8,7 @@ use sharelink_net::{
     Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Names, Node,
     OnProgress, OpenInvite, PairRequest, PairedDevice, SecretKey, SourceFile, answer_pairing,
     cancel, pair_by_code, pair_by_link, pause, peer_addresses, receive, refuse_unpaired,
-    temporary_name,
+    temporary_name, wait_for_sender,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -731,9 +731,23 @@ impl Engine {
         let folder = self.settings().folder;
         let result = receive(&conn, &folder, decide, on_progress).await;
 
-        let Some((key, transfer, attempt)) = *lock(&current) else {
+        let current = *lock(&current);
+        let Some((key, transfer, attempt)) = current else {
             return; // Never accepted.
         };
+        self.received(key, transfer, attempt, result);
+        // At once if receiving failed, which closed the connection.
+        wait_for_sender(&conn).await;
+    }
+
+    /// Reports how an attempt to receive a transfer ended.
+    fn received(
+        &self,
+        key: TransferKey,
+        transfer: u32,
+        attempt: u32,
+        result: std::result::Result<Vec<PathBuf>, Error>,
+    ) {
         let mut accepted = lock(&self.0.accepted);
         let Some(entry) = accepted.get_mut(&key).filter(|a| a.attempt == attempt) else {
             return; // Cancelled here, or replaced by a newer connection.

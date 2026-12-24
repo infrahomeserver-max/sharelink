@@ -13,7 +13,7 @@ pub use pair::{
     Invite, Names, OpenInvite, PairRequest, PairedDevice, answer_pairing, pair_by_code,
     pair_by_link, temporary_name,
 };
-pub use receive::{IncomingOffer, receive};
+pub use receive::{IncomingOffer, receive, wait_for_sender};
 pub use send::{SourceFile, send};
 
 use discovery::Discovery;

@@ -322,12 +322,22 @@ class MainActivity : FlutterActivity() {
         val store = getSharedPreferences("files", Context.MODE_PRIVATE)
         val waiting = store.getStringSet(WAITING, null).orEmpty() + paths
         store.edit().putStringSet(WAITING, waiting).commit()
+        var problem: Throwable? = null
         for (path in waiting) {
             val file = File(path)
-            if (file.isFile && file.startsWith(receiveFolder)) moveToDownloads(file)
+            val moved = runCatching {
+                if (file.isFile && file.startsWith(receiveFolder)) moveToDownloads(file)
+            }
+            moved.exceptionOrNull()?.let {
+                // Stays on the list for the next time. A file from an earlier transfer must not
+                // make this one look failed.
+                if (path in paths && problem == null) problem = it
+            }
+            if (moved.isFailure) continue
             val left = store.getStringSet(WAITING, null).orEmpty() - path
             store.edit().putStringSet(WAITING, left).commit()
         }
+        problem?.let { throw it }
     }
 
     private fun moveToDownloads(file: File) {

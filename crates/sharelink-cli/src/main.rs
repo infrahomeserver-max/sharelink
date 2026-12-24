@@ -5,7 +5,7 @@ use sharelink_core::{KeyError, Store, device_name, remove_old_transfers, send_un
 use sharelink_net::{
     Attempt, EndpointId, Inbound, IncomingOffer, Invite, Names, Node, OnProgress, PairRequest,
     PairedDevice, SecretKey, SourceFile, answer_pairing, pair_by_code, pair_by_link, receive,
-    refuse_unpaired, temporary_name,
+    refuse_unpaired, temporary_name, wait_for_sender,
 };
 use std::error::Error;
 use std::io::Write;
@@ -343,6 +343,7 @@ async fn receive_one(attempt: Attempt, store: &Store, folder: &Path, yes: bool) 
     for path in received? {
         println!("\nSaved {}", path.display());
     }
+    wait_for_sender(&conn).await;
     Ok(())
 }
 

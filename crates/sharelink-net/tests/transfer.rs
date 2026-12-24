@@ -424,6 +424,34 @@ async fn sending_again_replaces_a_connection_that_hangs() {
     assert!(first.await.unwrap().is_err());
 }
 
+/// The message that closes the connection can be lost, for example when the
+/// sender's Wi-Fi goes off. The files are in place, so the user must not wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn receiving_ends_even_if_the_sender_never_hangs_up() {
+    let dst = TempDir::new();
+    let (a, b) = (node().await, node().await);
+    let (out, inc) = link(&a, &b).await;
+    let sender = async {
+        let (mut tx, mut rx) = out.open_bi().await.unwrap();
+        offer(&mut tx, "empty", 0, 0).await;
+        while !matches!(hear(&mut rx).await, Some(Body::Want(_))) {}
+        let hash = blake3::hash(b"").as_bytes().to_vec();
+        let end = FileEnd {
+            file_index: 0,
+            hash,
+        };
+        say(&mut tx, Body::FileEnd(end)).await;
+        assert!(matches!(hear(&mut rx).await, Some(Body::FileDone(_))));
+        (tx, rx)
+    };
+    let both = async { tokio::join!(receive(&inc, &dst.0, yes, quiet()), sender) };
+    // Far less than the 30 seconds after which a silent connection ends.
+    let limit = std::time::Duration::from_secs(5);
+    let (got, _streams) = tokio::time::timeout(limit, both).await.expect("too slow");
+    assert_eq!(got.unwrap(), [dst.0.join("empty")]);
+    assert!(out.close_reason().is_none(), "still connected");
+}
+
 /// Small files are saved in the background. An attempt that ends meanwhile, or
 /// is dropped, must not make the next one receive them a second time.
 #[tokio::test(flavor = "multi_thread")]
