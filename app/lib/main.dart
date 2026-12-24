@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -10,62 +11,80 @@ import 'questions.dart';
 import 'send_sheet.dart';
 import 'src/rust/api/engine.dart';
 import 'src/rust/frb_generated.dart';
+import 'start_attempt.dart';
 import 'start_problem.dart';
 
 void main() => runApp(const StartScreen());
 
-/// Starts the core, and shows the error if that fails.
-class StartScreen extends StatefulWidget {
-  const StartScreen({super.key});
+// The core has no lock on its data, so there must never be two of them. These
+// also outlive an attempt that the user gave up.
+final _library = Once<void>();
+final _engine = Once<AppEngine>();
+final _app = Once<AppState>();
 
-  @override
-  State<StartScreen> createState() => _StartScreenState();
+/// Starts the core, and everything that the screens need.
+Future<AppState> startApp(StartAttempt attempt) async {
+  attempt.begin('Loading the core');
+  await _library(
+    () async => RustLib.init(externalLibrary: await _findLibrary()),
+  );
+  final state = Platform.isAndroid
+      ? await _startOnAndroid(attempt)
+      : await _startOnDesktop(attempt);
+  attempt.begin('Reading the paired devices');
+  await state.refreshDevices();
+  return state;
 }
 
-class _StartScreenState extends State<StartScreen> {
-  static bool _loaded = false;
-  late Future<AppState> _state = _start();
+/// The default would first look in a folder relative to the current one,
+/// where someone else could have put a library.
+Future<ExternalLibrary> _findLibrary() async => loadExternalLibrary(
+  const ExternalLibraryLoaderConfig(
+    stem: 'sharelink_bridge',
+    ioDirectory: null,
+    webPrefix: null,
+  ),
+);
 
-  Future<AppState> _start() async {
-    if (!_loaded) {
-      await RustLib.init(externalLibrary: await _library());
-      _loaded = true;
-    }
-    final state = Platform.isAndroid
-        ? await _startOnAndroid()
-        : AppState(
-            await AppEngine.start(),
-            openFolder: Platform.isLinux ? _openFolder : null,
-          );
-    await state.refreshDevices();
-    return state;
+Future<AppState> _startOnDesktop(StartAttempt attempt) async {
+  attempt.begin('Starting the core');
+  final engine = await _engine(AppEngine.start);
+  attempt.begin('Preparing the screens');
+  return _app(
+    () async =>
+        AppState(engine, openFolder: Platform.isLinux ? _openFolder : null),
+  );
+}
+
+Future<AppState> _startOnAndroid(StartAttempt attempt) async {
+  attempt.begin('Asking Android for the folders');
+  final files = await AndroidFiles.open();
+  // Only the time that Android takes, never the key.
+  Future<Uint8List> timed(String what, Future<Uint8List> result) async {
+    attempt.log('Android begins to $what the key');
+    final data = await result;
+    attempt.log(data.isEmpty ? 'Android could not' : 'Android is done');
+    return data;
   }
 
-  /// The default would first look in a folder relative to the current one,
-  /// where someone else could have put a library.
-  Future<ExternalLibrary> _library() async => loadExternalLibrary(
-    const ExternalLibraryLoaderConfig(
-      stem: 'sharelink_bridge',
-      ioDirectory: null,
-      webPrefix: null,
+  attempt.begin('Starting the core');
+  final engine = await _engine(
+    () => AppEngine.startSealed(
+      dataFolder: files.dataFolder,
+      seal: (key) => timed('encrypt', files.sealKey(key)),
+      open: (sealed) => timed('decrypt', files.openKey(sealed)),
     ),
   );
-
-  Future<AppState> _startOnAndroid() async {
-    final files = await AndroidFiles.open();
-    final engine = await AppEngine.startSealed(
-      dataFolder: files.dataFolder,
-      seal: files.sealKey,
-      open: files.openKey,
+  attempt.begin('Preparing the screens');
+  if (engine.settings().folder != files.receiveFolder) {
+    // The first start. The user can change the name later.
+    final settings = AppSettings(
+      name: files.deviceName,
+      folder: files.receiveFolder,
     );
-    if (engine.settings().folder != files.receiveFolder) {
-      // The first start. The user can change the name later.
-      final settings = AppSettings(
-        name: files.deviceName,
-        folder: files.receiveFolder,
-      );
-      await engine.setSettings(settings: settings);
-    }
+    await engine.setSettings(settings: settings);
+  }
+  return _app(() async {
     final state = AppState(
       engine,
       pickFiles: files.pickFiles,
@@ -78,25 +97,98 @@ class _StartScreenState extends State<StartScreen> {
     );
     files.onShared(state.loadShared);
     return state;
+  });
+}
+
+/// Opens the folder, never a file: those come from another device.
+Future<void> _openFolder(String path) async {
+  await Process.start('xdg-open', [path], mode: ProcessStartMode.detached);
+}
+
+Future<void> _deleteKey() async {
+  final files = Platform.isAndroid ? await AndroidFiles.open() : null;
+  await AppEngine.startOver(dataFolder: files?.dataFolder);
+}
+
+/// Starts the app. Shows the error if that fails, and offers to try again if
+/// it takes too long.
+class StartScreen extends StatefulWidget {
+  const StartScreen({
+    this.start = startApp,
+    this.deleteKey = _deleteKey,
+    super.key,
+  });
+
+  final Future<AppState> Function(StartAttempt attempt) start;
+  final Future<void> Function() deleteKey;
+
+  /// Far longer than a slow phone needs.
+  static const patience = Duration(seconds: 20);
+
+  @override
+  State<StartScreen> createState() => _StartScreenState();
+}
+
+class _StartScreenState extends State<StartScreen> {
+  int _attempts = 0;
+  late StartAttempt _attempt;
+  late Future<AppState> _state;
+  Timer? _timer;
+  bool _slow = false;
+
+  /// Later attempts wait for this, so that the key is never deleted while the
+  /// core runs.
+  Future<void> _deleting = Future.value();
+
+  @override
+  void initState() {
+    super.initState();
+    _begin();
   }
 
-  /// Opens the folder, never a file: those come from another device.
-  Future<void> _openFolder(String path) async {
-    await Process.start('xdg-open', [path], mode: ProcessStartMode.detached);
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _begin() {
+    final attempt = _attempt = StartAttempt(++_attempts);
+    _slow = false;
+    _timer?.cancel();
+    final timer = _timer = Timer(StartScreen.patience, () {
+      attempt.log('slow, still at: ${attempt.step}');
+      setState(() => _slow = true);
+    });
+    // It can fail before the screen listens, which still shows the error then.
+    _state = _run(attempt, timer)..ignore();
+  }
+
+  Future<AppState> _run(StartAttempt attempt, Timer timer) async {
+    try {
+      await _deleting;
+      final state = await widget.start(attempt);
+      attempt.log('Ready');
+      return state;
+    } catch (e) {
+      attempt.log('failed with ${e.runtimeType} during: ${attempt.step}');
+      rethrow;
+    } finally {
+      timer.cancel();
+    }
   }
 
   void _retry() => setState(() {
-    _state = _start();
+    _attempt.abandon();
+    _begin();
   });
 
   void _startOver() => setState(() {
-    _state = _deleteKey().then((_) => _start());
+    final deleting = _deleting = widget.deleteKey();
+    _begin();
+    // If it fails, the attempt that waits shows why. The next one starts anew.
+    deleting.catchError((_) => _deleting = Future.value()).ignore();
   });
-
-  Future<void> _deleteKey() async {
-    final files = Platform.isAndroid ? await AndroidFiles.open() : null;
-    await AppEngine.startOver(dataFolder: files?.dataFolder);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -105,21 +197,21 @@ class _StartScreenState extends State<StartScreen> {
       builder: (context, snapshot) {
         final state = snapshot.data;
         if (state != null) return SharelinkApp(state: state);
+        // While it tries again, the old error is still there.
+        final ended = snapshot.connectionState == ConnectionState.done;
         return MaterialApp(
           theme: appTheme(Brightness.light),
           darkTheme: appTheme(Brightness.dark),
           home: Scaffold(
             body: Center(
-              child:
-                  snapshot.hasError
-                      // While it tries again, the old error is still there.
-                      &&
-                      snapshot.connectionState == ConnectionState.done
+              child: ended && snapshot.hasError
                   ? StartProblem(
                       error: snapshot.error!,
                       onRetry: _retry,
                       onStartOver: _startOver,
                     )
+                  : _slow
+                  ? SlowStart(step: _attempt.step, onRetry: _retry)
                   : const CircularProgressIndicator(),
             ),
           ),

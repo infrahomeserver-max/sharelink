@@ -7,6 +7,7 @@ import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/pair_screen.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
+import 'package:sharelink_app/start_attempt.dart';
 import 'package:sharelink_app/start_problem.dart';
 
 /// Stands in for the Rust core, and records what the app asks of it.
@@ -757,6 +758,142 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Start over'));
     await tester.pumpAndSettle();
     expect(calls, ['retry', 'start over']);
+  });
+
+  testWidgets('offers to try again if the start takes too long', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final state = AppState(FakeEngine());
+    addTearDown(state.dispose);
+    final waits = <Completer<void>>[];
+    final finished = <int>[];
+    await tester.pumpWidget(
+      StartScreen(
+        start: (attempt) async {
+          final wait = Completer<void>();
+          waits.add(wait);
+          attempt.begin('First step');
+          await wait.future;
+          attempt.begin('Second step');
+          finished.add(attempt.number);
+          return state;
+        },
+      ),
+    );
+    await tester.pump(const Duration(seconds: 19));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 2));
+    expect(
+      find.text('Sharelink takes longer than usual to start'),
+      findsOneWidget,
+    );
+    expect(find.text('The slow step: First step'), findsOneWidget);
+
+    // The time starts again with each attempt.
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(waits, hasLength(2));
+
+    // The attempt that was given up does nothing more.
+    waits[0].complete();
+    await tester.pump();
+    await tester.pump();
+    expect(finished, isEmpty);
+    expect(find.text('Sharelink could not start'), findsNothing);
+
+    // The newest one opens the app, even after the message has appeared.
+    await tester.pump(const Duration(seconds: 21));
+    expect(find.text('Try again'), findsOneWidget);
+    waits[1].complete();
+    await tester.pump();
+    await tester.pump();
+    expect(finished, [2]);
+    expect(find.text('Pair your first device'), findsOneWidget);
+  });
+
+  testWidgets('starts again only once the old key is deleted', (tester) async {
+    final state = AppState(FakeEngine());
+    addTearDown(state.dispose);
+    final deleted = Completer<void>();
+    var starts = 0;
+    await tester.pumpWidget(
+      StartScreen(
+        deleteKey: () => deleted.future,
+        start: (attempt) async {
+          if (++starts == 1) {
+            throw const StartError(message: 'damaged', keyUnreadable: true);
+          }
+          return state;
+        },
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Start over'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Start over'));
+    await tester.pump(const Duration(seconds: 21));
+    await tester.pump();
+    // Trying again must not start the core while the key may still go.
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(starts, 1);
+    deleted.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(starts, greaterThan(1));
+    expect(find.text('Pair your first device'), findsOneWidget);
+  });
+
+  testWidgets('can try again after the key could not be deleted', (
+    tester,
+  ) async {
+    final state = AppState(FakeEngine());
+    addTearDown(state.dispose);
+    var starts = 0;
+    await tester.pumpWidget(
+      StartScreen(
+        deleteKey: () async =>
+            throw const StartError(message: 'disk error', keyUnreadable: false),
+        start: (attempt) async {
+          if (++starts == 1) {
+            throw const StartError(message: 'damaged', keyUnreadable: true);
+          }
+          return state;
+        },
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Start over'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Start over'));
+    await tester.pumpAndSettle();
+    expect(find.text('disk error'), findsOneWidget);
+    expect(starts, 1);
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Pair your first device'), findsOneWidget);
+  });
+
+  test('makes something only once, unless it fails', () async {
+    final once = Once<int>();
+    final wait = Completer<int>();
+    final first = once(() => wait.future);
+    final second = once(() async => 2);
+    wait.complete(1);
+    expect(await first, 1);
+    expect(await second, 1);
+    expect(await once(() async => 3), 1);
+
+    final failing = Once<int>();
+    await expectLater(failing(() async => throw 'no'), throwsA('no'));
+    expect(await failing(() async => 4), 4);
   });
 
   test('sizes are easy to read', () {

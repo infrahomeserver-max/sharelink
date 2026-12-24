@@ -2,6 +2,55 @@ import 'package:material_ui/material_ui.dart';
 
 import 'src/rust/api/engine.dart';
 
+/// Shown while the app takes long to start. The start goes on meanwhile, and
+/// this goes away if it succeeds.
+class SlowStart extends StatelessWidget {
+  const SlowStart({required this.step, required this.onRetry, super.key});
+
+  final String step;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 16,
+          children: [
+            // Does not move: the system's screen reader waits for a still one.
+            Icon(
+              Icons.hourglass_empty,
+              size: 48,
+              color: theme.colorScheme.primary,
+            ),
+            Text(
+              'Sharelink takes longer than usual to start',
+              style: theme.textTheme.headlineSmall,
+              textAlign: TextAlign.center,
+            ),
+            const Text(
+              'It is still trying. If trying again does not help, close '
+              'Sharelink completely and open it again. Your paired devices and '
+              'files stay.',
+              textAlign: TextAlign.center,
+            ),
+            Text(
+              'The slow step: $step',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall,
+            ),
+            FilledButton(onPressed: onRetry, child: const Text('Try again')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Shown when the app cannot start. If the reason is this device's key, the
 /// user can start over with a new one, which nothing does by itself.
 class StartProblem extends StatelessWidget {
