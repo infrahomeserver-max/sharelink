@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/app_state.dart';
+import 'package:sharelink_app/home_screen.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/pair_screen.dart';
 import 'package:sharelink_app/progress.dart';
@@ -77,6 +78,11 @@ class FakeEngine implements AppEngine {
 
   @override
   Future<List<String>> unsentPaths() async => unsent;
+
+  List<LastSeen> seen = [];
+
+  @override
+  List<LastSeen> lastSeen() => seen;
 
   List<HistoryItem> ended = [];
 
@@ -484,9 +490,24 @@ void main() {
     expect(find.byTooltip('Clear history'), findsNothing);
   });
 
+  testWidgets('shows when a device was last seen', (tester) async {
+    final engine = await open(tester, now: () => DateTime(2026, 12, 24, 18));
+    for (final (time, text) in [
+      (DateTime(2026, 12, 24, 14, 5), 'Last seen at 2:05 PM'),
+      (DateTime(2026, 12, 23, 23, 59), 'Last seen on Wed, Dec 23'),
+    ]) {
+      final seconds = time.millisecondsSinceEpoch ~/ 1000;
+      engine.seen = [LastSeen(id: 'id1', time: seconds)];
+      await emit(tester, engine, event(EventKind.reachable));
+      expect(find.text(text), findsOneWidget);
+    }
+  });
+
   testWidgets('shows which devices are nearby', (tester) async {
     final engine = await open(tester);
     expect(find.text('Not seen nearby'), findsOneWidget);
+    bool dot() => tester.widget<DeviceIcon>(find.byType(DeviceIcon)).reachable;
+    expect(dot(), false);
     for (final (medium, text) in [
       (Medium.unknown, 'Nearby'),
       (Medium.wifi, 'Nearby · Wi-Fi'),
@@ -499,9 +520,11 @@ void main() {
       );
       await emit(tester, engine, seen);
       expect(find.text(text), findsOneWidget);
+      expect(dot(), true);
     }
     await emit(tester, engine, event(EventKind.reachable));
     expect(find.text('Not seen nearby'), findsOneWidget);
+    expect(dot(), false);
     await tester.tap(find.text('Not seen nearby'));
     await tester.pumpAndSettle();
     expect(find.textContaining('on another network'), findsOneWidget);
@@ -536,6 +559,9 @@ void main() {
     expect(find.text('via Wi-Fi · 4.3 ms · 0.1% lost'), findsOneWidget);
     expect(find.text('Connected · direct, 192.168.1.20'), findsOneWidget);
     expect(find.text('Not seen nearby'), findsOneWidget, reason: 'the twin');
+    // Green also if the network hides the device from discovery.
+    final icons = tester.widgetList<DeviceIcon>(find.byType(DeviceIcon));
+    expect(icons.map((icon) => icon.reachable), [true, false]);
 
     // The path changes, and the transfer goes on.
     await emit(tester, engine, event(EventKind.progress, number: 1, bytes: 9));

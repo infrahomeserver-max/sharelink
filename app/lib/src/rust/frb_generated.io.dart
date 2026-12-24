@@ -95,6 +95,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_isize(dynamic raw);
 
   @protected
+  LastSeen dco_decode_last_seen(dynamic raw);
+
+  @protected
   Link dco_decode_link(dynamic raw);
 
   @protected
@@ -105,6 +108,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<HistoryItem> dco_decode_list_history_item(dynamic raw);
+
+  @protected
+  List<LastSeen> dco_decode_list_last_seen(dynamic raw);
 
   @protected
   List<Link> dco_decode_list_link(dynamic raw);
@@ -202,6 +208,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_isize(SseDeserializer deserializer);
 
   @protected
+  LastSeen sse_decode_last_seen(SseDeserializer deserializer);
+
+  @protected
   Link sse_decode_link(SseDeserializer deserializer);
 
   @protected
@@ -212,6 +221,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<HistoryItem> sse_decode_list_history_item(SseDeserializer deserializer);
+
+  @protected
+  List<LastSeen> sse_decode_list_last_seen(SseDeserializer deserializer);
 
   @protected
   List<Link> sse_decode_list_link(SseDeserializer deserializer);
@@ -326,6 +338,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_isize(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_last_seen(LastSeen self, SseSerializer serializer);
+
+  @protected
   void sse_encode_link(Link self, SseSerializer serializer);
 
   @protected
@@ -339,6 +354,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<HistoryItem> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_last_seen(List<LastSeen> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_link(List<Link> self, SseSerializer serializer);

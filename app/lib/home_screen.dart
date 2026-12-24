@@ -325,7 +325,7 @@ class _DeviceTile extends StatelessWidget {
   Widget _name(BuildContext context, ThemeData theme) => Row(
     spacing: 12,
     children: [
-      DeviceIcon(reachable: state.reachable.contains(device.id)),
+      DeviceIcon(reachable: state.isOnline(device)),
       Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -342,7 +342,7 @@ class _DeviceTile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(4),
                 onTap: () => showConnectionInfo(context),
                 child: Text(
-                  presence(state, device),
+                  presence(context, state, device),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -412,14 +412,42 @@ class _DeviceTile extends StatelessWidget {
   }
 }
 
+/// With a green dot while the device is on this network. The text next to it
+/// says the same, for those who cannot see the color.
 class DeviceIcon extends StatelessWidget {
   const DeviceIcon({required this.reachable, super.key});
 
   final bool reachable;
 
+  static const online = Color(0xFF2EA855);
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    return Stack(
+      children: [
+        _icon(colors),
+        Positioned(
+          right: 0,
+          bottom: 0,
+          child: Container(
+            width: 13,
+            height: 13,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: reachable ? online : colors.outline,
+              border: Border.all(
+                color: colors.surfaceContainerLowest,
+                width: 2,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _icon(ColorScheme colors) {
     return CircleAvatar(
       backgroundColor: reachable
           ? colors.primaryContainer

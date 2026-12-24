@@ -33,6 +33,9 @@ abstract class AppEngine implements RustOpaqueInterface {
 
   String id();
 
+  /// When devices were last on this network. Those never seen are left out.
+  List<LastSeen> lastSeen();
+
   Future<String> pairNearby({required String id});
 
   Future<String> pairWithLink({required String link});
@@ -264,6 +267,26 @@ class HistoryItem {
           total == other.total &&
           peer == other.peer &&
           label == other.label;
+}
+
+class LastSeen {
+  final String id;
+
+  /// In seconds since 1970.
+  final PlatformInt64 time;
+
+  const LastSeen({required this.id, required this.time});
+
+  @override
+  int get hashCode => id.hashCode ^ time.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LastSeen &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          time == other.time;
 }
 
 /// How another device is reached. Only for the screen: the address must not be

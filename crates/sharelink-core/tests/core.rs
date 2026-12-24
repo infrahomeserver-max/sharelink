@@ -86,6 +86,24 @@ fn only_the_last_200_transfers_are_kept() {
 }
 
 #[test]
+fn last_seen_is_kept_for_paired_devices_only() {
+    let dir = TempDir::new();
+    let store = Store::open(&dir.0).unwrap();
+    assert!(store.last_seen().is_empty());
+    let (phone, stranger) = (device("phone"), device("stranger"));
+    store.add(phone.clone()).unwrap();
+    let seen = [(phone.id, 5), (stranger.id, 6)].into();
+    store.save_last_seen(&seen).unwrap();
+    assert_eq!(store.last_seen(), [(phone.id, 5)].into());
+
+    let damaged = format!("{}\t7\nx\t1\n{}\t-1\n\u{0}", phone.id, stranger.id);
+    fs::write(dir.0.join("seen"), damaged).unwrap();
+    assert_eq!(store.last_seen(), [(phone.id, 7)].into());
+    store.start_over().unwrap();
+    assert!(store.last_seen().is_empty());
+}
+
+#[test]
 fn key_and_devices_are_kept() {
     let dir = TempDir::new();
     let store = Store::open(&dir.0).unwrap();

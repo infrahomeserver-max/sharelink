@@ -136,8 +136,26 @@ struct PausedSend {
     started: Event,
 }
 
+/// When paired devices were on this network.
+#[derive(Default)]
+struct Seen {
+    present: Vec<EndpointId>,
+    last: HashMap<EndpointId, u64>,
+}
+
+impl Seen {
+    /// Those that were there until now, or are there now, were seen now.
+    fn update(&mut self, present: Vec<EndpointId>, now: u64) {
+        for id in self.present.iter().chain(&present) {
+            self.last.insert(*id, now);
+        }
+        self.present = present;
+    }
+}
+
 struct Inner {
     node: Node,
+    seen: Mutex<Seen>,
     store: Mutex<Store>,
     settings: Mutex<Settings>,
     events: UnboundedSender<Event>,
@@ -182,9 +200,14 @@ impl Engine {
         // Numbered at once, so that nothing sent meanwhile replaces them.
         let unsent: BTreeMap<u32, Unsent> = (1..).zip(store.unsent().map_err(text)?).collect();
         let next_number = AtomicU32::new(unsent.len() as u32 + 1);
+        let seen = Seen {
+            present: Vec::new(),
+            last: store.last_seen(),
+        };
         let (events, receiver) = unbounded_channel();
         let engine = Self(Arc::new(Inner {
             node,
+            seen: Mutex::new(seen),
             store: Mutex::new(store),
             settings: Mutex::new(settings),
             events,
@@ -215,8 +238,11 @@ impl Engine {
             let engine = engine.clone();
             async move {
                 let node = engine.0.node.clone();
-                node.watch_reachable(|found| engine.emit(Event::Reachable(found)))
-                    .await;
+                node.watch_reachable(|found| {
+                    engine.saw(found.iter().map(|(id, _)| *id).collect());
+                    engine.emit(Event::Reachable(found));
+                })
+                .await;
             }
         });
         Ok((engine, receiver))
@@ -505,8 +531,27 @@ impl Engine {
         }
     }
 
+    fn saw(&self, present: Vec<EndpointId>) {
+        let mut seen = lock(&self.0.seen);
+        if present.is_empty() && seen.present.is_empty() {
+            return;
+        }
+        seen.update(present, unix_now());
+        // Only a hint, so nothing is lost if this fails.
+        let _ = lock(&self.0.store).save_last_seen(&seen.last);
+    }
+
+    /// When each device was last on this network, in seconds since 1970. Kept
+    /// when the app closes. If the system ends the app without notice, the
+    /// time may be that of the last change.
+    pub fn last_seen(&self) -> HashMap<EndpointId, u64> {
+        lock(&self.0.seen).last.clone()
+    }
+
     /// Closes all connections. Unfinished transfers can be resumed later.
     pub async fn stop(&self) {
+        let present = lock(&self.0.seen).present.clone();
+        self.saw(present);
         self.0.node.close().await;
     }
 
@@ -550,8 +595,7 @@ impl Engine {
         self.remember_unsent(*transfer, None);
         let entry = lock(&self.0.unfinished).remove(transfer);
         if let Some(entry) = entry {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH);
-            let time = now.unwrap_or_default().as_secs();
+            let time = unix_now();
             // The transfer itself is not affected if this fails.
             let _ = lock(&self.0.store).add_history(HistoryEntry {
                 time,
@@ -898,6 +942,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn unix_now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.unwrap_or_default().as_secs()
+}
+
 fn text(e: impl ToString) -> String {
     e.to_string()
 }
@@ -907,6 +956,17 @@ mod tests {
     use super::*;
     use std::fs;
     use std::thread::sleep;
+
+    #[test]
+    fn a_device_was_last_seen_when_it_left() {
+        let [a, b] = [(); 2].map(|()| SecretKey::generate().public());
+        let mut seen = Seen::default();
+        seen.update(vec![a], 10);
+        seen.update(vec![a, b], 20);
+        seen.update(vec![b], 30);
+        seen.update(vec![b], 40);
+        assert_eq!(seen.last, HashMap::from([(a, 30), (b, 40)]));
+    }
 
     struct TempDir(PathBuf);
 

@@ -13,6 +13,12 @@ pub struct Device {
     pub name: String,
 }
 
+pub struct LastSeen {
+    pub id: String,
+    /// In seconds since 1970.
+    pub time: i64,
+}
+
 /// What the pairing screen shows about this device.
 pub struct OwnInvite {
     pub link: String,
@@ -192,6 +198,16 @@ impl AppEngine {
 
     pub async fn devices(&self) -> Result<Vec<Device>, String> {
         Ok(self.engine.devices()?.into_iter().map(device).collect())
+    }
+
+    /// When devices were last on this network. Those never seen are left out.
+    #[frb(sync)]
+    pub fn last_seen(&self) -> Vec<LastSeen> {
+        let seen = |(id, time): (sharelink_net::EndpointId, u64)| LastSeen {
+            id: id.to_string(),
+            time: i64::try_from(time).unwrap_or(0),
+        };
+        self.engine.last_seen().into_iter().map(seen).collect()
     }
 
     pub async fn unpair(&self, id: String) -> Result<(), String> {

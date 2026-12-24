@@ -5,6 +5,7 @@ use crate::key::{self, KeyError};
 use crate::unsent::{self, Unsent};
 use sharelink_net::{DiscoveryKey, EndpointId, PairedDevice, SecretKey};
 use sharelink_seal::Sealer;
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
@@ -98,6 +99,7 @@ impl Store {
         // The key goes last. If this stops halfway, it can be repeated.
         key::remove(&self.devices_path())?;
         key::remove(&self.folder.join("unsent"))?;
+        key::remove(&self.folder.join("seen"))?;
         key::delete(&self.folder)
     }
 
@@ -236,6 +238,26 @@ impl Store {
 
     pub fn save_unsent<'a>(&self, all: impl IntoIterator<Item = &'a Unsent>) -> Result<()> {
         self.replace("unsent", &unsent::format(all))
+    }
+
+    /// When each paired device was last on this network, in seconds since 1970.
+    /// Only a hint, so damaged lines are left out.
+    pub fn last_seen(&self) -> HashMap<EndpointId, u64> {
+        let text = fs::read(self.folder.join("seen")).unwrap_or_default();
+        let entry = |line: &str| {
+            let (id, time) = line.split_once('\t')?;
+            Some((id.parse().ok()?, time.parse().ok()?))
+        };
+        let text = String::from_utf8_lossy(&text);
+        text.lines().filter_map(entry).collect()
+    }
+
+    /// Keeps only devices that are paired.
+    pub fn save_last_seen(&self, seen: &HashMap<EndpointId, u64>) -> Result<()> {
+        let devices = self.devices()?;
+        let line = |d: &PairedDevice| Some(format!("{}\t{}\n", d.id, seen.get(&d.id)?));
+        let text: String = devices.iter().filter_map(line).collect();
+        self.replace("seen", &text)
     }
 
     fn devices_path(&self) -> PathBuf {

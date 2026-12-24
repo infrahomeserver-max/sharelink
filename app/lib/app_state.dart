@@ -266,6 +266,19 @@ class AppState extends ChangeNotifier {
   /// The same, with how each of them is reached.
   Map<String, Link> reachableBy = const {};
 
+  /// When paired devices were last on this network. Not for those never seen.
+  late Map<String, DateTime> lastSeen = _readLastSeen();
+
+  Map<String, DateTime> _readLastSeen() => {
+    for (final seen in engine.lastSeen())
+      seen.id: DateTime.fromMillisecondsSinceEpoch(seen.time.toInt() * 1000),
+  };
+
+  /// Some networks hide devices from each other that can still connect, so a
+  /// running transfer counts too.
+  bool isOnline(Device device) =>
+      reachableBy.containsKey(device.id) || linkOf(device) != null;
+
   /// The connection of a transfer with this device that is running.
   Link? linkOf(Device device) => _transfers.values
       .where((t) => t.peerId == device.id && t.link != null)
@@ -350,6 +363,7 @@ class AppState extends ChangeNotifier {
         nearby = event.devices;
       case EventKind.reachable:
         reachableBy = Map.fromIterables(event.items, event.links);
+        lastSeen = _readLastSeen();
       case EventKind.link:
         // It can still arrive just after the transfer has stopped.
         if (transfer?.status == TransferStatus.running) {

@@ -123,11 +123,9 @@ class _SendSheetState extends State<_SendSheet> {
                     onChanged: (yes) => setState(() {
                       yes! ? _chosen.add(device.id) : _chosen.remove(device.id);
                     }),
-                    secondary: DeviceIcon(
-                      reachable: state.reachable.contains(device.id),
-                    ),
+                    secondary: DeviceIcon(reachable: state.isOnline(device)),
                     title: Text(device.name),
-                    subtitle: Text(presence(state, device)),
+                    subtitle: Text(presence(context, state, device)),
                   ),
                 const SizedBox(height: 12),
                 FilledButton(

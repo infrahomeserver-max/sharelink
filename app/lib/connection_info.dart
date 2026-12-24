@@ -14,14 +14,33 @@ String? _mediumName(Medium medium) => switch (medium) {
 ///
 /// Sending may still work if a device is not seen: some networks block
 /// discovery, and a transfer waits until the device appears.
-String presence(AppState state, Device device) {
+String presence(BuildContext context, AppState state, Device device) {
   final link = state.linkOf(device);
   if (link != null) return 'Connected · direct, ${link.address}';
-  if (!state.reachable.contains(device.id)) return 'Not seen nearby';
+  if (!state.reachable.contains(device.id)) {
+    final seen = state.lastSeen[device.id];
+    return seen == null
+        ? 'Not seen nearby'
+        : 'Last seen ${_when(context, seen, state.now())}';
+  }
   final medium = _mediumName(
     state.reachableBy[device.id]?.medium ?? Medium.unknown,
   );
   return medium == null ? 'Nearby' : 'Nearby · $medium';
+}
+
+/// The time if it was today, and the date otherwise. Unlike "5 minutes ago",
+/// this stays right while it is on the screen.
+String _when(BuildContext context, DateTime time, DateTime now) {
+  final words = MaterialLocalizations.of(context);
+  if (!DateUtils.isSameDay(time, now)) {
+    return 'on ${words.formatMediumDate(time)}';
+  }
+  final clock = words.formatTimeOfDay(
+    TimeOfDay.fromDateTime(time),
+    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+  );
+  return 'at $clock';
 }
 
 /// For example "via Wi-Fi · 4 ms · 0.1% lost". Null without a connection.
@@ -50,12 +69,12 @@ Future<void> showConnectionInfo(BuildContext context) =>
             spacing: 16,
             children: [
               _Explained(
-                'Nearby',
+                'Nearby, with a green dot',
                 'The device is on the same network and has Sharelink open. '
                     'You can send to it now.',
               ),
               _Explained(
-                'Not seen nearby',
+                'Last seen or not seen, with a grey dot',
                 'The device is off, on another network, or Sharelink is closed '
                     'there. Some networks also hide devices from each other. '
                     'If you send something, it waits for the device for a few '
