@@ -176,8 +176,12 @@ Work, in this order, stopping when the remaining value is too low:
 3. Wi-Fi Direct for Android to Android.
 4. BLE data for small items, only if open question 7 says yes.
 
+Approved on 2026-12-24, to come with step 2: a "join this Wi-Fi" QR code. One device shows the network's name and password as a standard Wi-Fi code, and the other device's own camera app reads it and joins. The user types the password once, since apps cannot read saved ones. It is never logged. The app does not scan for Wi-Fi networks, so it needs no location permission for this.
+
 Acceptance:
 
+- [ ] auto: the code is right for names and passwords with special characters.
+- [ ] device: a phone's camera app joins the network from the code.
 - [ ] device: paired devices with Wi-Fi unconnected see each other within 10 seconds.
 - [ ] device: Android to laptop with no shared network transfers 1 GiB through the hotspot.
 - [ ] device: the same between two Android phones through Wi-Fi Direct.
