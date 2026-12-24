@@ -23,4 +23,5 @@ Small decisions made without asking, one line each.
 - 2026-12-24: `scripts/windows-check.sh` compiles the Windows code on Linux. It does not run it.
 - 2026-12-24: `scripts/screenshots.sh` draws the screens with invented data, since this sandbox has no display.
 - 2026-12-24: Android sends a folder by copying it first, like files, with Android's own folder picker and no package. If one file cannot be read, the whole folder fails, so that nothing is left out unnoticed.
+- 2026-12-24: Test builds optimize the libraries, not our own code. On 3 processors, the engine tests took 23 to 26 s before, with the processors about 90% busy, and 6 to 7 s after. That was why 400 MB transfers ran out of time on macOS in CI. Release builds are unchanged.
 - 2026-12-24: Link-local IPv6 addresses in discovery records are ignored (SPEC 6.1). In CI, 100 of 100 connections over them failed, and 31 of 100 when IPv4 was given too, against none with IPv4 alone. Look again when iroh keeps the interface.

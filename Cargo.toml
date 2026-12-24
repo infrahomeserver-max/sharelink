@@ -27,5 +27,11 @@ sharelink-transfer = { path = "crates/sharelink-transfer" }
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# Without this, tests spend most of their time in slow encryption and network code: the engine
+# tests kept all 3 processors of GitHub's macOS machine busy for longer than their time limit.
+# Our own crates stay easy to debug.
+[profile.dev.package."*"]
+opt-level = 2
+
 [profile.release]
 lto = "thin"
