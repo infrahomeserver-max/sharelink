@@ -88,7 +88,8 @@ class MainActivity : FlutterActivity() {
                 "folders" -> inBackground(result) { folders() }
                 "sealKey" -> inBackground(result) { KeySealer.seal(call.arguments<ByteArray>()!!) }
                 "openKey" -> inBackground(result) { KeySealer.open(call.arguments<ByteArray>()!!) }
-                "pick" -> pick(result)
+                "pick" -> pickFiles(result)
+                "pickFolder" -> pick(result, Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER)
                 "takeShared" -> takeShared(result)
                 "clean" -> inBackground(result) { clean(call.arguments<List<String>>().orEmpty()) }
                 "publish" -> inBackground(result) { publish(call.arguments<List<String>>().orEmpty()) }
@@ -164,16 +165,20 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun pick(result: MethodChannel.Result) {
-        if (picking != null) return result.error("files", "the file picker is already open", null)
+    private fun pickFiles(result: MethodChannel.Result) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType("*/*")
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        pick(result, intent, PICK)
+    }
+
+    private fun pick(result: MethodChannel.Result, intent: Intent, code: Int) {
+        if (picking != null) return result.error("files", "the file picker is already open", null)
         picking = result
         try {
             @Suppress("DEPRECATION")
-            startActivityForResult(intent, PICK)
+            startActivityForResult(intent, code)
         } catch (e: android.content.ActivityNotFoundException) {
             picking = null
             result.error("files", "this device has no file picker", null)
@@ -182,12 +187,17 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != PICK) {
+        if (requestCode != PICK && requestCode != PICK_FOLDER) {
             @Suppress("DEPRECATION")
             return super.onActivityResult(requestCode, resultCode, data)
         }
         val result = picking ?: return
         picking = null
+        if (requestCode == PICK_FOLDER) {
+            val tree = data?.data
+            if (resultCode != Activity.RESULT_OK || tree == null) return result.success(null)
+            return inBackground(result) { copyFolderIn(tree) }
+        }
         val clip = data?.clipData
         val uris = when {
             resultCode != Activity.RESULT_OK -> emptyList()
@@ -197,15 +207,94 @@ class MainActivity : FlutterActivity() {
         inBackground(result) { copyIn(uris) }
     }
 
-    private fun copyIn(uris: List<Uri>): List<String> {
+    private fun copyIn(uris: List<Uri>): List<String> =
+        withNewCopy { folder -> uris.map { uri -> copyIn(uri, folder).path } }
+
+    /** Runs [copy] with a new folder, which is deleted again if that fails. */
+    private fun <T> withNewCopy(copy: (File) -> T): T {
         val folder = File(sendFolder, System.nanoTime().toString())
         if (!folder.mkdirs()) throw IOException("there is no space for a copy of the files")
         try {
-            return uris.map { uri -> copyIn(uri, folder).path }
+            return copy(folder)
         } catch (e: Exception) {
             folder.deleteRecursively()
             throw e
         }
+    }
+
+    /** Copies a chosen folder with everything in it. Fails rather than leaving something out. */
+    private fun copyFolderIn(tree: Uri): String = withNewCopy { copy ->
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val rootUri = DocumentsContract.buildDocumentUriUsingTree(tree, rootId)
+        val nameOnly = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val rootName = contentResolver.query(rootUri, nameOnly, null, null, null)?.use { row ->
+            if (row.moveToFirst()) row.getString(row.getColumnIndexOrThrow(nameOnly[0])) else null
+        }
+        val root = freeName(copy, rootName, "folder")
+        makeFolder(root)
+
+        var count = 0
+        val folders = ArrayDeque(listOf(rootId to root))
+        while (folders.isNotEmpty()) {
+            val (id, folder) = folders.removeLast()
+            for (entry in entries(tree, id, folder.name)) {
+                if (++count > MAX_ENTRIES) throw IOException("the folder has too many files")
+                if (entry.isFolder) {
+                    val target = freeName(folder, entry.name, "folder")
+                    makeFolder(target)
+                    folders.addLast(entry.id to target)
+                } else {
+                    copyIn(DocumentsContract.buildDocumentUriUsingTree(tree, entry.id), folder)
+                }
+            }
+        }
+        root.path
+    }
+
+    private class Entry(val id: String, val name: String?, val isFolder: Boolean)
+
+    private fun entries(tree: Uri, id: String, folderName: String): List<Entry> {
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
+        val rows = contentResolver.query(children, columns, null, null, null)
+            ?: throw IOException("could not open $folderName")
+        return rows.use { row ->
+            // Cloud storage may answer before it knows all files.
+            if (row.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true) {
+                throw IOException("$folderName is still loading. Try again in a moment")
+            }
+            if (row.extras?.getString(DocumentsContract.EXTRA_ERROR) != null) {
+                throw IOException("could not read all of $folderName")
+            }
+            // Some apps return other columns than asked for.
+            val (idColumn, nameColumn, typeColumn) = columns.map { row.getColumnIndexOrThrow(it) }
+            val found = mutableListOf<Entry>()
+            while (row.moveToNext()) {
+                val isFolder = row.getString(typeColumn) == DocumentsContract.Document.MIME_TYPE_DIR
+                found.add(Entry(row.getString(idColumn), row.getString(nameColumn), isFolder))
+            }
+            // Two files can have the same name. A fixed order gives them the same new names next
+            // time, which resuming needs.
+            found.sortedBy { it.id }
+        }
+    }
+
+    private fun makeFolder(folder: File) {
+        if (!folder.mkdir()) throw IOException("could not copy the folder ${folder.name}")
+    }
+
+    /** The name comes from another app, so it must not lead out of the folder. */
+    private fun freeName(folder: File, name: String?, otherwise: String): File {
+        val safe = name.orEmpty().replace('/', '_').replace('\u0000', '_')
+            .takeUnless { it.isBlank() || it == "." || it == ".." } ?: otherwise
+        var target = File(folder, safe)
+        var number = 1
+        while (target.exists()) target = File(folder, "${number++}-$safe")
+        return target
     }
 
     private fun copyIn(uri: Uri, folder: File): File {
@@ -219,14 +308,9 @@ class MainActivity : FlutterActivity() {
                 if (timeColumn >= 0) modified = row.getLong(timeColumn)
             }
         }
-        // The name comes from another app, so it must not lead out of the folder.
-        val safe = name.orEmpty().replace('/', '_').replace('\u0000', '_')
-            .takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
-        var target = File(folder, safe)
-        var number = 1
-        while (target.exists()) target = File(folder, "${number++}-$safe")
-
-        val input = contentResolver.openInputStream(uri) ?: throw IOException("could not open $safe")
+        val target = freeName(folder, name, "file")
+        val input = contentResolver.openInputStream(uri)
+            ?: throw IOException("could not open ${target.name}")
         input.use { from -> target.outputStream().use { to -> from.copyTo(to, BUFFER) } }
         // Sending the same file again resumes only if its time is the same.
         if (modified > 0) target.setLastModified(modified)
@@ -274,6 +358,10 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val PICK = 1
         const val NOTIFY = 2
+        const val PICK_FOLDER = 3
+
+        /** Receivers refuse more files than this. */
+        const val MAX_ENTRIES = 200_000
         const val BUFFER = 1 shl 20
         const val WAITING = "waiting"
 

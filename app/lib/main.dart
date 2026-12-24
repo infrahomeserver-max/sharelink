@@ -69,7 +69,8 @@ class _StartScreenState extends State<StartScreen> {
     final state = AppState(
       engine,
       pickFiles: files.pickFiles,
-      pickFolder: null,
+      pickFolder: files.pickFolder,
+      canChangeReceiveFolder: false,
       publish: files.publish,
       cleanCopies: files.clean,
       showTransferring: files.showTransferring,

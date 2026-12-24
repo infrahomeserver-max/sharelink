@@ -140,7 +140,7 @@ class _SendSheetState extends State<_SendSheet> {
                         ),
                   child: Text(widget.shared ? 'Send' : 'Choose files'),
                 ),
-                if (state.pickFolder != null && !widget.shared)
+                if (!widget.shared)
                   TextButton(
                     onPressed: to.isEmpty
                         ? null

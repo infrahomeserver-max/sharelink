@@ -22,4 +22,5 @@ Small decisions made without asking, one line each.
 - 2026-12-24 (approved by the owner): How the device key is stored, in [ADR 0001](adr/0001-device-key-storage.md). Decided without asking: the crate `sharelink-seal` holds the only hand-written unsafe code, so the other crates keep forbidding it; if a key cannot be encrypted, the app does not start instead of leaving it plain; the permission checks apply to macOS too.
 - 2026-12-24: `scripts/windows-check.sh` compiles the Windows code on Linux. It does not run it.
 - 2026-12-24: `scripts/screenshots.sh` draws the screens with invented data, since this sandbox has no display.
+- 2026-12-24: Android sends a folder by copying it first, like files, with Android's own folder picker and no package. If one file cannot be read, the whole folder fails, so that nothing is left out unnoticed.
 - 2026-12-24: Link-local IPv6 addresses in discovery records are ignored (SPEC 6.1). In CI, 100 of 100 connections over them failed, and 31 of 100 when IPv4 was given too, against none with IPv4 alone. Look again when iroh keeps the interface.

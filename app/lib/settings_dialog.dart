@@ -25,7 +25,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   }
 
   Future<void> _chooseFolder() async {
-    final folder = await widget.state.pickFolder?.call();
+    final folder = await widget.state.pickFolder();
     if (folder != null && mounted) setState(() => _folder = folder);
   }
 
@@ -61,7 +61,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             ),
             const SizedBox(height: 16),
             const Text('Save received files in'),
-            if (widget.state.pickFolder == null)
+            if (!widget.state.canChangeReceiveFolder)
               Text('Downloads/Sharelink', style: theme.textTheme.bodyLarge)
             else ...[
               Text(_folder, style: theme.textTheme.bodyLarge),

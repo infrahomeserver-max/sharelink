@@ -359,11 +359,10 @@ class _DeviceTile extends StatelessWidget {
       PopupMenuButton<void>(
         tooltip: 'More for ${device.name}',
         itemBuilder: (_) => [
-          if (state.pickFolder != null)
-            PopupMenuItem(
-              onTap: () => attempt(context, () => state.sendFolder([device])),
-              child: const Text('Send a folder'),
-            ),
+          PopupMenuItem(
+            onTap: () => attempt(context, () => state.sendFolder([device])),
+            child: const Text('Send a folder'),
+          ),
           PopupMenuItem(
             onTap: () => _unpair(context),
             child: const Text('Remove device'),

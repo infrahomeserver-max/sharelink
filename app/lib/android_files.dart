@@ -46,6 +46,16 @@ class AndroidFiles {
     }
   }
 
+  /// Copies the chosen folder, and returns the path of the copy. Null if the
+  /// user chose none.
+  Future<String?> pickFolder() async {
+    try {
+      return await _channel.invokeMethod<String>('pickFolder');
+    } on PlatformException catch (e) {
+      throw e.message ?? 'could not open the folder';
+    }
+  }
+
   /// Calls [then] when another app shares files while this one is running.
   void onShared(Future<void> Function() then) {
     _channel.setMethodCallHandler((call) async {

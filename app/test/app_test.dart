@@ -141,7 +141,8 @@ Future<FakeEngine> open(
     openFolder: openFolder,
     now: now,
     pickFiles: pickFiles ?? () async => ['/a', '/b'],
-    pickFolder: publish == null ? () async => '/new' : null,
+    pickFolder: () async => '/new',
+    canChangeReceiveFolder: publish == null,
     publish: publish,
     showTransferring: showTransferring,
     takeShared: takeShared,
@@ -690,7 +691,15 @@ void main() {
     await tester.tap(find.byTooltip('More for Phone'));
     await tester.pumpAndSettle();
     expect(find.text('Remove device'), findsOneWidget);
-    expect(find.text('Send a folder'), findsNothing);
+    await tester.tap(find.text('Send a folder'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['send id1 [/new]']);
+
+    // The folder picker is only for sending there.
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Downloads/Sharelink'), findsOneWidget);
+    expect(find.text('Choose another folder'), findsNothing);
   });
 
   testWidgets('fits a small phone with large text', (tester) async {

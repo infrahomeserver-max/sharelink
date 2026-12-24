@@ -85,6 +85,7 @@ class AppState extends ChangeNotifier {
     this.engine, {
     this.pickFiles = _pickFiles,
     this.pickFolder = getDirectoryPath,
+    this.canChangeReceiveFolder = true,
     this.publish,
     this.showTransferring,
     this.cleanCopies,
@@ -104,8 +105,12 @@ class AppState extends ChangeNotifier {
   final AppEngine engine;
   final Future<List<String>> Function() pickFiles;
 
-  /// Null where folders cannot be chosen.
-  final Future<String?> Function()? pickFolder;
+  /// Returns null if the user chooses none.
+  final Future<String?> Function() pickFolder;
+
+  /// False on Android, where received files always go to Downloads/Sharelink,
+  /// and [pickFolder] returns a copy.
+  final bool canChangeReceiveFolder;
 
   /// Moves received files to where the user finds them, if needed.
   final Future<void> Function(List<String> paths)? publish;
@@ -248,7 +253,7 @@ class AppState extends ChangeNotifier {
   Future<void> sendFiles(List<Device> to) => _send(to, pickFiles);
 
   Future<void> sendFolder(List<Device> to) => _send(to, () async {
-    final path = await pickFolder?.call();
+    final path = await pickFolder();
     return [?path];
   });
 
