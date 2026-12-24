@@ -36,6 +36,9 @@ abstract class AppEngine implements RustOpaqueInterface {
   /// When devices were last on this network. Those never seen are left out.
   List<LastSeen> lastSeen();
 
+  /// Opens one of the project's own pages in the browser. Not for Android.
+  Future<void> openPage({required String url});
+
   Future<String> pairNearby({required String id});
 
   Future<String> pairWithLink({required String link});
@@ -54,6 +57,8 @@ abstract class AppEngine implements RustOpaqueInterface {
   /// Shows a received file in the file manager, without opening it. Not for
   /// Android.
   Future<void> showInFolder({required String path});
+
+  String sourceUrl();
 
   /// `data_folder` holds the key, settings and paired devices. Without one,
   /// the usual place for this user is used.
@@ -84,6 +89,9 @@ abstract class AppEngine implements RustOpaqueInterface {
 
   /// The files still needed for sending, also after a restart.
   Future<List<String>> unsentPaths();
+
+  /// For example `0.1.0-rc.1 (build 1234567)`.
+  String version();
 }
 
 /// `sharelink_core::Event` as one flat type, which keeps the generated Dart

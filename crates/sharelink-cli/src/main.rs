@@ -24,7 +24,8 @@ static PROMPT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Parser)]
 #[command(
-    version,
+    name = "sharelink",
+    version = sharelink_net::VERSION_TEXT,
     about = "Send files between your devices on the same network, encrypted"
 )]
 struct Args {

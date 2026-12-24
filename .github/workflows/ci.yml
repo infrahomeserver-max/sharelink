@@ -59,6 +59,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      # The tag and commit, which the programs show as their version.
+      - name: Set the version
+        shell: bash
+        run: bash scripts/build-version.sh
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --component clippy --component rustfmt
@@ -80,6 +84,9 @@ jobs:
         run: bash scripts/discovery-repeat.sh
       - name: Build the test program
         run: cargo build --release --locked -p sharelink-cli
+      - name: Check that it has its version
+        shell: bash
+        run: bash scripts/build-version.sh check target/release/sharelink${{ matrix.name == 'windows' && '.exe' || '' }}
       - name: Test a full disk
         if: matrix.name == 'linux'
         run: |
@@ -119,6 +126,8 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+      - name: Set the version
+        run: bash ../scripts/build-version.sh
       # Two builds and the emulator do not fit next to everything that GitHub installs.
       # These are for .NET, Haskell, Swift and CodeQL, which this job does not use.
       - name: Free disk space
@@ -150,7 +159,8 @@ jobs:
       # The Rust core is built by hook/build.dart, with the version in its rust-toolchain.toml.
       - name: Build
         run: |
-          flutter build apk --release --no-pub --target-platform android-arm64
+          version=$(cut -f 1 ../build-version)
+          flutter build apk --release --no-pub --target-platform android-arm64 --build-name "$version"
           mv build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/sharelink-android.apk"
       - name: Check that it supports 16 KB memory pages
         run: |
@@ -163,6 +173,11 @@ jobs:
               if (( align < 16384 )); then echo "$lib: $align"; exit 1; fi
             done
           done
+      - name: Check that it has its version
+        run: |
+          bash ../scripts/build-version.sh check "$RUNNER_TEMP/apk/lib/arm64-v8a/libsharelink_bridge.so"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$RUNNER_TEMP/sharelink-android.apk" > "$RUNNER_TEMP/badging"
+          grep -F "versionName='$(cut -f 1 ../build-version)'" "$RUNNER_TEMP/badging"
       # This is v7.0.2.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -205,6 +220,8 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+      - name: Set the version
+        run: bash ../scripts/build-version.sh
       - name: Install the Linux build tools
         if: matrix.name == 'linux'
         run: |
@@ -215,6 +232,8 @@ jobs:
       # The Rust core is built by hook/build.dart, with the version in its rust-toolchain.toml.
       - name: Build
         run: flutter build ${{ matrix.name }} --release --no-pub
+      - name: Check that it has its version
+        run: bash ../scripts/build-version.sh check build/${{ matrix.name == 'linux' && 'linux/x64/release/bundle' || matrix.name == 'windows' && 'windows/x64/runner/Release' || 'macos/Build/Products/Release/sharelink_app.app' }}
       - name: Pack for Linux
         if: matrix.name == 'linux'
         run: |

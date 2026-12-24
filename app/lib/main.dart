@@ -92,6 +92,7 @@ Future<AppState> _startOnAndroid(StartAttempt attempt) async {
       cleanCopies: files.clean,
       showTransferring: files.showTransferring,
       showDownloads: files.showDownloads,
+      openPage: files.openPage,
       takeShared: files.takeShared,
     );
     files.onShared(state.loadShared);

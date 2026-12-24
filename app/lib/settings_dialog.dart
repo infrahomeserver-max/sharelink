@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'about.dart';
 import 'app_state.dart';
 import 'src/rust/api/engine.dart';
 
@@ -56,6 +57,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            About(state: widget.state),
+            const Divider(height: 24),
             TextField(
               controller: _name,
               maxLength: 64,

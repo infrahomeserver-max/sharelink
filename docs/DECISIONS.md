@@ -49,6 +49,9 @@ Small decisions made without asking, one line each.
 - 2026-12-24 (owner): The update check never offers a test version to someone on a real version, unless they choose that. Versions are compared by the rules of semantic versioning.
 - 2026-12-24: The old `-testN` tags count as older than every `-rc.N` of the same version. Plain semantic versioning sorts "test" after "rc", which would offer the old builds forever.
 - 2026-12-24: A tag for a real version makes only a draft release, which the owner publishes. This replaces the rule that such tags are refused.
+- 2026-12-24 (owner): The app shows its exact version and commit on the main screen and in Settings. The version comes from the tag at build time, and is `0.1.0-dev` without a tag.
+- 2026-12-24: CI writes the version to the file `build-version` (`scripts/build-version.sh`) instead of a variable, since Flutter hides unknown variables from the step that builds the Rust core. The app asks the core, so there is one version. CI then looks for it in every finished program. After a commit that changes no Rust code, an app built on a developer's computer can still show the commit before.
+- 2026-12-24: The app opens web pages through the system, without a new package, and only addresses below the project's own page.
 - 2026-12-24 (owner): Devices may send their platform in an optional field of `Hello`, next to the name. Only the four known values are accepted. Anything else shows a neutral icon.
 - 2026-12-24: `scripts/check-all.sh` runs the Rust and the app checks at the same time, after the code generator, which changes files.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.

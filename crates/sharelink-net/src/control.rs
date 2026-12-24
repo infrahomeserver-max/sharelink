@@ -28,7 +28,7 @@ impl Control {
         self.send(Body::Hello(Hello {
             minor: 0,
             features: Vec::new(),
-            app_version: env!("CARGO_PKG_VERSION").into(),
+            app_version: crate::VERSION.into(),
         }))
         .await
     }

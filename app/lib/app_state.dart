@@ -111,6 +111,7 @@ class AppState extends ChangeNotifier {
     this.showTransferring,
     this.cleanCopies,
     this.showDownloads,
+    this.openPage,
     this.takeShared,
     this.now = DateTime.now,
   }) {
@@ -159,6 +160,17 @@ class AppState extends ChangeNotifier {
   /// another device.
   Future<void> showFile(String path) =>
       showDownloads?.call() ?? engine.showInFolder(path: path);
+
+  /// Opens a page in the browser. Null where the core can do that.
+  final Future<void> Function(String url)? openPage;
+
+  Future<void> showSource() {
+    final url = engine.sourceUrl();
+    return openPage?.call(url) ?? engine.openPage(url: url);
+  }
+
+  /// For example "Sharelink 0.1.0-rc.1 (build 1234567)".
+  late final String version = 'Sharelink ${engine.version()}';
 
   /// Copies the files that another app shared with this one, and returns the
   /// paths of the copies. Null where apps cannot do that.

@@ -14,6 +14,52 @@ pub fn show_in_folder(path: &Path) -> Result<()> {
     show(&path)
 }
 
+/// Where the source code is.
+pub const SOURCE_URL: &str = "https://github.com/infrahomeserver-max/sharelink";
+
+/// Opens one of the project's own pages in the browser, and no other address.
+/// Not for Android, where the app has to ask the system.
+pub fn open_page(url: &str) -> Result<()> {
+    if !is_own_page(url) {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "this page cannot be opened",
+        ));
+    }
+    browse(url)
+}
+
+fn is_own_page(url: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/-_.".contains(c);
+    url.strip_prefix(SOURCE_URL).is_some_and(|rest| {
+        (rest.is_empty() || rest.starts_with('/'))
+            && rest.chars().all(plain)
+            && !rest.contains("..")
+    })
+}
+
+#[cfg(windows)]
+fn browse(url: &str) -> Result<()> {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let mut open = Command::new(Path::new(&windows).join(r"System32\rundll32.exe"));
+    start(open.arg("url.dll,FileProtocolHandler").arg(url)).map(forget)
+}
+
+#[cfg(target_os = "macos")]
+fn browse(url: &str) -> Result<()> {
+    start(Command::new("/usr/bin/open").arg(url)).map(forget)
+}
+
+#[cfg(target_os = "android")]
+fn browse(_: &str) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+fn browse(url: &str) -> Result<()> {
+    start(Command::new("xdg-open").arg(url)).map(forget)
+}
+
 /// A full path to something that exists, in the form that file managers expect.
 fn checked(path: &Path) -> Result<PathBuf> {
     let odd = |c: char| c.is_control() || (cfg!(windows) && c == '"');
@@ -130,6 +176,20 @@ mod tests {
         }
         let odd = checked(&here.with_file_name("a\nb")).unwrap_err();
         assert_eq!(odd.kind(), ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn only_our_own_pages_are_opened() {
+        assert!(is_own_page(SOURCE_URL));
+        assert!(is_own_page(&format!(
+            "{SOURCE_URL}/releases/tag/v0.1.0-rc.1"
+        )));
+        for bad in ["", "https://example.com", "file:///etc/passwd", "-x"] {
+            assert!(!is_own_page(bad), "{bad}");
+        }
+        for rest in ["-other", ".evil.com", "/a b", "/a&b", "/../../x", "/\"x"] {
+            assert!(!is_own_page(&format!("{SOURCE_URL}{rest}")), "{rest}");
+        }
     }
 
     #[cfg(windows)]

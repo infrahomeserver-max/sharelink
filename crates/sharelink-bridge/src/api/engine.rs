@@ -200,6 +200,22 @@ impl AppEngine {
         self.engine.id().to_string()
     }
 
+    /// For example `0.1.0-rc.1 (build 1234567)`.
+    #[frb(sync)]
+    pub fn version(&self) -> String {
+        sharelink_net::VERSION_TEXT.into()
+    }
+
+    #[frb(sync)]
+    pub fn source_url(&self) -> String {
+        sharelink_core::SOURCE_URL.into()
+    }
+
+    /// Opens one of the project's own pages in the browser. Not for Android.
+    pub async fn open_page(&self, url: String) -> Result<(), String> {
+        sharelink_core::open_page(&url).map_err(|e| e.to_string())
+    }
+
     pub async fn devices(&self) -> Result<Vec<Device>, String> {
         Ok(self.engine.devices()?.into_iter().map(device).collect())
     }

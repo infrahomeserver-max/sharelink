@@ -98,6 +98,7 @@ class MainActivity : FlutterActivity() {
                 "takeShared" -> takeShared(result)
                 "clean" -> inBackground(result) { clean(call.arguments<List<String>>().orEmpty()) }
                 "showDownloads" -> showDownloads(result)
+                "openPage" -> openPage(call.arguments<String>().orEmpty(), result)
                 "publish" -> inBackground(result) { publish(call.arguments<List<String>>().orEmpty()) }
                 "transferring" -> {
                     transferring(call.arguments<String>())
@@ -352,6 +353,14 @@ class MainActivity : FlutterActivity() {
         } else {
             result.error("files", "this device has no app that shows Downloads", null)
         }
+    }
+
+    /** Opens a page in the browser. Only web pages, never another app's content. */
+    private fun openPage(url: String, result: MethodChannel.Result) {
+        val page = Uri.parse(url)
+        val opened = page.scheme == "https" &&
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, page)) }.isSuccess
+        if (opened) result.success(null) else result.error("files", "could not open the browser", null)
     }
 
     /** Moves files to Downloads, including those that an earlier run did not get to. */

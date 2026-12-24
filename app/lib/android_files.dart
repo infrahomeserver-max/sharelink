@@ -91,6 +91,15 @@ class AndroidFiles {
     }
   }
 
+  /// Opens a page in the browser.
+  Future<void> openPage(String url) async {
+    try {
+      await _channel.invokeMethod<void>('openPage', url);
+    } on PlatformException catch (e) {
+      throw e.message ?? 'could not open the browser';
+    }
+  }
+
   /// Moves received files to Downloads/Sharelink, also those left over from
   /// an earlier run.
   Future<void> publish(List<String> paths) async {

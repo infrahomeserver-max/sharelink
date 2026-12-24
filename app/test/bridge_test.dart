@@ -27,6 +27,21 @@ void main() {
     expect(engine.id(), hasLength(64));
     expect(await engine.devices(), isEmpty);
 
+    // The library is built like the one in the app, so this also shows that
+    // the version gets through Flutter's build.
+    final form = RegExp(
+      r'^\d+\.\d+\.\d+(-rc\.\d+|-dev)? \(build ([0-9a-f]{7,})\)$',
+    );
+    final match = form.firstMatch(engine.version());
+    expect(match, isNotNull, reason: engine.version());
+    final github = Platform.environment;
+    if (github['GITHUB_ACTIONS'] == 'true') {
+      expect(github['GITHUB_SHA'], startsWith(match!.group(2)!));
+      final tagged = github['GITHUB_REF_TYPE'] == 'tag';
+      final name = 'v${engine.version().split(' ').first}';
+      expect(name, tagged ? github['GITHUB_REF_NAME'] : endsWith('-dev'));
+    }
+
     final settings = AppSettings(
       name: 'Büro',
       folder: folder.path,

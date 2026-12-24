@@ -7,6 +7,7 @@ mod pace;
 mod pair;
 mod receive;
 mod send;
+mod version;
 
 pub use discovery::DiscoveryKey;
 pub use iroh::endpoint::Connection;
@@ -18,6 +19,7 @@ pub use pair::{
 };
 pub use receive::{IncomingOffer, receive, wait_for_sender};
 pub use send::{NetworkReport, SourceFile, send};
+pub use version::{VERSION, VERSION_TEXT};
 
 use discovery::Discovery;
 use iroh::endpoint::{ConnectionError, QuicTransportConfig, presets};

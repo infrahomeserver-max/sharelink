@@ -102,6 +102,15 @@ class FakeEngine implements AppEngine {
   }
 
   @override
+  String version() => '0.1.0-rc.1 (build 1234567)';
+
+  @override
+  String sourceUrl() => 'https://example.com/source';
+
+  @override
+  Future<void> openPage({required String url}) async => calls.add('open $url');
+
+  @override
   AppSettings settings() =>
       const AppSettings(name: 'Desk', folder: '/in', reduceAnimations: false);
 
@@ -410,6 +419,35 @@ void main() {
     expect(find.text('Pair your first device'), findsOneWidget);
   });
 
+  testWidgets('shows the version, and copies it for bug reports', (
+    tester,
+  ) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    const version = 'Sharelink 0.1.0-rc.1 (build 1234567)';
+    final engine = await open(tester, paired: []);
+    expect(find.text(version), findsOneWidget);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text(version), findsNWidgets(2));
+    expect(find.textContaining('Apache License 2.0'), findsOneWidget);
+    await tester.tap(find.text('Copy version info'));
+    await tester.pump();
+    expect(copied, startsWith('$version\n'));
+    expect(find.text('Copied'), findsOneWidget);
+    await tester.tap(find.text('Source code'));
+    await tester.pump();
+    expect(engine.calls, ['open https://example.com/source']);
+  });
+
   testWidgets('saves settings', (tester) async {
     final engine = await open(tester);
     await tester.tap(find.byTooltip('Settings'));
@@ -418,6 +456,8 @@ void main() {
     await tester.tap(find.text('Choose another folder'));
     await tester.pump();
     expect(find.text('/new'), findsOneWidget);
+    await tester.ensureVisible(find.text('Reduce animations'));
+    await tester.pump();
     await tester.tap(find.text('Reduce animations'));
     await tester.pump();
     await tester.tap(find.text('Save'));
