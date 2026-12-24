@@ -248,23 +248,47 @@ async fn sending_continues_by_itself_after_losing_the_connection() {
     fs::write(&path, &data).unwrap();
     let files = [SourceFile::new(&path).unwrap()];
     let ((a, _), (b, addrs)) = (node().await, node().await);
-    let retries = AtomicU32::new(0);
+    let retries = Arc::new(AtomicU32::new(0));
+    let limits = [10u64 << 20, 20 << 20];
 
-    let retry = |news: ConnectionNews| {
-        if let ConnectionNews::Lost(_) = news {
-            retries.fetch_add(1, Ordering::Relaxed);
-        }
+    // What already arrived is still read after a connection ends, and with a
+    // slow disk that can be the whole file. So the sender holds back the rest
+    // until then. At most 8 more chunks of 1 MiB are under way.
+    let (losses, lost) = tokio::sync::watch::channel(0);
+    let hold: OnProgress = {
+        let (retries, runtime) = (retries.clone(), tokio::runtime::Handle::current());
+        Arc::new(move |p| {
+            let attempt = retries.load(Ordering::SeqCst);
+            let limit = limits.get(attempt as usize);
+            if limit.is_some_and(|limit| p.file_done >= *limit) {
+                let mut lost = lost.clone();
+                let wait = async { lost.wait_for(|n| *n > attempt).await.map(|_| ()) };
+                tokio::task::block_in_place(|| runtime.block_on(wait)).unwrap();
+            }
+        })
     };
-    let never = Notify::new();
-    let sender = send_until_done(&a, b.id(), &addrs, &files, quiet(), retry, &never);
+    // In a task of its own, since holding back stops everything in the same task.
+    let sender = {
+        let (to, retries) = (b.id(), retries.clone());
+        tokio::spawn(async move {
+            let retry = |news: ConnectionNews| {
+                if let ConnectionNews::Lost(_) = news {
+                    retries.fetch_add(1, Ordering::SeqCst);
+                }
+            };
+            let never = Notify::new();
+            send_until_done(&a, to, &addrs, &files, hold, retry, &never).await
+        })
+    };
     let receiver = async {
-        for limit in [10u64 << 20, 20 << 20] {
+        for (attempt, limit) in limits.into_iter().enumerate() {
             let conn = accept(&b).await;
             let on_progress: OnProgress = {
-                let conn = conn.clone();
+                let (conn, losses) = (conn.clone(), losses.clone());
                 Arc::new(move |p| {
                     if p.file_done >= limit {
                         conn.close(9u32.into(), b"simulated loss");
+                        losses.send_replace(attempt as u32 + 1);
                     }
                 })
             };
@@ -274,10 +298,10 @@ async fn sending_continues_by_itself_after_losing_the_connection() {
         let conn = accept(&b).await;
         receive(&conn, &b, &dst.0, |_| async { true }, quiet()).await
     };
-    let (sent, got) = tokio::join!(sender, receiver);
-    sent.unwrap();
+    let got = receiver.await;
+    sender.await.unwrap().unwrap();
     assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
-    assert_eq!(retries.load(Ordering::Relaxed), 2);
+    assert_eq!(retries.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
