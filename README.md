@@ -1,128 +1,366 @@
 # Sharelink
 
-Send files directly between your own devices over your local network, with end-to-end encryption. No account, and no server in between.
+**Send files directly between your own devices over your local network, end-to-end encrypted.** No account, no cloud, and no server in between.
 
-> **Early test version.** The command-line tool has been tested on Linux only. The app is a first trial, and no one has used it on a real device yet, and the security of both has not been independently reviewed. Do not rely on it for sensitive files.
+Sharelink runs on **Linux, Windows, macOS and Android**. There is an app for all four, and a command-line tool for the three desktop systems.
 
-## What it does
+> **Status: early test version (0.1.0).** Automated tests pass on Linux, Windows and macOS, and the app starts on all three and in an Android emulator. It has not been tried on real phones or between real computers yet, and its security has not been independently reviewed. Do not rely on it for sensitive files.
 
-- Pairs two devices once, by link or by comparing a 6-digit code.
-- Sends files and folders, encrypted and checked on arrival.
-- Continues where it stopped after a lost connection or a crash.
-- Never overwrites your files. A second `photo.jpg` becomes `photo (1).jpg`.
-- Refuses devices you have not paired with.
+## Highlights
+
+- **Pair once.** Compare a 6-digit code, or use a link. After that the devices recognise each other.
+- **Files and folders of any size,** encrypted on the way and checked on arrival.
+- **Continues where it stopped** after a lost connection, a crash or a restart.
+- **Several devices at once.** Each one gets its own transfer, with speed and time left.
+- **Asks before receiving,** and never overwrites your files. A second `photo.jpg` becomes `photo (1).jpg`.
+- **Refuses strangers.** Only devices you have paired can offer you files.
+- **Private by design.** It works only on your local network and contacts no server on the internet.
+
+## Contents
+
+- **Get it:** [Download](#download) · [Linux](#linux) · [Windows](#windows) · [macOS](#macos) · [Android](#android) · [Command-line tool](#command-line-tool) · [Update](#update) · [Uninstall](#uninstall)
+- **Use it:** [First transfer](#first-transfer) · [Command line](#command-line) · [Troubleshooting](#troubleshooting)
+- **About it:** [Your data](#your-data) · [Security](#security) · [Known limits](#known-limits) · [Build from source](#build-from-source) · [Plans](#plans)
 
 ## Download
 
-There are only test versions so far, marked "Pre-release". Open the **Releases** page and download the file for your system. If the page is empty, take the build from GitHub Actions:
+Install Sharelink on **both** devices. Pick the file for each one:
 
-1. Open the **Actions** tab and choose the latest successful run.
-2. Download the file for your system under **Artifacts**, and unpack it. You need to be signed in to GitHub.
-
-| System | Needs | Before the first run |
+| Your system | App | Command-line tool |
 |---|---|---|
-| Linux app | 64-bit Intel/AMD, Ubuntu 24.04 or similar | `tar -xzf sharelink-app-linux.tar.gz`, then start `sharelink-app/sharelink_app` |
-| Windows app | 64-bit Intel/AMD | Unpack it, then start `sharelink_app.exe`. Keep the files beside it |
-| macOS app | macOS 12 or later | Unpack it, then `xattr -dr com.apple.quarantine sharelink_app.app` |
-| Linux command line | 64-bit Intel/AMD, Ubuntu 24.04 or similar | `tar -xzf sharelink-linux.tar.gz` |
-| macOS command line | Apple silicon | `tar -xzf sharelink-macos.tar.gz`, then `xattr -d com.apple.quarantine sharelink` |
-| Android | Android 10 or later, 64-bit ARM | Open `sharelink-android.apk` on the phone and allow the installation |
-| Windows command line | 64-bit Intel/AMD | Nothing. If Windows warns about an unknown publisher, choose "More info", then "Run anyway" |
+| **Linux**, 64-bit Intel/AMD | `sharelink-app-linux.tar.gz` | `sharelink-linux.tar.gz` |
+| **Windows**, 64-bit Intel/AMD | `sharelink-app-windows.zip` | `sharelink.exe` |
+| **macOS**, Apple silicon (M1 or later) | `sharelink-app-macos.zip` | `sharelink-macos.tar.gz` |
+| **Android 10 or later**, 64-bit ARM (most phones) | `sharelink-android.apk` | |
 
-The warnings appear because the test builds are not signed. Only skip them for a file you downloaded from this repository.
+**From the Releases page.** Open [Releases](https://github.com/infrahomeserver-max/sharelink/releases), choose the newest version and download the file under *Assets*. All versions so far are test versions, marked "Pre-release".
 
-The Android test builds do not share a signing key. Remove the old version before installing a new one, then pair again.
+**If there is no release, or you want the newest build:**
 
-**The app** has buttons for everything below. On Android, it saves received files in Downloads/Sharelink. Keep it open there during a transfer, as Android may pause it in the background. It cannot send folders from Android yet.
+1. Sign in to GitHub and open the [Actions](https://github.com/infrahomeserver-max/sharelink/actions) tab.
+2. Choose the newest run of **CI** on `main` with a green tick.
+3. Under **Artifacts**, download the entry for your system, such as `sharelink-app-linux` or `sharelink-android`. Builds are kept for 30 days.
+4. GitHub wraps every artifact in a zip. Unpack that once to get the file named in the table.
 
-## Use
+**Check the download (recommended).** Each release has a file `SHA256SUMS`. Put it in the same folder as your download. Builds from the Actions tab do not have one.
 
-Both devices must be on the same network. On Windows, write `.\sharelink` instead of `./sharelink`.
+```bash
+# Linux: must say OK
+sha256sum --ignore-missing -c SHA256SUMS
+```
+```bash
+# macOS: compare with the line for your file in SHA256SUMS
+shasum -a 256 sharelink-app-macos.zip
+```
+```powershell
+# Windows PowerShell: compare with the line for your file in SHA256SUMS
+Get-FileHash .\sharelink-app-windows.zip -Algorithm SHA256
+```
+
+**About the warnings.** The test builds are not signed, so Windows, macOS and Android warn about them. Only continue with a file that you downloaded from this repository.
+
+## Install
+
+The commands expect the file in your Downloads folder.
+
+### Linux
+
+Needs a desktop system as new as Ubuntu 24.04, Debian 13 or Fedora 40, with GTK 3. Most desktops have GTK 3 already.
+
+1. Install the app for your user, without `sudo`:
+
+   ```bash
+   mkdir -p ~/.local/opt
+   tar -xzf ~/Downloads/sharelink-app-linux.tar.gz -C ~/.local/opt
+   ```
+
+2. Start it:
+
+   ```bash
+   ~/.local/opt/sharelink-app/sharelink_app
+   ```
+
+3. Optional: add it to the application menu.
+
+   ```bash
+   mkdir -p ~/.local/share/applications
+   cat > ~/.local/share/applications/sharelink.desktop << EOF
+   [Desktop Entry]
+   Type=Application
+   Name=Sharelink
+   Comment=Send files between your devices
+   Exec="$HOME/.local/opt/sharelink-app/sharelink_app"
+   Categories=Network;FileTransfer;
+   EOF
+   ```
+
+If it reports that `libgtk-3.so.0` is missing, install GTK 3. On Ubuntu and Debian: `sudo apt install libgtk-3-0t64`.
+
+If you use a firewall, see [Troubleshooting](#troubleshooting).
+
+### Windows
+
+Made for Windows 10 and 11. You do not need to be an administrator.
+
+1. In Downloads, right-click `sharelink-app-windows.zip` and choose **Extract All**. Do not start the app from inside the zip.
+2. Move the extracted folder `sharelink-app` to where you want to keep it. Leave all files in it together, because the app needs them.
+3. Open the folder and double-click `sharelink_app.exe`.
+4. If Windows says "Windows protected your PC", choose **More info**, then **Run anyway**.
+5. If Windows Firewall asks, allow Sharelink on **private networks**. Without this, other devices cannot reach it.
+
+To start it more easily next time, right-click `sharelink_app.exe` and pin it to Start.
+
+Or do steps 1 to 3 in PowerShell:
+
+```powershell
+Expand-Archive "$HOME\Downloads\sharelink-app-windows.zip" "$env:LOCALAPPDATA\Programs"
+& "$env:LOCALAPPDATA\Programs\sharelink-app\sharelink_app.exe"
+```
+
+### macOS
+
+Needs macOS 12 or later. Tested on Apple silicon only.
+
+1. Install the app and remove the download block. macOS sets that block because Apple has not checked the app:
+
+   ```bash
+   ditto -x -k ~/Downloads/sharelink-app-macos.zip /Applications
+   xattr -dr com.apple.quarantine /Applications/sharelink_app.app
+   ```
+
+2. Start **sharelink_app** from Applications, or with:
+
+   ```bash
+   open /Applications/sharelink_app.app
+   ```
+
+3. When macOS asks whether Sharelink may find devices on your local network, choose **Allow**. If you missed the question, turn it on in System Settings → Privacy & Security → Local Network.
+
+If Safari has already unpacked the zip, drag `sharelink_app` from Downloads to Applications, then run only the `xattr` command.
+
+### Android
+
+Needs Android 10 or later on a 64-bit ARM phone.
+
+1. Download `sharelink-android.apk` on the phone, or copy it there.
+2. Open it from the Files app or the browser's downloads.
+3. The first time, Android says that this source may not install apps. Tap **Settings**, allow it, and go back.
+4. Tap **Install**. If Play Protect warns about an unknown app, choose to install it anyway.
+5. Open **Sharelink**. At the first transfer it asks to show notifications. They show that a transfer is running. If you refuse, transfers still work.
+
+Afterwards, you can turn the permission from step 3 off again.
+
+With a computer and USB debugging, `adb install sharelink-android.apk` does the same.
+
+### Command-line tool
+
+For terminals, scripts and computers without a screen. It uses the same key and paired devices as the app on the same computer, so you pair only once. Use one of them at a time.
+
+**Linux**
+
+```bash
+mkdir -p ~/.local/bin
+tar -xzf ~/Downloads/sharelink-linux.tar.gz -C ~/.local/bin
+sharelink --version
+```
+
+**macOS** (Apple silicon)
+
+```bash
+mkdir -p ~/.local/bin
+tar -xzf ~/Downloads/sharelink-macos.tar.gz -C ~/.local/bin
+xattr -d com.apple.quarantine ~/.local/bin/sharelink 2>/dev/null
+~/.local/bin/sharelink --version
+```
+
+If the terminal says `command not found`, add the folder to your PATH, then open a new terminal. Use `~/.zshrc` on macOS and `~/.bashrc` on most Linux systems:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
+
+**Windows**: there is nothing to install. Open PowerShell in the folder with the file, and write `.\sharelink` wherever this page says `sharelink`:
+
+```powershell
+cd ~\Downloads
+.\sharelink --version
+```
+
+### Update
+
+Sharelink does not check for new versions. Close it, download the new file, and then:
+
+| System | What to do |
+|---|---|
+| Linux | `rm -r ~/.local/opt/sharelink-app`, then repeat step 1 |
+| Windows | Delete the old `sharelink-app` folder, then install the new one in the same place |
+| macOS | `rm -r /Applications/sharelink_app.app`, then repeat step 1 |
+| Android | Uninstall the old version first, since test builds do not share a signing key. Then install the new one and **pair again** |
+
+On Linux, Windows and macOS, your paired devices and settings are kept.
+
+### Uninstall
+
+| System | Remove the app | Its data, if you want that gone too |
+|---|---|---|
+| Linux | `rm -r ~/.local/opt/sharelink-app` and `rm ~/.local/share/applications/sharelink.desktop` | `~/.local/share/sharelink` |
+| Windows | Delete the `sharelink-app` folder | `%LOCALAPPDATA%\sharelink` |
+| macOS | Move `sharelink_app` from Applications to the Trash | `~/Library/Application Support/sharelink` |
+| Android | Uninstall it like any app | Removed with the app |
+
+The command-line tool is the single file `sharelink`. Files you received are never deleted. Also remove the device on every device it was paired with.
+
+## First transfer
+
+Both devices must be on the same Wi-Fi or network, with Sharelink open on both.
+
+**1. Pair, once**
+
+1. On both devices, choose **Pair a device**.
+2. Each screen says what the device is called for now, such as "Blue Falcon 42". On one device, tap the other's name under **Nearby devices**.
+3. Both show a 6-digit code. If it is the same, choose **It matches** on both.
+
+If the other device does not appear, choose **Copy link** on one device and send the link to the other privately. Paste it there under **Pairing link** and choose **Pair**, then confirm on the first device. The QR code contains the same link, but Sharelink cannot scan it yet.
+
+**2. Send**
+
+- Choose **Send files** beside the device. For a folder, open the menu next to it and choose **Send a folder**.
+- For more than one device, choose **Send to several devices**.
+- On Android, you can also use **Share** in another app and choose Sharelink.
+
+**3. Receive**
+
+The other device asks first. Choose **Accept**. Received files are in your Downloads folder, or in **Downloads/Sharelink** on Android. On a computer, you can choose another folder in **Settings**.
+
+If the connection is lost, Sharelink waits and continues by itself. After a pause or a restart, choose **Continue** on the sending device.
+
+## Command line
 
 **1. Pair, once.** On the first device:
 
-```
-./sharelink pair
-```
-
-It shows a link. On the second device:
-
-```
-./sharelink pair "<link>"
+```bash
+sharelink pair
 ```
 
-Then type `y` on the first device. Share the link privately: anyone who has it can ask to pair. It works once, for 5 minutes.
+It shows a link, which works once, for 5 minutes. Share it privately: anyone who has it can ask to pair. On the second device:
+
+```bash
+sharelink pair "<link>"
+```
+
+Then type `y` on the first device.
 
 **2. Receive.** On the device that should get the files:
 
-```
-./sharelink receive <folder>
+```bash
+sharelink receive ~/Downloads
 ```
 
 It asks before accepting. Add `--yes` to accept everything from paired devices.
 
 **3. Send.** On the other device:
 
-```
-./sharelink send <file or folder> --to <device name>
+```bash
+sharelink send <file or folder> --to <device name>
 ```
 
 If a transfer stops, run the same command again to continue it.
 
-**Other commands**
-
 | Command | Purpose |
 |---|---|
-| `./sharelink devices` | List paired devices |
-| `./sharelink unpair <name>` | Remove a device. Do this on both devices |
-| `./sharelink pair --with <id>` | Pair by comparing a 6-digit code |
-| `./sharelink start-over` | Create a new key if the old one cannot be used. You then pair every device again |
-| `./sharelink --help` | Show all options |
+| `sharelink devices` | List paired devices |
+| `sharelink unpair <name>` | Remove a device. Do this on both devices |
+| `sharelink pair --with <id>` | Pair by comparing a 6-digit code |
+| `sharelink id` | Show this device's ID |
+| `sharelink receive <folder> --once` | Stop after one complete transfer |
+| `sharelink start-over` | Create a new key if the old one cannot be used. You then pair every device again |
+| `sharelink --help` | Show all options |
 
-## If the devices do not find each other
+## Troubleshooting
 
-- Check that both are on the same network. Guest and company Wi-Fi often blocks devices from reaching each other.
-- Allow Sharelink through the firewall. On macOS, also allow it under Privacy & Security, Local Network.
-- Give the address yourself. The receiving device shows a line such as `Listening on 0.0.0.0:51234`. Use that port with the device's IP address, for example `--addr 192.168.1.20:51234`. This works for `pair` and `send`.
+| Problem | What to do |
+|---|---|
+| The devices do not find each other | Check that both are on the same network, and turn off any VPN. Guest and company Wi-Fi often stops devices from reaching each other |
+| Linux with a firewall | Sharelink uses UDP on a port that changes, and UDP port 5353 to find devices. For `ufw` in a home network such as 192.168.1.x: `sudo ufw allow proto udp from 192.168.1.0/24` |
+| Windows does not receive | In Windows Security → Firewall & network protection → Allow an app through firewall, allow Sharelink on private networks |
+| macOS finds no devices | Allow Sharelink in System Settings → Privacy & Security → Local Network, then restart it |
+| macOS says the app is damaged or cannot be checked | Run the `xattr` command from [macOS](#macos) again |
+| `sharelink.exe` says `VCRUNTIME140.dll` is missing | The app brings this file, the command-line tool does not. Install the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (x64) |
+| Linux says ``version `GLIBC_2.xx' not found`` | Your system is older than the build. [Build from source](#build-from-source) |
+| Android says "App not installed" | Uninstall the old version first, then pair again |
+| An Android phone does not receive | Keep Sharelink open on the phone. It cannot receive while closed |
+| The command-line tool cannot find the device | Give the address yourself. The receiving device shows a line such as `Listening on 0.0.0.0:51234`. Use that port with its IP address: `--addr 192.168.1.20:51234`. This works for `pair` and `send` |
+
+## Your data
+
+Your key, paired devices, settings and history stay on your device, in the folder listed under [Uninstall](#uninstall). Nothing is sent anywhere except the files you send to a paired device.
+
+**Do not copy this folder to another computer.** It contains the key that proves who this device is. Pair the new computer instead.
 
 ## Security
 
 Connections use TLS 1.3 over QUIC, through [iroh](https://github.com/n0-computer/iroh). Each device has its own key, and both sides check the other's key on every connection. Files are checked with BLAKE3. No relay or lookup server is used.
 
-Known limits:
-
 - While a device is ready to pair, others on the network can see its fixed ID, but not its real name. At other times, what it announces changes every 15 minutes.
 - The device key is stored in a file. Windows and Android encrypt it. On Linux and macOS it is not encrypted, but only your user can open it. Other programs you run may be able to get it on any computer.
-- If you lose a device, unpair it on every device it was paired with.
+- If you lose a device, remove it on every device it was paired with.
 
-See the [specification](docs/SPEC.md) for the design and threat model.
+The design and threat model are in the [specification](docs/SPEC.md).
+
+## Known limits
+
+- Both devices must be on the same local network. Sending over the internet is not possible.
+- There are no installers, signed builds or automatic updates yet.
+- There are no builds for ARM computers with Linux or Windows, for 32-bit phones, or for iPhones.
+- An Android phone copies files before sending and after receiving, so it needs free space for a second copy.
+- Partly received files that get nothing new for 7 days are deleted. Sending them again starts over.
 
 ## Build from source
 
-You need [Rust](https://rustup.rs) 1.91 or later and a C compiler.
+**Command-line tool.** Needs [Rust](https://rustup.rs) 1.91 or later and a C compiler.
 
-```
-cargo build --release -p sharelink-cli
-cargo test --workspace
-```
-
-The program is then in `target/release`.
-
-## Publish a test version
-
-Once CI is green for the latest commit, tag it. The number must match the version in `Cargo.toml` and `app/pubspec.yaml`:
-
-```
-git tag v0.1.0-test1
-git push origin v0.1.0-test1
+```bash
+git clone https://github.com/infrahomeserver-max/sharelink.git
+cd sharelink
+cargo build --release --locked -p sharelink-cli
+./target/release/sharelink --version
 ```
 
-CI then builds and tests everything again, and puts the builds on the Releases page. For the next one, use `-test2`.
+**App.** Also needs [Flutter](https://docs.flutter.dev/get-started/install) 3.50.3, with its tools for the system you build for, and `rustup`. Flutter builds the Rust part by itself. On Ubuntu, first run `sudo apt install clang cmake ninja-build libgtk-3-dev`.
+
+```bash
+cd app
+flutter pub get --enforce-lockfile
+flutter build linux --release     # or: windows, macos
+flutter build apk --release --target-platform android-arm64
+```
+
+The Android build needs Java 21.
+
+**Tests**
+
+```bash
+cargo test --workspace --locked
+cd app && flutter test
+```
+
+**Where things are:** `crates/` has the Rust core and the command-line tool, `app/` the Flutter app, `scripts/` the checks and measurements, and `docs/` the design.
+
+### Publish a test version
+
+For maintainers. Once CI is green for the latest commit, tag it. The number must match the version in `Cargo.toml` and `app/pubspec.yaml`. Use a new number after `-test` each time, and never move a tag.
+
+```bash
+git tag v<version>-test<number>
+git push origin v<version>-test<number>
+```
+
+CI then builds and tests everything again, and puts the builds on the Releases page.
 
 ## Plans
 
-Next are normal installers with a one-line install command, and transfers over a phone hotspot. See the [plan](docs/PLAN.md).
+Next are trials on real devices, transfers over a phone hotspot, and proper installers. See the [plan](docs/PLAN.md).
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE). The libraries it uses are listed in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
