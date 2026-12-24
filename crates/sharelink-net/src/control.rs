@@ -33,6 +33,7 @@ impl Control {
     pub async fn expect_hello(&mut self) -> Result<About> {
         match self.next().await? {
             Body::Hello(hello) => Ok(About::from_peer(&hello)),
+            Body::Removed(_) => Err(Error::Removed),
             _ => Err(Error::Protocol("expected a hello message")),
         }
     }

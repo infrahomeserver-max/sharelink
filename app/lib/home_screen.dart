@@ -364,8 +364,8 @@ class _DeviceTile extends StatelessWidget {
       context,
       title: 'Remove "${device.name}"?',
       text:
-          'It can no longer send you files, and transfers with it end. Remove '
-          'this device there too.',
+          'It can no longer send you files, and transfers with it end. It is '
+          'told now, or when it next connects.',
       action: 'Remove',
     );
     if (sure && context.mounted) {
@@ -415,7 +415,9 @@ class _DeviceTile extends StatelessWidget {
     children: [
       Flexible(
         child: FilledButton.tonal(
-          onPressed: () => attempt(context, () => state.sendFiles([device])),
+          onPressed: device.removedUs
+              ? null
+              : () => attempt(context, () => state.sendFiles([device])),
           child: const Text('Send files'),
         ),
       ),
@@ -423,6 +425,7 @@ class _DeviceTile extends StatelessWidget {
         tooltip: 'More for ${device.name}',
         itemBuilder: (_) => [
           PopupMenuItem(
+            enabled: !device.removedUs,
             onTap: () => attempt(context, () => state.sendFolder([device])),
             child: const Text('Send a folder'),
           ),

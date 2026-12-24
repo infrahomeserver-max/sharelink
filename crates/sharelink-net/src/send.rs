@@ -178,7 +178,7 @@ pub async fn send(
                 let why = String::from_utf8_lossy(&close.reason).into_owned();
                 result = Err(Error::Peer(why));
             }
-            CLOSE_NOT_PAIRED => result = Err(Error::Rejected("not paired".into())),
+            CLOSE_NOT_PAIRED => result = Err(Error::Removed),
             CLOSE_CANCELLED => result = Err(Error::Cancelled),
             CLOSE_PAUSED => result = Err(Error::Paused),
             CLOSE_REPLACED => {

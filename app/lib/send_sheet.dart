@@ -97,9 +97,9 @@ class _SendSheetState extends State<_SendSheet> {
       child: ListenableBuilder(
         listenable: state,
         builder: (context, _) {
-          // A device can be removed while this is open.
+          // A device can be removed while this is open, here or there.
           final to = state.devices
-              .where((d) => _chosen.contains(d.id))
+              .where((d) => _chosen.contains(d.id) && !d.removedUs)
               .toList();
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -120,7 +120,8 @@ class _SendSheetState extends State<_SendSheet> {
                 const SizedBox(height: 8),
                 for (final device in state.devices)
                   CheckboxListTile(
-                    value: _chosen.contains(device.id),
+                    enabled: !device.removedUs,
+                    value: to.contains(device),
                     onChanged: (yes) => setState(() {
                       yes! ? _chosen.add(device.id) : _chosen.remove(device.id);
                     }),

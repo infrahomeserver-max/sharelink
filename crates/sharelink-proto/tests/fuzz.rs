@@ -86,6 +86,7 @@ fn samples() -> Vec<Vec<u8>> {
             error: "bad".into(),
         }),
         Body::Cancel(text()),
+        Body::Removed(Removed {}),
     ];
     let value = || PairValue {
         name: "phone".into(),

@@ -7,7 +7,7 @@ use sharelink_core::{
 use sharelink_net::{
     About, Attempt, EndpointId, Inbound, IncomingOffer, Invite, Names, Node, OnProgress,
     PairRequest, PairedDevice, SecretKey, SourceFile, answer_pairing, pair_by_code, pair_by_link,
-    receive, refuse_unpaired, temporary_name, wait_for_sender,
+    receive, refuse_unpaired, tell_removed, temporary_name, wait_for_sender,
 };
 use std::error::Error;
 use std::io::Write;
@@ -119,15 +119,24 @@ async fn run(args: Args) -> Result<()> {
             return Ok(());
         }
         Command::Devices => {
+            let about = store.about();
             for device in store.devices()? {
-                println!("{}  {}", device.id, device.name);
+                let removed = about.get(&device.id).is_some_and(|info| info.removed_us);
+                let note = if removed { "  (removed you)" } else { "" };
+                println!("{}  {}{note}", device.id, device.name);
             }
             return Ok(());
         }
         Command::Unpair { device } => {
+            let paired = store.devices()?;
             let device = store.find(device)?;
             store.remove(device.id)?;
-            println!("Removed {}. Remove this device there too.", device.name);
+            println!("Removed {}.", device.name);
+            let tell = tell_device(&store, &paired, device.id);
+            match tokio::time::timeout(Duration::from_secs(10), tell).await {
+                Ok(Ok(())) => println!("It has been told."),
+                _ => println!("It could not be told now. It finds out when it next connects."),
+            }
             return Ok(());
         }
         _ => {}
@@ -257,6 +266,26 @@ async fn confirm_pairing(request: PairRequest) -> bool {
     }
 }
 
+/// Tells a device that it was removed. `paired` still has it, so that it can be
+/// found.
+async fn tell_device(store: &Store, paired: &[PairedDevice], id: EndpointId) -> Result<()> {
+    let node = Node::start(load_key(store)?, true).await?;
+    node.set_paired(paired);
+    let conn = node.connect(id, &[]).await?;
+    tell_removed(&conn).await?;
+    node.close().await;
+    Ok(())
+}
+
+/// Notes that a device has removed this one, if that is why it failed.
+fn note_removed(store: &Store, id: EndpointId, error: &sharelink_net::Error) {
+    if matches!(error, sharelink_net::Error::Removed)
+        && let Err(e) = store.mark_removed(id, true)
+    {
+        eprintln!("This could not be saved: {e}");
+    }
+}
+
 /// Keeps the current name of a paired device. The transfer does not need it.
 fn remember(store: &Store, id: EndpointId, about: &About) {
     if let Err(e) = store.met(id, about) {
@@ -296,7 +325,7 @@ async fn send_paths(
     if let Err(sharelink_net::Error::Paused) = sent {
         return Err("paused on the other device. Run the same command to continue".into());
     }
-    let network = sent?;
+    let network = sent.inspect_err(|e| note_removed(store, to.id, e))?;
     let time = start.elapsed().as_secs_f64();
     let bytes: u64 = files.iter().map(SourceFile::size).sum();
     let speed = bytes as f64 / 1e6 / time;
@@ -370,6 +399,10 @@ async fn receive_one(
     let received = receive(&conn, node, folder, decide, progress()).await;
     if let Err(sharelink_net::Error::Paused) = received {
         return Err(format!("{} paused it. It continues when sent again", device.name).into());
+    }
+    if let Err(sharelink_net::Error::Removed) = received {
+        note_removed(store, id, &sharelink_net::Error::Removed);
+        return Err(format!("{} removed this device", device.name).into());
     }
     for path in received? {
         println!("\nSaved {}", path.display());

@@ -17,6 +17,7 @@ pub enum DeviceSystem {
     Android,
 }
 
+#[frb] // Needed for the one below.
 pub struct Device {
     pub id: String,
     pub name: String,
@@ -24,6 +25,9 @@ pub struct Device {
     pub system: Option<DeviceSystem>,
     /// The version of Sharelink on it, as it was at the last transfer.
     pub version: Option<String>,
+    /// It has removed this device, so both must pair again.
+    #[frb(default = false)]
+    pub removed_us: bool,
 }
 
 pub struct LastSeen {
@@ -238,6 +242,7 @@ impl AppEngine {
             Device {
                 system: info.platform.map(system),
                 version: info.version,
+                removed_us: info.removed_us,
                 ..device(d)
             }
         };
@@ -410,6 +415,7 @@ fn device(d: sharelink_net::PairedDevice) -> Device {
         name: d.name,
         system: None,
         version: None,
+        removed_us: false,
     }
 }
 

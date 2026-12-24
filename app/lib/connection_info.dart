@@ -15,6 +15,7 @@ String? _mediumName(Medium medium) => switch (medium) {
 /// Sending may still work if a device is not seen: some networks block
 /// discovery, and a transfer waits until the device appears.
 String presence(BuildContext context, AppState state, Device device) {
+  if (device.removedUs) return 'Removed you. Pair again to send files.';
   final link = state.linkOf(device);
   if (link != null) return 'Connected · direct, ${link.address}';
   if (!state.reachable.contains(device.id)) {
@@ -79,6 +80,12 @@ Future<void> showConnectionInfo(BuildContext context) =>
                     'there. Some networks also hide devices from each other. '
                     'If you send something, it waits for the device for a few '
                     'minutes.',
+              ),
+              _Explained(
+                'Removed you',
+                'Someone removed this device on the other one, so neither can '
+                    'send to the other. Pair them again, or remove the entry '
+                    'here too.',
               ),
               _Explained(
                 'Connected · direct',

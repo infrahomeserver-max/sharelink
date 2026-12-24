@@ -301,7 +301,7 @@ If a transfer stops, run the same command again to continue it.
 | Command | Purpose |
 |---|---|
 | `sharelink devices` | List paired devices |
-| `sharelink unpair <name>` | Remove a device. Do this on both devices |
+| `sharelink unpair <name>` | Remove a device. The other one is told, and keeps its entry until you remove it there |
 | `sharelink pair --with <id>` | Pair by comparing a 6-digit code |
 | `sharelink id` | Show this device's ID |
 | `sharelink receive <folder> --once` | Stop after one complete transfer |

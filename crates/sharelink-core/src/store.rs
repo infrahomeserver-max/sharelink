@@ -29,6 +29,8 @@ pub struct Settings {
 pub struct DeviceInfo {
     pub platform: Option<Platform>,
     pub version: Option<String>,
+    /// It has removed this device. Both must pair again to exchange files.
+    pub removed_us: bool,
 }
 
 /// The name this computer gives itself.
@@ -184,10 +186,26 @@ impl Store {
 
     /// Adds a device, or updates its name.
     pub fn add(&self, device: PairedDevice) -> Result<()> {
+        let id = device.id;
         let mut devices = self.devices()?;
-        devices.retain(|d| d.id != device.id);
+        devices.retain(|d| d.id != id);
         devices.push(device);
-        self.save(&devices)
+        self.save(&devices)?;
+        self.mark_removed(id, false).map(|_| ())
+    }
+
+    /// Notes whether a paired device has removed this one. Returns whether that
+    /// is new.
+    pub fn mark_removed(&self, id: EndpointId, removed: bool) -> Result<bool> {
+        let devices = self.devices()?;
+        let mut all = self.about();
+        let known = all.get(&id).is_some_and(|info| info.removed_us);
+        if known == removed || !devices.iter().any(|d| d.id == id) {
+            return Ok(false);
+        }
+        all.entry(id).or_default().removed_us = removed;
+        self.save_about(&devices, &all)?;
+        Ok(true)
     }
 
     pub fn remove(&self, id: EndpointId) -> Result<()> {
@@ -216,6 +234,8 @@ impl Store {
         let new = DeviceInfo {
             platform: about.platform.or(known.platform),
             version: about.version.clone().or_else(|| known.version.clone()),
+            // It would not talk to a device that it removed.
+            removed_us: false,
         };
         if *known != new {
             *known = new;
@@ -235,7 +255,12 @@ impl Store {
             let platform = Platform::parse(fields.next()?);
             let version = fields.next()?;
             let version = (!version.is_empty()).then(|| version.to_owned());
-            Some((id, DeviceInfo { platform, version }))
+            let info = DeviceInfo {
+                platform,
+                version,
+                removed_us: fields.next() == Some("removed"),
+            };
+            Some((id, info))
         };
         let text = String::from_utf8_lossy(&text);
         text.lines().filter_map(entry).collect()
@@ -251,7 +276,8 @@ impl Store {
             let info = all.get(&d.id)?;
             let platform = info.platform.map_or("", Platform::as_str);
             let version = info.version.as_deref().unwrap_or_default();
-            Some(format!("{}\t{platform}\t{version}\n", d.id))
+            let removed = if info.removed_us { "removed" } else { "" };
+            Some(format!("{}\t{platform}\t{version}\t{removed}\n", d.id))
         };
         let text: String = devices.iter().filter_map(line).collect();
         self.replace("about", &text)

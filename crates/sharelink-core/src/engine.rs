@@ -9,7 +9,7 @@ use sharelink_net::{
     About, Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Link, Medium,
     Names, NetworkReport, Node, OnProgress, OpenInvite, PairRequest, PairedDevice, SecretKey,
     SourceFile, answer_pairing, cancel, pair_by_code, pair_by_link, pause, peer_addresses, receive,
-    refuse_unpaired, temporary_name, watch_link,
+    refuse_unpaired, tell_removed, temporary_name, watch_link,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -66,7 +66,8 @@ pub enum Event {
     PairingFailed {
         message: String,
     },
-    /// A paired device has a new name, platform or version.
+    /// A paired device has a new name, platform or version, or has removed this
+    /// one.
     DevicesChanged,
     /// Sent again with the same number when a transfer resumes.
     Started {
@@ -277,9 +278,47 @@ impl Engine {
         }
     }
 
+    /// Notes that a paired device has removed this one. It stays in the list
+    /// until the user removes it.
+    fn removed_by(&self, id: EndpointId) {
+        let changed = lock(&self.0.store).mark_removed(id, true);
+        if changed.unwrap_or(false) {
+            self.emit(Event::DevicesChanged);
+        }
+    }
+
+    /// Tells a device that it was removed, if it can be reached now. Otherwise
+    /// it finds out when it next tries to connect.
+    async fn tell_removed(self, id: EndpointId) {
+        let addrs = self.known_addresses(id);
+        let tell = async {
+            let conn = self.0.node.connect(id, &addrs).await?;
+            // The user may have paired them again meanwhile.
+            match lock(&self.0.store).is_paired(id) {
+                Ok(false) => {}
+                _ => return Ok(()),
+            }
+            tell_removed(&conn).await
+        };
+        let _ = tokio::time::timeout(CONNECT_TIMEOUT, tell).await;
+        // Only now, since the device can be found only until then.
+        if let Ok(devices) = self.devices() {
+            self.0.node.set_paired(&devices);
+        }
+    }
+
+    /// Removes a paired device. From now on, it is refused.
     pub fn unpair(&self, id: EndpointId) -> Result<()> {
+        let knows = self
+            .about_devices()
+            .get(&id)
+            .is_some_and(|info| info.removed_us);
         lock(&self.0.store).remove(id).map_err(text)?;
-        self.0.node.set_paired(&self.devices()?);
+        if knows {
+            self.0.node.set_paired(&self.devices()?);
+        } else {
+            tokio::spawn(self.clone().tell_removed(id));
+        }
         // Ends all transfers with the device, in both directions.
         let mut numbers: Vec<u32> = lock(&self.0.accepted)
             .iter()
@@ -476,6 +515,9 @@ impl Engine {
             };
             let result =
                 send_until_done(&node, to, &addrs, files, on_progress, news, &paused).await;
+            if matches!(result, Err(Error::Removed)) {
+                engine.removed_by(to);
+            }
             if lock(&engine.0.sending).remove(&transfer).is_none() {
                 return; // Cancelled, which has been reported.
             }
@@ -775,9 +817,10 @@ impl Engine {
 
     async fn receive(&self, conn: Connection) {
         let id = conn.remote_id();
-        let device = self.devices().ok();
-        let device = device.and_then(|all| all.into_iter().find(|d| d.id == id));
-        let Some(device) = device else {
+        let Ok(devices) = self.devices() else {
+            return; // Not refused, which would tell it that it was removed.
+        };
+        let Some(device) = devices.into_iter().find(|d| d.id == id) else {
             return refuse_unpaired(&conn);
         };
         self.remember(&conn);
@@ -834,6 +877,9 @@ impl Engine {
             never = watch_link(&conn, on_link) => match never {},
         };
 
+        if matches!(result, Err(Error::Removed)) {
+            self.removed_by(id);
+        }
         let Some((key, transfer, attempt)) = *lock(&current) else {
             return; // Never accepted.
         };

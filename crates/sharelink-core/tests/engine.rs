@@ -320,7 +320,6 @@ async fn a_new_name_reaches_the_other_device_with_the_next_transfer() {
     let (question, from) = asked.await;
     assert_eq!(from, "New laptop", "already in the question");
     b.engine.answer(question, true);
-    let changed = |e: &Event| matches!(e, Event::DevicesChanged).then_some(());
     a.wait(changed).await;
     b.wait(finished).await;
     for (device, name) in [(&a, "New phone"), (&b, "New laptop")] {
@@ -592,11 +591,73 @@ async fn old_unfinished_files_are_removed_with_a_notice() {
     assert!(!part.exists());
 }
 
+fn removed_us(device: &Device, other: &Device) -> bool {
+    let id = other.engine.id();
+    assert!(device.engine.devices().unwrap().iter().any(|d| d.id == id));
+    let about = device.engine.about_devices();
+    about.get(&id).is_some_and(|info| info.removed_us)
+}
+
+fn changed(e: &Event) -> Option<()> {
+    matches!(e, Event::DevicesChanged).then_some(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn an_unpaired_device_cannot_send() {
-    let (mut a, b) = paired().await;
+async fn a_removed_device_is_told_and_cannot_send() {
+    let (mut a, mut b) = paired().await;
     b.engine.unpair(a.engine.id()).unwrap();
+    a.wait(changed).await;
+    assert!(removed_us(&a, &b), "it stays in the list");
+    let path = a.file("a", 10).0;
+    let to = b.engine.id();
+    a.engine.send(to, vec![path.clone()]).await.unwrap();
+    assert!(a.wait(failed).await.contains("removed this one"));
+
+    // Pairing again makes everything as before.
+    pair(&a, &mut b).await;
+    assert!(!removed_us(&a, &b));
+    a.engine.send(to, vec![path]).await.unwrap();
+    b.answer_offer(true).await;
+    b.wait(finished).await;
+    a.wait(finished).await;
+    assert!(!removed_us(&a, &b));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_was_off_finds_out_later_that_it_was_removed() {
+    let (mut a, b) = paired().await;
+    a.engine.stop().await;
+    b.engine.unpair(a.engine.id()).unwrap();
+    assert!(b.engine.devices().unwrap().is_empty(), "does not wait");
+
+    (a.engine, a.events) = Device::start("laptop", &a.dir).await;
+    assert!(!removed_us(&a, &b), "it cannot know yet");
+    a.engine.add_address(b.engine.id(), b.address());
     let path = a.file("a", 10).0;
     a.engine.send(b.engine.id(), vec![path]).await.unwrap();
-    assert!(a.wait(failed).await.contains("not paired"));
+    assert!(a.wait(failed).await.contains("removed this one"));
+    assert!(removed_us(&a, &b));
+
+    // Known after a restart too, until the user removes the entry.
+    a.engine.stop().await;
+    (a.engine, a.events) = Device::start("laptop", &a.dir).await;
+    assert!(removed_us(&a, &b));
+    a.engine.unpair(b.engine.id()).unwrap();
+    assert!(a.engine.devices().unwrap().is_empty());
+}
+
+/// A list that cannot be read says nothing about who is paired.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_list_does_not_look_like_being_removed() {
+    let (mut a, b) = paired().await;
+    fs::write(b.dir.join("store/devices"), "nonsense").unwrap();
+    let path = a.file("a", 10).0;
+    a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    let waiting = a.wait(|e| match e {
+        Event::Failed { message, .. } => panic!("failed: {message}"),
+        Event::Waiting { .. } => Some(()),
+        _ => None,
+    });
+    waiting.await;
+    assert!(!removed_us(&a, &b));
 }

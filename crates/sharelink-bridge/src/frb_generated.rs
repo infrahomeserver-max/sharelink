@@ -1635,11 +1635,13 @@ impl SseDecode for crate::api::engine::Device {
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_system = <Option<crate::api::engine::DeviceSystem>>::sse_decode(deserializer);
         let mut var_version = <Option<String>>::sse_decode(deserializer);
+        let mut var_removedUs = <bool>::sse_decode(deserializer);
         return crate::api::engine::Device {
             id: var_id,
             name: var_name,
             system: var_system,
             version: var_version,
+            removed_us: var_removedUs,
         };
     }
 }
@@ -2078,6 +2080,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::Device {
             self.name.into_into_dart().into_dart(),
             self.system.into_into_dart().into_dart(),
             self.version.into_into_dart().into_dart(),
+            self.removed_us.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2350,6 +2353,7 @@ impl SseEncode for crate::api::engine::Device {
         <String>::sse_encode(self.name, serializer);
         <Option<crate::api::engine::DeviceSystem>>::sse_encode(self.system, serializer);
         <Option<String>>::sse_encode(self.version, serializer);
+        <bool>::sse_encode(self.removed_us, serializer);
     }
 }
 

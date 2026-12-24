@@ -203,16 +203,24 @@ class Device {
   /// The version of Sharelink on it, as it was at the last transfer.
   final String? version;
 
+  /// It has removed this device, so both must pair again.
+  final bool removedUs;
+
   const Device({
     required this.id,
     required this.name,
     this.system,
     this.version,
+    this.removedUs = false,
   });
 
   @override
   int get hashCode =>
-      id.hashCode ^ name.hashCode ^ system.hashCode ^ version.hashCode;
+      id.hashCode ^
+      name.hashCode ^
+      system.hashCode ^
+      version.hashCode ^
+      removedUs.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -222,7 +230,8 @@ class Device {
           id == other.id &&
           name == other.name &&
           system == other.system &&
-          version == other.version;
+          version == other.version &&
+          removedUs == other.removedUs;
 }
 
 /// The system a device runs. Dart has a `Platform` of its own.

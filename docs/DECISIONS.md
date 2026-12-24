@@ -58,5 +58,6 @@ Small decisions made without asking, one line each.
 - 2026-12-24 (owner): New tags are plain numbers, `vMAJOR.MINOR.PATCH`, such as `v0.1.1`, without `-rc.N` or `-testN`. This replaces the earlier tag forms. Tags that were pushed stay as they are. CI publishes each version as a pre-release, never as a draft or as "latest", and the owner marks a real release by hand on GitHub.
 - 2026-12-24 (owner): While the major version is 0, the install scripts install the newest version, pre-release or not, and say which. This replaces `--pre` and `SHARELINK_PRE`, which are gone.
 - 2026-12-24: From 1.0.0 on, CI still publishes as a pre-release, and the install scripts leave pre-releases out. So a version reaches people only once the owner has marked it. The old `v0.1.0-testN` still install if there is nothing newer.
+- 2026-12-25: A removed device is told once, right after the removal, for at most a few seconds. There are no later tries: it finds out at its next connection anyway. Nothing can be sent to a device marked "removed you" until both pair again.
 - 2026-12-24: `scripts/check-all.sh` runs the Rust and the app checks at the same time, after the code generator, which changes files.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.

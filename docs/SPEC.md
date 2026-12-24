@@ -186,6 +186,14 @@ An attacker in the middle has a different session with each side, and must fix i
 
 Unpairing deletes the peer's key locally and ends all transfers with it, in both directions, including paused ones. There is no central revocation, so a lost device must be removed on each device that paired with it. The UI must say so.
 
+**The other device is told,** so that it does not keep an entry that no longer works:
+
+- The removing device connects once and sends `Removed` (7.3). If that does not work within a few seconds, nothing more is tried. Its own entry is already gone by then.
+- A device that was off finds out when it next connects, since it is refused with code 2 (not paired). A device whose list of paired devices cannot be read must not use that code.
+- The other device keeps its entry, marked "removed you", until its user removes it. Nothing is deleted there. The mark goes away when they pair again, or when the other device sends a normal `Hello`.
+- Only a device proves its own removal: both ways need a connection with its key. A device can claim it wrongly, but then only stops others from sending to itself.
+- Older versions do not know `Removed` and end the connection. They show "not paired" when they next send.
+
 ## 6. Discovery, connection and path selection
 
 ### 6.1 Discovery
@@ -269,7 +277,7 @@ The connection to the relay runs over HTTPS, so transfers still work, more slowl
   - Platform: exactly `linux`, `windows`, `macos` or `android`. Anything else counts as missing, and the app shows a neutral icon.
   - App version: at most 32 letters, digits, `.`, `-` and `+`. Anything else counts as missing.
   - A device learns them with the first transfer in either direction, not while pairing. A new name is therefore seen after the next transfer. The command-line tool sends no name, so that one given at pairing stays.
-  - The name is kept in the list of paired devices. Platform and version are in the file `about` in the data folder (one line per device: ID, platform and version, separated by tabs), with the same protection as the history.
+  - The name is kept in the list of paired devices. Platform and version are in the file `about` in the data folder (one line per device: ID, platform, version, and `removed` if it has removed this one, separated by tabs), with the same protection as the history.
 
 ### 7.2 Streams
 
@@ -292,6 +300,7 @@ The connection to the relay runs over HTTPS, so transfers still work, more slowl
 | `FileEnd` | Sender | Final BLAKE3 hash of the file |
 | `FileDone` | Receiver | File verified, or failed. For the last file: all files are in place (7.6) |
 | `Cancel` | Both | Reason |
+| `Removed` | Both | Empty. The first and only message, in place of `Hello` (5.5) |
 
 A connection that ends early is closed with a code: 1 failed, 2 not paired, 3 replaced by a newer connection for the same transfer, 4 cancelled by the user, 5 paused by the user. After code 4 or 5 the other side stops and does not reconnect. With code 1, the closing reason is a short text for the user, such as that the receiver's disk is full. It never contains local paths. Any other code means a lost connection, so the sender tries again.
 

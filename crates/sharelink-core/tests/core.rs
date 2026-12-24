@@ -178,7 +178,20 @@ fn what_devices_say_about_themselves_is_kept() {
     let info = DeviceInfo {
         platform: new.platform,
         version: new.version.clone(),
+        removed_us: false,
     };
+    assert_eq!(store.about(), [(phone.id, info.clone())].into());
+
+    // It removed this device, and then talks to it again.
+    assert!(store.mark_removed(phone.id, true).unwrap());
+    assert!(!store.mark_removed(phone.id, true).unwrap());
+    assert!(!store.mark_removed(stranger.id, true).unwrap());
+    let removed = DeviceInfo {
+        removed_us: true,
+        ..info.clone()
+    };
+    assert_eq!(store.about(), [(phone.id, removed)].into());
+    assert!(store.met(phone.id, &About::default()).unwrap());
     assert_eq!(store.about(), [(phone.id, info)].into());
 
     let damaged = format!("{}\tbeos\t\nx\tlinux\t1\n\u{0}", laptop.id);
@@ -283,7 +296,7 @@ async fn an_unpaired_sender_is_refused_and_does_not_retry() {
         conn.closed().await;
     };
     let (sent, ()) = tokio::join!(sender, receiver);
-    assert!(matches!(sent, Err(Error::Rejected(_))), "{sent:?}");
+    assert!(matches!(sent, Err(Error::Removed)), "{sent:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

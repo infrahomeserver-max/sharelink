@@ -26,13 +26,16 @@ pub use version::{VERSION, VERSION_TEXT};
 use discovery::Discovery;
 use iroh::endpoint::{ConnectionError, QuicTransportConfig, presets};
 use iroh::{Endpoint, EndpointAddr, RelayMode, TransportAddr};
-use sharelink_proto::{ALPN_PAIR, ALPN_TRANSFER, FormatError};
+use sharelink_proto::{ALPN_PAIR, ALPN_TRANSFER, Body, FormatError, Removed};
 use std::fmt::Display;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 /// Chunks read, sent or received at the same time.
 const IN_FLIGHT: usize = 8;
+
+const TELL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Codes given when closing a connection on purpose.
 const CLOSE_FAILED: u64 = 1;
@@ -49,6 +52,8 @@ pub enum Error {
     Connection(String),
     /// The receiver said no.
     Rejected(String),
+    /// The other device has removed this one.
+    Removed,
     /// Someone cancelled on the other device.
     Cancelled,
     /// Paused, here or on the other device. What arrived is kept, and
@@ -77,6 +82,7 @@ impl Display for Error {
             Self::Format(e) => e.fmt(f),
             Self::Connection(e) => write!(f, "connection failed: {e}"),
             Self::Rejected(why) => write!(f, "the receiver declined: {}", why.escape_debug()),
+            Self::Removed => write!(f, "the other device removed this one. Pair them again"),
             Self::Cancelled => write!(f, "cancelled on the other device"),
             Self::Paused => write!(f, "paused"),
             Self::Peer(why) => write!(f, "the other device reported: {}", why.escape_debug()),
@@ -299,9 +305,22 @@ impl Attempt {
     }
 }
 
-/// Turns away a device that is not paired, before reading anything from it.
+/// Turns away a device that is not paired, before reading anything from it. It
+/// then knows that it was removed, so this must not be used for other reasons.
 pub fn refuse_unpaired(conn: &Connection) {
     conn.close((CLOSE_NOT_PAIRED as u32).into(), b"not paired");
+}
+
+/// Tells a device that it was removed here, over a connection to it. Returns
+/// once it has closed the connection, or after a few seconds.
+pub async fn tell_removed(conn: &Connection) -> Result<()> {
+    let (tx, rx) = conn.open_bi().await.map_err(Error::connection)?;
+    let mut control = control::Control { tx, rx };
+    control.send(Body::Removed(Removed {})).await?;
+    // Closing at once could overtake the message.
+    let _ = tokio::time::timeout(TELL_TIMEOUT, conn.closed()).await;
+    refuse_unpaired(conn);
+    Ok(())
 }
 
 /// Ends a transfer for good. The other device is told, and does not retry.

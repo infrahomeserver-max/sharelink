@@ -15,7 +15,7 @@ pub const MAX_CONTROL_LEN: usize = 1024 * 1024;
 
 #[derive(Clone, PartialEq, Message)]
 pub struct Control {
-    #[prost(oneof = "Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof = "Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
     pub body: Option<Body>,
 }
 
@@ -39,6 +39,9 @@ pub enum Body {
     FileDone(FileDone),
     #[prost(message, tag = "9")]
     Cancel(Reason),
+    /// In place of `Hello`: the sending device has removed the other one.
+    #[prost(message, tag = "10")]
+    Removed(Removed),
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -93,6 +96,9 @@ pub struct FileEntry {
 
 #[derive(Clone, PartialEq, Message)]
 pub struct Accept {}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct Removed {}
 
 #[derive(Clone, PartialEq, Message)]
 pub struct Reason {
@@ -352,6 +358,10 @@ mod tests {
         new.platform = "linux".into();
         let bytes = encode_control(Body::Hello(new)).unwrap();
         assert_eq!(OldControl::decode(&bytes[4..]).unwrap(), old);
+
+        // An older version ends the connection, as for any unknown message.
+        let bytes = encode_control(Body::Removed(Removed {})).unwrap();
+        assert_eq!(OldControl::decode(&bytes[4..]).unwrap().hello, None);
     }
 
     #[test]

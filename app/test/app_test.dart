@@ -419,6 +419,43 @@ void main() {
     expect(find.text('Pair your first device'), findsOneWidget);
   });
 
+  testWidgets('keeps a device that removed this one, but sends nothing to it', (
+    tester,
+  ) async {
+    const phone = Device(id: 'id1', name: 'Phone');
+    const gone = Device(id: 'id1', name: 'Phone', removedUs: true);
+    const laptop = Device(id: 'id2', name: 'Laptop');
+    final engine = await open(tester, paired: [phone, laptop]);
+    final removed = find.text('Removed you. Pair again to send files.');
+    expect(removed, findsNothing);
+
+    // Also if it was already chosen.
+    await tester.tap(find.text('Send to several devices'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'Phone'));
+    engine.paired = [gone, laptop];
+    await emit(tester, engine, event(EventKind.devicesChanged));
+    await tester.pumpAndSettle();
+    final choose = find.widgetWithText(FilledButton, 'Choose files');
+    expect(tester.widget<FilledButton>(choose).onPressed, isNull);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    expect(removed, findsOneWidget);
+    final send = find.widgetWithText(FilledButton, 'Send files');
+    final buttons = tester.widgetList<FilledButton>(send);
+    expect(buttons.map((b) => b.onPressed != null), [false, true]);
+
+    // Until the user removes it.
+    await tester.tap(find.byTooltip('More for Phone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove device'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['unpair id1']);
+  });
+
   testWidgets('shows the system, version and new name of a device', (
     tester,
   ) async {

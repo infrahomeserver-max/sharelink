@@ -1293,13 +1293,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Device dco_decode_device(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return Device(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
       system: dco_decode_opt_box_autoadd_device_system(arr[2]),
       version: dco_decode_opt_String(arr[3]),
+      removedUs: dco_decode_bool(arr[4]),
     );
   }
 
@@ -1619,11 +1620,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_name = sse_decode_String(deserializer);
     var var_system = sse_decode_opt_box_autoadd_device_system(deserializer);
     var var_version = sse_decode_opt_String(deserializer);
+    var var_removedUs = sse_decode_bool(deserializer);
     return Device(
       id: var_id,
       name: var_name,
       system: var_system,
       version: var_version,
+      removedUs: var_removedUs,
     );
   }
 
@@ -2003,6 +2006,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.name, serializer);
     sse_encode_opt_box_autoadd_device_system(self.system, serializer);
     sse_encode_opt_String(self.version, serializer);
+    sse_encode_bool(self.removedUs, serializer);
   }
 
   @protected
