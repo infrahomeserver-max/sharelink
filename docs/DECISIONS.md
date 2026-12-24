@@ -40,5 +40,8 @@ Small decisions made without asking, one line each.
 - 2026-12-24 (owner): The update check may contact `api.github.com`. It is off by default and runs at most once a day, with "Check now" always available. It never downloads or installs anything. Settings says what GitHub sees: the IP address, the time, and that it is Sharelink.
 - 2026-12-24 (owner): `netdev` 0.48.1 may be used directly, only to tell Wi-Fi from cable on this device's own network interfaces.
 - 2026-12-24: The percentage and the bar glide between the core's updates (at most 10 a second) and redraw at most 30 times a second. The percentage is rounded down, so 100.0% means that everything arrived. "Reduce animations" is kept in the core's settings file, and the system's own setting always counts too.
+- 2026-12-24: The history keeps 5,000 entries instead of 200, each with the other device's ID and the path of the first received file. The type filter goes by the file name's ending. Both "Clear finished" and "Clear history" ask first.
+- 2026-12-24: "Show in folder" selects the file and never opens it. On Android it opens the folder Downloads/Sharelink, since Android may have saved the file under another name.
+- 2026-12-24: A device counts as online while discovery sees it or a transfer with it runs. "Last seen" shows a time or a date, not "5 minutes ago", so it stays right without redrawing.
 - 2026-12-24: `scripts/check-all.sh` runs the Rust and the app checks at the same time, after the code generator, which changes files.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.

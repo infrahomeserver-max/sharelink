@@ -88,7 +88,6 @@ class TransferTile extends StatelessWidget {
   List<Widget> _actions(BuildContext context) {
     final engine = state.engine;
     final number = transfer.number;
-    final openFolder = state.openFolder;
     return [
       if (transfer.canPause)
         IconButton(
@@ -111,15 +110,9 @@ class TransferTile extends StatelessWidget {
           onPressed: () =>
               attempt(context, () => engine.cancel(transfer: number)),
         ),
-      if (transfer.incoming &&
-          transfer.status == TransferStatus.finished &&
-          openFolder != null)
-        IconButton(
-          tooltip: 'Show in folder',
-          icon: const Icon(Icons.folder_open),
-          onPressed: () =>
-              attempt(context, () => openFolder(engine.settings().folder)),
-        ),
+      if (transfer.status == TransferStatus.finished &&
+          transfer.savedAt.isNotEmpty)
+        ShowInFolder(state: state, path: transfer.savedAt),
     ];
   }
 

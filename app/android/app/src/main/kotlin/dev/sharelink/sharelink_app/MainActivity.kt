@@ -2,6 +2,7 @@ package dev.sharelink.sharelink_app
 
 import android.Manifest
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -96,6 +97,7 @@ class MainActivity : FlutterActivity() {
                 "pickFolder" -> pick(result, Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER)
                 "takeShared" -> takeShared(result)
                 "clean" -> inBackground(result) { clean(call.arguments<List<String>>().orEmpty()) }
+                "showDownloads" -> showDownloads(result)
                 "publish" -> inBackground(result) { publish(call.arguments<List<String>>().orEmpty()) }
                 "transferring" -> {
                     transferring(call.arguments<String>())
@@ -327,6 +329,29 @@ class MainActivity : FlutterActivity() {
         val bytes = from.copyTo(to, BUFFER)
         val time = SystemClock.elapsedRealtime() - start
         if (bytes > 10_000_000) Log.i("Sharelink", "Copied $where: ${bytes / 1_000_000} MB in $time ms")
+    }
+
+    /**
+     * Shows the folder and not the file: Android may have saved it under another name, and a file
+     * from another device should not be opened by accident. Not every phone can show this folder, so
+     * the list of downloads is the second choice.
+     */
+    private fun showDownloads(result: MethodChannel.Result) {
+        val folder = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents",
+            "primary:Download/Sharelink",
+        )
+        val choices = listOf(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(folder, DocumentsContract.Document.MIME_TYPE_DIR),
+            Intent(DownloadManager.ACTION_VIEW_DOWNLOADS),
+        )
+        // Fails if no app can show it, or if that app does not allow it.
+        if (choices.any { runCatching { startActivity(it) }.isSuccess }) {
+            result.success(null)
+        } else {
+            result.error("files", "this device has no app that shows Downloads", null)
+        }
     }
 
     /** Moves files to Downloads, including those that an earlier run did not get to. */

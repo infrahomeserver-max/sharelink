@@ -405,6 +405,10 @@ async fn ended_transfers_are_in_the_history_of_both() {
     assert_eq!(received.len(), 1);
     assert!(received[0].incoming);
     assert_eq!(received[0].label, "two.txt");
+    assert_eq!(received[0].peer_id, a.engine.id().to_string());
+    let saved = received[0].path.as_ref().unwrap();
+    assert_eq!(fs::read(saved).unwrap().len(), 10);
+    assert_eq!(sent[0].path, None, "only for received files");
 
     // Kept when the app is opened again, until it is cleared.
     a.engine.stop().await;

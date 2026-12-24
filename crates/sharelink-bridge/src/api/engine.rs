@@ -43,7 +43,11 @@ pub struct HistoryItem {
     pub error: String,
     pub total: i64,
     pub peer: String,
+    /// Empty in old entries.
+    pub peer_id: String,
     pub label: String,
+    /// Where the first received file was saved. Empty if not known.
+    pub path: String,
 }
 
 /// What this device uses to reach another one.
@@ -270,13 +274,24 @@ impl AppEngine {
             error: e.error.unwrap_or_default(),
             total: i64::try_from(e.total).unwrap_or(i64::MAX),
             peer: e.peer,
+            peer_id: e.peer_id,
             label: e.label,
+            path: e.path.map(|p| p.display().to_string()).unwrap_or_default(),
         };
         Ok(self.engine.history()?.into_iter().map(item).collect())
     }
 
     pub async fn clear_history(&self) -> Result<(), String> {
         self.engine.clear_history()
+    }
+
+    /// Shows a received file in the file manager, without opening it. Not for
+    /// Android.
+    pub async fn show_in_folder(&self, path: String) -> Result<(), String> {
+        let show = move || sharelink_core::show_in_folder(path.as_ref());
+        let shown = tokio::task::spawn_blocking(show).await;
+        let shown = shown.map_err(|e| e.to_string())?;
+        shown.map_err(|e| e.to_string())
     }
 
     #[frb(sync)]

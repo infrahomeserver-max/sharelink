@@ -51,6 +51,10 @@ abstract class AppEngine implements RustOpaqueInterface {
 
   AppSettings settings();
 
+  /// Shows a received file in the file manager, without opening it. Not for
+  /// Android.
+  Future<void> showInFolder({required String path});
+
   /// `data_folder` holds the key, settings and paired devices. Without one,
   /// the usual place for this user is used.
   static Future<AppEngine> start({String? dataFolder}) =>
@@ -236,7 +240,13 @@ class HistoryItem {
   final String error;
   final PlatformInt64 total;
   final String peer;
+
+  /// Empty in old entries.
+  final String peerId;
   final String label;
+
+  /// Where the first received file was saved. Empty if not known.
+  final String path;
 
   const HistoryItem({
     required this.time,
@@ -244,7 +254,9 @@ class HistoryItem {
     required this.error,
     required this.total,
     required this.peer,
+    required this.peerId,
     required this.label,
+    required this.path,
   });
 
   @override
@@ -254,7 +266,9 @@ class HistoryItem {
       error.hashCode ^
       total.hashCode ^
       peer.hashCode ^
-      label.hashCode;
+      peerId.hashCode ^
+      label.hashCode ^
+      path.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -266,7 +280,9 @@ class HistoryItem {
           error == other.error &&
           total == other.total &&
           peer == other.peer &&
-          label == other.label;
+          peerId == other.peerId &&
+          label == other.label &&
+          path == other.path;
 }
 
 class LastSeen {

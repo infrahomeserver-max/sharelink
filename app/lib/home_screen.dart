@@ -22,6 +22,48 @@ Future<void> attempt(
   }
 }
 
+/// Asks before something that cannot be undone.
+Future<bool> confirm(
+  BuildContext context, {
+  required String title,
+  required String text,
+  required String action,
+}) async {
+  final sure = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: Text(text),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(action),
+        ),
+      ],
+    ),
+  );
+  return sure ?? false;
+}
+
+/// Shows where a received file is, without opening it.
+class ShowInFolder extends StatelessWidget {
+  const ShowInFolder({required this.state, required this.path, super.key});
+
+  final AppState state;
+  final String path;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'Show in folder',
+    icon: const Icon(Icons.folder_open),
+    onPressed: () => attempt(context, () => state.showFile(path)),
+  );
+}
+
 class HomeScreen extends StatelessWidget {
   const HomeScreen({required this.state, super.key});
 
@@ -50,7 +92,7 @@ class HomeScreen extends StatelessWidget {
               ...devices,
               if (state.transfers.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                ..._transfers(),
+                ..._transfers(context),
               ],
             ],
           );
@@ -68,7 +110,7 @@ class HomeScreen extends StatelessWidget {
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(12, 8, 24, 24),
-                children: _transfers(),
+                children: _transfers(context),
               ),
             ),
           ],
@@ -99,14 +141,24 @@ class HomeScreen extends StatelessWidget {
       ),
   ];
 
-  List<Widget> _transfers() {
+  Future<void> _clearFinished(BuildContext context) async {
+    final sure = await confirm(
+      context,
+      title: 'Clear finished transfers?',
+      text: 'They stay in the history, and no files are deleted.',
+      action: 'Clear',
+    );
+    if (sure) state.clearFinished();
+  }
+
+  List<Widget> _transfers(BuildContext context) {
     final transfers = state.transfers;
     return [
       _Heading(
         'Transfers',
         action: TextButton(
           onPressed: transfers.any((t) => !t.active)
-              ? state.clearFinished
+              ? () => _clearFinished(context)
               : null,
           child: const Text('Clear finished'),
         ),
@@ -136,7 +188,7 @@ class HomeScreen extends StatelessWidget {
             icon: const Icon(Icons.history),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => HistoryScreen(engine: state.engine),
+                builder: (_) => HistoryScreen(state: state),
               ),
             ),
           ),
@@ -297,27 +349,15 @@ class _DeviceTile extends StatelessWidget {
   final Device device;
 
   Future<void> _unpair(BuildContext context) async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Remove "${device.name}"?'),
-        content: const Text(
+    final sure = await confirm(
+      context,
+      title: 'Remove "${device.name}"?',
+      text:
           'It can no longer send you files, and transfers with it end. Remove '
           'this device there too.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+      action: 'Remove',
     );
-    if (sure == true && context.mounted) {
+    if (sure && context.mounted) {
       await attempt(context, () => state.unpair(device));
     }
   }
@@ -370,6 +410,14 @@ class _DeviceTile extends StatelessWidget {
           PopupMenuItem(
             onTap: () => attempt(context, () => state.sendFolder([device])),
             child: const Text('Send a folder'),
+          ),
+          PopupMenuItem(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => HistoryScreen(state: state, device: device),
+              ),
+            ),
+            child: const Text('History'),
           ),
           PopupMenuItem(
             onTap: () => _unpair(context),

@@ -96,6 +96,12 @@ class FakeEngine implements AppEngine {
   }
 
   @override
+  Future<void> showInFolder({required String path}) async {
+    if (path.contains('gone')) throw 'the file was moved or deleted';
+    calls.add('show $path');
+  }
+
+  @override
   AppSettings settings() =>
       const AppSettings(name: 'Desk', folder: '/in', reduceAnimations: false);
 
@@ -142,13 +148,31 @@ Link link(Medium medium, {String address = ''}) => Link(
 
 const phone = Device(id: 'id1', name: 'Phone');
 
+HistoryItem ended(
+  String label, {
+  required DateTime time,
+  bool incoming = true,
+  String error = '',
+  Device device = phone,
+  String path = '',
+}) => HistoryItem(
+  time: time.millisecondsSinceEpoch ~/ 1000,
+  incoming: incoming,
+  error: error,
+  total: 2000000,
+  peer: device.name,
+  peerId: device.id,
+  label: label,
+  path: path,
+);
+
 Future<FakeEngine> open(
   WidgetTester tester, {
   List<Device> paired = const [phone],
   Future<void> Function(List<String>)? publish,
   Future<void> Function(String?)? showTransferring,
   Future<void> Function(List<String>)? cleanCopies,
-  Future<void> Function(String)? openFolder,
+  Future<void> Function()? showDownloads,
   DateTime Function() now = DateTime.now,
   Future<List<String>> Function()? pickFiles,
   Future<List<String>> Function()? takeShared,
@@ -158,7 +182,7 @@ Future<FakeEngine> open(
   final state = AppState(
     engine,
     cleanCopies: cleanCopies,
-    openFolder: openFolder,
+    showDownloads: showDownloads,
     now: now,
     pickFiles: pickFiles ?? () async => ['/a', '/b'],
     pickFolder: () async => '/new',
@@ -228,9 +252,16 @@ void main() {
 
     await emit(tester, engine, event(EventKind.finished, number: 1));
     expect(find.text('2.0 MB sent'), findsOneWidget);
-    await tester.tap(find.text('Clear finished'));
-    await tester.pump();
-    expect(find.text('2 files'), findsNothing);
+    for (final (button, left) in [
+      ('Cancel', findsOneWidget),
+      ('Clear', findsNothing),
+    ]) {
+      await tester.tap(find.text('Clear finished'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(button));
+      await tester.pumpAndSettle();
+      expect(find.text('2 files'), left);
+    }
   });
 
   testWidgets('pauses, and only the sender continues', (tester) async {
@@ -450,31 +481,28 @@ void main() {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final engine = await open(tester);
-    final time = DateTime(2026, 12, 23, 14, 5).millisecondsSinceEpoch ~/ 1000;
-    HistoryItem item(
-      String label, {
-      required bool incoming,
-      String error = '',
-    }) => HistoryItem(
-      time: time,
-      incoming: incoming,
-      error: error,
-      total: 2000000,
-      peer: 'Phone',
-      label: label,
-    );
+    final engine = await open(tester, now: () => DateTime(2026, 12, 24, 18));
     engine.ended = [
-      item('new.jpg', incoming: true),
-      item('x' * 300, incoming: false, error: 'cancelled'),
+      ended('now.jpg', time: DateTime(2026, 12, 24, 9)),
+      ended('new.jpg', time: DateTime(2026, 12, 23, 14, 5)),
+      ended(
+        'x' * 300,
+        time: DateTime(2026, 12, 23, 14),
+        incoming: false,
+        error: 'cancelled',
+      ),
+      ended('old.jpg', time: DateTime(2026, 12, 20)),
     ];
     await tester.tap(find.byTooltip('History'));
     await tester.pumpAndSettle();
+    expect(find.text('From Phone · 2.0 MB · 2:05 PM'), findsOneWidget);
     expect(
-      find.text('From Phone\n2.0 MB received\nWed, Dec 23, 2:05 PM'),
+      find.text('To Phone · Stopped: cancelled · 2:00 PM'),
       findsOneWidget,
     );
-    expect(find.textContaining('To Phone\nStopped: cancelled'), findsOneWidget);
+    for (final day in ['Today', 'Yesterday', 'Sunday, December 20, 2026']) {
+      expect(find.text(day), findsOneWidget, reason: 'one heading per day');
+    }
 
     await tester.tap(find.byTooltip('Clear history'));
     await tester.pumpAndSettle();
@@ -488,6 +516,94 @@ void main() {
     expect(engine.calls, ['clear history']);
     expect(find.text('No transfers yet'), findsOneWidget);
     expect(find.byTooltip('Clear history'), findsNothing);
+  });
+
+  testWidgets('finds transfers by name, direction, device and type', (
+    tester,
+  ) async {
+    const twin = Device(id: 'id2', name: 'Phone');
+    const removed = Device(id: 'id3', name: 'Tablet');
+    final engine = await open(tester);
+    final time = DateTime(2026, 12, 23);
+    engine.ended = [
+      ended('beach.JPG', time: time),
+      ended('report.pdf', time: time, incoming: false),
+      ended('12 files', time: time, device: twin),
+      ended('song.mp3', time: time, device: removed),
+      // From before IDs were kept.
+      ended(
+        'old.txt',
+        time: time,
+        device: const Device(id: '', name: 'Phone'),
+      ),
+    ];
+    const all = ['beach.JPG', 'report.pdf', '12 files', 'song.mp3', 'old.txt'];
+    void shows(List<String> expected) {
+      for (final label in all) {
+        final wanted = expected.contains(label) ? findsOneWidget : findsNothing;
+        expect(find.text(label), wanted, reason: '$label in $expected');
+      }
+    }
+
+    // The history of one device, from its menu.
+    await tester.tap(find.byTooltip('More for Phone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    shows(['beach.JPG', 'report.pdf', 'old.txt']);
+    await tester.tap(find.text('Show all transfers'));
+    await tester.pumpAndSettle();
+    shows(all);
+    expect(find.text('Show all transfers'), findsNothing);
+
+    Future<void> choose(String menu, String choice) async {
+      await tester.tap(find.widgetWithText(FilterChip, menu));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(MenuItemButton, choice));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.widgetWithText(FilterChip, 'Sent'));
+    await tester.pumpAndSettle();
+    shows(['report.pdf']);
+    await tester.tap(find.widgetWithText(FilterChip, 'Received'));
+    await tester.pumpAndSettle();
+    shows(['beach.JPG', '12 files', 'song.mp3', 'old.txt']);
+    await choose('Type', 'Documents');
+    shows(['old.txt']);
+    await choose('Documents', 'Several files');
+    shows(['12 files']);
+    await choose('Several files', 'All types');
+    await choose('Device', 'Tablet');
+    shows(['song.mp3']);
+
+    await tester.tap(find.text('Show all transfers'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), ' BEACH ');
+    await tester.pumpAndSettle();
+    shows(['beach.JPG']);
+    await tester.enterText(find.byType(TextField), 'tablet');
+    await tester.pumpAndSettle();
+    shows(['song.mp3']);
+    await tester.enterText(find.byType(TextField), 'nothing like this');
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing found'), findsOneWidget);
+  });
+
+  testWidgets('builds only the history rows on the screen', (tester) async {
+    final engine = await open(tester);
+    final start = DateTime(2026, 12, 23);
+    engine.ended = [
+      for (var i = 0; i < 5000; i++)
+        ended('file $i.jpg', time: start.subtract(Duration(hours: i))),
+    ];
+    await tester.tap(find.byTooltip('History'));
+    await tester.pumpAndSettle();
+    expect(find.text('file 0.jpg'), findsOneWidget);
+    expect(tester.widgetList(find.byType(ListTile)).length, lessThan(40));
+    await tester.enterText(find.byType(TextField), 'file 4999');
+    await tester.pumpAndSettle();
+    expect(find.text('file 4999.jpg'), findsOneWidget);
   });
 
   testWidgets('shows when a device was last seen', (tester) async {
@@ -643,12 +759,8 @@ void main() {
     expect(engine.calls, ['resume 1']);
   });
 
-  testWidgets('opens the folder of received files', (tester) async {
-    final opened = <String>[];
-    final engine = await open(
-      tester,
-      openFolder: (path) async => opened.add(path),
-    );
+  testWidgets('shows where received files are', (tester) async {
+    final engine = await open(tester);
     for (final incoming in [true, false]) {
       final number = incoming ? 1 : 2;
       final started = event(
@@ -656,11 +768,48 @@ void main() {
         number: number,
         incoming: incoming,
       );
+      final finished = event(
+        EventKind.finished,
+        number: number,
+        items: [if (incoming) '/in/a.jpg'],
+      );
       await emit(tester, engine, started);
-      await emit(tester, engine, event(EventKind.finished, number: number));
+      await emit(tester, engine, finished);
     }
     await tester.tap(find.byTooltip('Show in folder'));
-    expect(opened, ['/in']);
+    expect(engine.calls, ['show /in/a.jpg']);
+
+    engine.ended = [
+      ended('b.jpg', time: DateTime(2026), path: '/in/b.jpg'),
+      ended('c.jpg', time: DateTime(2026), path: '/in/gone.jpg'),
+      ended('sent.jpg', time: DateTime(2026), incoming: false),
+    ];
+    await tester.tap(find.byTooltip('History'));
+    await tester.pumpAndSettle();
+    final buttons = find.byTooltip('Show in folder');
+    expect(buttons, findsNWidgets(2));
+    await tester.tap(buttons.first);
+    await tester.tap(buttons.last);
+    await tester.pumpAndSettle();
+    expect(engine.calls.last, 'show /in/b.jpg');
+    expect(find.text('the file was moved or deleted'), findsOneWidget);
+  });
+
+  testWidgets('on Android, shows Downloads instead of a file', (tester) async {
+    var shown = 0;
+    final engine = await open(
+      tester,
+      publish: (_) async {},
+      showDownloads: () async => shown++,
+    );
+    final started = event(EventKind.started, number: 1, incoming: true);
+    final done = event(EventKind.finished, number: 1, items: ['/private/a']);
+    await emit(tester, engine, started);
+    await emit(tester, engine, done);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Show in folder'));
+    expect(shown, 1);
+    expect(engine.calls, isEmpty);
   });
 
   testWidgets('on Android, keeps only the copies still needed', (tester) async {

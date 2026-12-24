@@ -11,7 +11,7 @@ import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 
-import '../test/app_test.dart' show FakeEngine, event, link;
+import '../test/app_test.dart' show FakeEngine, ended, event, link;
 
 const _out = '../target/screenshots';
 const _phone = Size(390, 844);
@@ -55,7 +55,6 @@ void _screen(
     final state = AppState(
       engine,
       pickFiles: () async => [],
-      openFolder: (_) async {},
       now: () => now = now.add(const Duration(seconds: 2)),
     );
     addTearDown(state.dispose);
@@ -110,7 +109,7 @@ Future<void> _transfers(WidgetTester tester, FakeEngine engine) async {
     ),
   );
   start(1, 'Office laptop', 'report-2026.pdf', 4200000, incoming: true);
-  add(event(EventKind.finished, number: 1));
+  add(event(EventKind.finished, number: 1, items: ['/in/report-2026.pdf']));
   start(2, 'Living room tablet', '214 files', 1900000000);
   add(event(EventKind.progress, number: 2, bytes: 640000000));
   add(event(EventKind.paused, number: 2, text: 'the app was closed'));
@@ -146,6 +145,29 @@ void main() {
     await tester.tap(find.text('Send to several devices'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(CheckboxListTile, 'Pixel 9'));
+  });
+  _screen('history', _phone, (tester, engine) async {
+    const pixel = Device(id: 'id1', name: 'Pixel 9');
+    const laptop = Device(id: 'id2', name: 'Office laptop');
+    final today = DateTime(2026, 1, 1, 14, 5);
+    final before = DateTime(2025, 12, 30, 9, 30);
+    engine.ended = [
+      ended('Holiday video.mp4', time: today, device: pixel, path: '/in/a'),
+      ended('report-2026.pdf', time: today, device: laptop, path: '/in/b'),
+      ended('214 files', time: today, device: laptop, incoming: false),
+      ended(
+        'backup.tar',
+        time: before,
+        device: laptop,
+        incoming: false,
+        error: 'the receiver declined',
+      ),
+      ended('IMG_2041.jpg', time: before, device: pixel, path: '/in/c'),
+      ended('Song.flac', time: before, device: pixel, path: '/in/d'),
+    ];
+    await tester.pump();
+    await tester.tap(find.byTooltip('History'));
+    await tester.pumpAndSettle();
   });
   _screen('pair', _phone, (tester, engine) async {
     await tester.pump();

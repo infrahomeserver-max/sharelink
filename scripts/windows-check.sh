@@ -14,3 +14,13 @@ else
   tail -n 60 "$LOG"
   exit 1
 fi
+# The rest of the core needs a C compiler for Windows. This file uses only the standard library.
+if rustc +stable --edition 2024 --crate-type lib --test --emit metadata -D warnings \
+  --target x86_64-pc-windows-gnu --out-dir target/windows-check \
+  crates/sharelink-core/src/show.rs > "$LOG" 2>&1; then
+  echo "PASS  show.rs compiles for Windows"
+else
+  echo "FAIL  show.rs, see $LOG"
+  tail -n 60 "$LOG"
+  exit 1
+fi

@@ -568,10 +568,11 @@ impl Engine {
 
     /// Writes a transfer to the history once it has ended.
     fn record(&self, event: &Event) {
-        let (transfer, error) = match event {
+        let (transfer, error, path) = match event {
             Event::Started {
                 transfer,
                 incoming,
+                id,
                 peer,
                 label,
                 total,
@@ -584,12 +585,16 @@ impl Engine {
                     total: *total,
                     peer: peer.clone(),
                     label: label.clone(),
+                    peer_id: id.to_string(),
+                    path: None,
                 };
                 lock(&self.0.unfinished).insert(*transfer, entry);
                 return;
             }
-            Event::Finished { transfer, .. } => (transfer, None),
-            Event::Failed { transfer, message } => (transfer, Some(message.clone())),
+            Event::Finished {
+                transfer, paths, ..
+            } => (transfer, None, paths.first().cloned()),
+            Event::Failed { transfer, message } => (transfer, Some(message.clone()), None),
             _ => return,
         };
         self.remember_unsent(*transfer, None);
@@ -600,6 +605,7 @@ impl Engine {
             let _ = lock(&self.0.store).add_history(HistoryEntry {
                 time,
                 error,
+                path,
                 ..entry
             });
         }

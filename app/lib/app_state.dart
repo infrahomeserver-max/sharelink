@@ -36,6 +36,9 @@ class Transfer {
 
   /// How the connection runs. Null while there is none.
   Link? link;
+
+  /// Where the first received file was saved. Empty if there is none.
+  String savedAt = '';
   int done = 0;
   TransferStatus status = TransferStatus.running;
   String message = '';
@@ -107,7 +110,7 @@ class AppState extends ChangeNotifier {
     this.publish,
     this.showTransferring,
     this.cleanCopies,
-    this.openFolder,
+    this.showDownloads,
     this.takeShared,
     this.now = DateTime.now,
   }) {
@@ -148,8 +151,14 @@ class AppState extends ChangeNotifier {
   /// still needed. Null where files are sent from where they are.
   final Future<void> Function(List<String> needed)? cleanCopies;
 
-  /// Shows a folder in the file manager. Null where that is not possible.
-  final Future<void> Function(String path)? openFolder;
+  /// Shows the folder that [publish] moves files to. Null where the core can
+  /// show the file itself.
+  final Future<void> Function()? showDownloads;
+
+  /// Shows where a received file is. Never opens the file, since it comes from
+  /// another device.
+  Future<void> showFile(String path) =>
+      showDownloads?.call() ?? engine.showInFolder(path: path);
 
   /// Copies the files that another app shared with this one, and returns the
   /// paths of the copies. Null where apps cannot do that.
@@ -436,6 +445,7 @@ class AppState extends ChangeNotifier {
     }
     transfer
       ..status = TransferStatus.finished
+      ..savedAt = paths.firstOrNull ?? ''
       ..link = null;
     if (!_disposed) notifyListeners();
   }

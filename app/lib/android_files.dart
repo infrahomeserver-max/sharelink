@@ -82,6 +82,15 @@ class AndroidFiles {
   Future<void> showTransferring(String? text) =>
       _channel.invokeMethod<void>('transferring', text);
 
+  /// Shows Downloads/Sharelink in the phone's file manager.
+  Future<void> showDownloads() async {
+    try {
+      await _channel.invokeMethod<void>('showDownloads');
+    } on PlatformException catch (e) {
+      throw e.message ?? 'could not show the folder';
+    }
+  }
+
   /// Moves received files to Downloads/Sharelink, also those left over from
   /// an earlier run.
   Future<void> publish(List<String> paths) async {

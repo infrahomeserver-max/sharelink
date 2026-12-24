@@ -343,11 +343,12 @@ The receiver treats every field as hostile, even from a paired device.
 
 ### 7.8 History
 
-The app keeps a list of the last 200 transfers that ended, whether they completed or not. It stays on the device, is never sent, and the user can clear it.
+The app keeps a list of the last 5,000 transfers that ended, whether they completed or not. It stays on the device, is never sent, and the user can clear it.
 
 - **File:** `history` in the data folder, readable only by this user on Linux, macOS and Android. It is replaced in one step, like the device list.
-- **Format:** UTF-8 text, one line per transfer, oldest first, with six fields separated by tabs: end time (seconds since 1970), `in` or `out`, total bytes, name of the other device, label (the file name, or the number of files) and error. An empty error means that the transfer completed.
+- **Format:** UTF-8 text, one line per transfer, oldest first, with eight fields separated by tabs: end time (seconds since 1970), `in` or `out`, total bytes, name of the other device, label (the file name, or the number of files), error, ID of the other device, and the full path of the first received file. An empty error means that the transfer completed. The path is empty if files were sent, or if it has control characters, is not UTF-8 or is longer than 4,096 bytes. Lines from before 2026-12-24 have only the first six fields, and stay readable. Older versions of the app leave out lines with eight.
 - **Safety:** peers choose names, so control characters become spaces and each text is cut to 300 characters. Damaged lines are left out.
+- **Show in folder:** the file manager shows the received file, but never opens it, since another device sent it. The path must be a full path to something that exists. Programs are started directly, never through a shell: `explorer.exe /select` on Windows, `open -R` on macOS, and on Linux `dbus-send` to `org.freedesktop.FileManager1`, or `xdg-open` with the folder if that fails. On Android, an intent shows Downloads/Sharelink, or the list of downloads if the phone cannot show that folder. **[HW]** Untested on real devices.
 - An offer the receiver declined is only in the sender's history. A transfer that is waiting or paused when the app closes is in neither, since it has not ended.
 - The command-line tool does not write a history.
 

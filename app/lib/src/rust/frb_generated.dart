@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1346588031;
+  int get rustContentHash => 908189378;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -144,6 +144,11 @@ abstract class RustLibApi extends BaseApi {
   });
 
   AppSettings crateApiEngineAppEngineSettings({required AppEngine that});
+
+  Future<void> crateApiEngineAppEngineShowInFolder({
+    required AppEngine that,
+    required String path,
+  });
 
   Future<AppEngine> crateApiEngineAppEngineStart({String? dataFolder});
 
@@ -779,6 +784,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "AppEngine_settings", argNames: ["that"]);
 
   @override
+  Future<void> crateApiEngineAppEngineShowInFolder({
+    required AppEngine that,
+    required String path,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppEngine(
+            that,
+            serializer,
+          );
+          sse_encode_String(path, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiEngineAppEngineShowInFolderConstMeta,
+        argValues: [that, path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineAppEngineShowInFolderConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppEngine_show_in_folder",
+        argNames: ["that", "path"],
+      );
+
+  @override
   Future<AppEngine> crateApiEngineAppEngineStart({String? dataFolder}) {
     return handler.executeNormal(
       NormalTask(
@@ -788,7 +831,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 19,
             port: port_,
           );
         },
@@ -820,7 +863,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 20,
             port: port_,
           );
         },
@@ -863,7 +906,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 21,
             port: port_,
           );
         },
@@ -898,7 +941,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 22,
             port: port_,
           );
         },
@@ -933,7 +976,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 23,
             port: port_,
           );
         },
@@ -969,7 +1012,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 24,
             port: port_,
           );
         },
@@ -1166,15 +1209,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   HistoryItem dco_decode_history_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return HistoryItem(
       time: dco_decode_i_64(arr[0]),
       incoming: dco_decode_bool(arr[1]),
       error: dco_decode_String(arr[2]),
       total: dco_decode_i_64(arr[3]),
       peer: dco_decode_String(arr[4]),
-      label: dco_decode_String(arr[5]),
+      peerId: dco_decode_String(arr[5]),
+      label: dco_decode_String(arr[6]),
+      path: dco_decode_String(arr[7]),
     );
   }
 
@@ -1466,14 +1511,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_error = sse_decode_String(deserializer);
     var var_total = sse_decode_i_64(deserializer);
     var var_peer = sse_decode_String(deserializer);
+    var var_peerId = sse_decode_String(deserializer);
     var var_label = sse_decode_String(deserializer);
+    var var_path = sse_decode_String(deserializer);
     return HistoryItem(
       time: var_time,
       incoming: var_incoming,
       error: var_error,
       total: var_total,
       peer: var_peer,
+      peerId: var_peerId,
       label: var_label,
+      path: var_path,
     );
   }
 
@@ -1808,7 +1857,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.error, serializer);
     sse_encode_i_64(self.total, serializer);
     sse_encode_String(self.peer, serializer);
+    sse_encode_String(self.peerId, serializer);
     sse_encode_String(self.label, serializer);
+    sse_encode_String(self.path, serializer);
   }
 
   @protected
@@ -2038,6 +2089,11 @@ class AppEngineImpl extends RustOpaque implements AppEngine {
 
   AppSettings settings() =>
       RustLib.instance.api.crateApiEngineAppEngineSettings(that: this);
+
+  /// Shows a received file in the file manager, without opening it. Not for
+  /// Android.
+  Future<void> showInFolder({required String path}) => RustLib.instance.api
+      .crateApiEngineAppEngineShowInFolder(that: this, path: path);
 
   Future<void> stop() =>
       RustLib.instance.api.crateApiEngineAppEngineStop(that: this);

@@ -56,22 +56,22 @@ fn a_list_without_discovery_keys_still_works() {
 }
 
 #[test]
-fn only_the_last_200_transfers_are_kept() {
+fn only_the_last_5000_transfers_are_kept() {
     let dir = TempDir::new();
     let store = Store::open(&dir.0).unwrap();
-    for time in 0..205 {
+    // As an older version wrote it.
+    let line = |time| format!("{time}\tout\t1\tphone\ta\t\n");
+    let old: String = (0..5000).map(line).collect();
+    fs::write(dir.0.join("history"), old).unwrap();
+    for time in 5000..5005 {
         let entry = HistoryEntry {
             time,
-            incoming: false,
-            error: None,
-            total: 1,
-            peer: "phone".into(),
-            label: "a".into(),
+            ..HistoryEntry::default()
         };
         store.add_history(entry).unwrap();
     }
     let times: Vec<u64> = store.history().unwrap().iter().map(|e| e.time).collect();
-    assert_eq!(times, (5..205).collect::<Vec<_>>());
+    assert_eq!(times, (5..5005).collect::<Vec<_>>());
 
     #[cfg(unix)]
     {

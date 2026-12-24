@@ -4,6 +4,7 @@
 mod engine;
 mod history;
 mod key;
+mod show;
 mod store;
 mod unsent;
 
@@ -12,6 +13,7 @@ pub use history::HistoryEntry;
 pub use key::KeyError;
 pub use sharelink_seal::Sealer;
 pub use sharelink_transfer::cleanup::Removed;
+pub use show::show_in_folder;
 pub use store::{Settings, Store, device_name};
 pub use unsent::Unsent;
 

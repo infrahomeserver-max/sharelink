@@ -50,10 +50,7 @@ Future<AppState> _startOnDesktop(StartAttempt attempt) async {
   attempt.begin('Starting the core');
   final engine = await _engine(AppEngine.start);
   attempt.begin('Preparing the screens');
-  return _app(
-    () async =>
-        AppState(engine, openFolder: Platform.isLinux ? _openFolder : null),
-  );
+  return _app(() async => AppState(engine));
 }
 
 Future<AppState> _startOnAndroid(StartAttempt attempt) async {
@@ -94,16 +91,12 @@ Future<AppState> _startOnAndroid(StartAttempt attempt) async {
       publish: files.publish,
       cleanCopies: files.clean,
       showTransferring: files.showTransferring,
+      showDownloads: files.showDownloads,
       takeShared: files.takeShared,
     );
     files.onShared(state.loadShared);
     return state;
   });
-}
-
-/// Opens the folder, never a file: those come from another device.
-Future<void> _openFolder(String path) async {
-  await Process.start('xdg-open', [path], mode: ProcessStartMode.detached);
 }
 
 Future<void> _deleteKey() async {
