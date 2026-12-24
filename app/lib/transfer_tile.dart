@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'home_screen.dart';
+import 'progress.dart';
 
 /// One transfer, with its progress and what can be done with it.
 class TransferTile extends StatelessWidget {
@@ -34,12 +35,11 @@ class TransferTile extends StatelessWidget {
     };
   }
 
-  /// Percent, speed and time left, as far as they are known.
+  /// Speed and time left, as far as they are known.
   String get _pace {
     final speed = transfer.speed;
     final left = transfer.timeLeft;
     return [
-      '${(transfer.fraction * 100).floor()}%',
       if (speed != null) '${formatBytes(speed.round())}/s',
       if (left != null) '${formatDuration(left)} left',
     ].join(' · ');
@@ -170,18 +170,35 @@ class TransferTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 8,
                 children: [
-                  if (transfer.active)
+                  if (transfer.canCancel) ...[
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      children: [
+                        RollingPercent(
+                          fraction: transfer.fraction,
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            color: running ? colors.primary : colors.outline,
+                          ),
+                        ),
+                        if (running && _pace.isNotEmpty)
+                          Text(_pace, style: quiet),
+                      ],
+                    ),
+                    GradientBar(
+                      fraction: transfer.fraction,
+                      label: transfer.label,
+                      moving: running,
+                    ),
+                  ],
+                  // How far saving is, is not known. The text says it too.
+                  if (transfer.status == TransferStatus.saving &&
+                      !MediaQuery.disableAnimationsOf(context))
                     LinearProgressIndicator(
-                      // How far saving is, is not known.
-                      value: transfer.status == TransferStatus.saving
-                          ? null
-                          : transfer.fraction,
-                      minHeight: 6,
-                      borderRadius: BorderRadius.circular(3),
+                      minHeight: 8,
+                      borderRadius: BorderRadius.circular(4),
                       semanticsLabel: transfer.label,
-                      color: running || transfer.status == TransferStatus.saving
-                          ? null
-                          : colors.outline,
                     ),
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,
@@ -193,7 +210,6 @@ class TransferTile extends StatelessWidget {
                             ? quiet?.copyWith(color: colors.error)
                             : quiet,
                       ),
-                      if (running) Text(_pace, style: quiet),
                     ],
                   ),
                 ],

@@ -17,6 +17,8 @@ pub struct Settings {
     pub name: String,
     /// Where received files go.
     pub folder: PathBuf,
+    /// Show changes at once instead of moving them.
+    pub reduce_animations: bool,
 }
 
 /// The name this computer gives itself.
@@ -115,6 +117,7 @@ impl Store {
         Ok(Settings {
             name: get("name").unwrap_or_else(device_name),
             folder: get("folder").map_or_else(downloads_folder, PathBuf::from),
+            reduce_animations: get("reduce_animations").as_deref() == Some("yes"),
         })
     }
 
@@ -129,7 +132,13 @@ impl Store {
         if name.is_empty() || name.contains(|c: char| c.is_control()) {
             return Err(invalid("this name is not supported"));
         }
-        self.replace("settings", &format!("name\t{name}\nfolder\t{folder}\n"))
+        let reduce = if settings.reduce_animations {
+            "yes"
+        } else {
+            "no"
+        };
+        let text = format!("name\t{name}\nfolder\t{folder}\nreduce_animations\t{reduce}\n");
+        self.replace("settings", &text)
     }
 
     pub fn devices(&self) -> Result<Vec<PairedDevice>> {

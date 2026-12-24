@@ -81,6 +81,7 @@ Future<AppState> _startOnAndroid(StartAttempt attempt) async {
     final settings = AppSettings(
       name: files.deviceName,
       folder: files.receiveFolder,
+      reduceAnimations: false,
     );
     await engine.setSettings(settings: settings);
   }
@@ -253,18 +254,49 @@ class SharelinkApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Sharelink',
-      // It covers a button.
-      debugShowCheckedModeBanner: false,
-      theme: appTheme(Brightness.light),
-      darkTheme: appTheme(Brightness.dark),
-      // Questions appear above every screen.
-      builder: (context, child) => QuestionLayer(state: state, child: child!),
-      home: SharedFilesLayer(
+    return ValueListenableBuilder(
+      valueListenable: state.reduceAnimations,
+      builder: (context, chosen, home) {
+        final reduce = chosen || MediaQuery.disableAnimationsOf(context);
+        ThemeData theme(Brightness brightness) => reduce
+            ? appTheme(brightness).copyWith(pageTransitionsTheme: _still)
+            : appTheme(brightness);
+        return MaterialApp(
+          title: 'Sharelink',
+          // It covers a button.
+          debugShowCheckedModeBanner: false,
+          theme: theme(Brightness.light),
+          darkTheme: theme(Brightness.dark),
+          // Questions appear above every screen.
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
+            child: QuestionLayer(state: state, child: child!),
+          ),
+          home: home,
+        );
+      },
+      child: SharedFilesLayer(
         state: state,
         child: HomeScreen(state: state),
       ),
     );
   }
+}
+
+final _still = PageTransitionsTheme(
+  builders: {for (final p in TargetPlatform.values) p: const _NoTransition()},
+);
+
+/// Shows the next screen at once.
+class _NoTransition extends PageTransitionsBuilder {
+  const _NoTransition();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => child;
 }

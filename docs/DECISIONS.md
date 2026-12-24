@@ -38,5 +38,7 @@ Small decisions made without asking, one line each.
 - 2026-12-24 (owner): Removing a device sends it a "removed" message if it is online. It then shows "removed you", stops sending, and keeps its entry until its user deletes it. If it is offline, it finds out when its next connection is refused.
 - 2026-12-24 (owner): The LAN option covers only connecting to a paired device by address. It is off by default and uses a fixed UDP port while on. Unpaired devices stay refused, and Settings explains what it opens. Normal transfers on the same Wi-Fi do not depend on it.
 - 2026-12-24 (owner): The update check may contact `api.github.com`. It is off by default and runs at most once a day, with "Check now" always available. It never downloads or installs anything. Settings says what GitHub sees: the IP address, the time, and that it is Sharelink.
+- 2026-12-24 (owner): `netdev` 0.48.1 may be used directly, only to tell Wi-Fi from cable on this device's own network interfaces.
+- 2026-12-24: The percentage and the bar glide between the core's updates (at most 10 a second) and redraw at most 30 times a second. The percentage is rounded down, so 100.0% means that everything arrived. "Reduce animations" is kept in the core's settings file, and the system's own setting always counts too.
 - 2026-12-24: `scripts/check-all.sh` runs the Rust and the app checks at the same time, after the code generator, which changes files.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.

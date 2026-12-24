@@ -25,6 +25,7 @@ pub struct AppSettings {
     pub name: String,
     /// Where received files go.
     pub folder: String,
+    pub reduce_animations: bool,
 }
 
 /// A transfer that has ended.
@@ -243,6 +244,7 @@ impl AppEngine {
         AppSettings {
             name: settings.name,
             folder: settings.folder.display().to_string(),
+            reduce_animations: settings.reduce_animations,
         }
     }
 
@@ -250,6 +252,7 @@ impl AppEngine {
         self.engine.set_settings(Settings {
             name: settings.name,
             folder: settings.folder.into(),
+            reduce_animations: settings.reduce_animations,
         })
     }
 

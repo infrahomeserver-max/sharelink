@@ -115,6 +115,17 @@ class AppState extends ChangeNotifier {
   }
 
   final AppEngine engine;
+
+  /// The user's choice. The system's own setting counts too.
+  late final reduceAnimations = ValueNotifier(
+    engine.settings().reduceAnimations,
+  );
+
+  Future<void> saveSettings(AppSettings settings) async {
+    await engine.setSettings(settings: settings);
+    if (!_disposed) reduceAnimations.value = settings.reduceAnimations;
+  }
+
   final Future<List<String>> Function() pickFiles;
 
   /// Returns null if the user chooses none.
@@ -400,6 +411,7 @@ class AppState extends ChangeNotifier {
     _disposed = true;
     _waiting?.cancel();
     unawaited(_events.cancel());
+    reduceAnimations.dispose();
     super.dispose();
   }
 }

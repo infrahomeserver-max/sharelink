@@ -27,10 +27,19 @@ void main() {
     expect(engine.id(), hasLength(64));
     expect(await engine.devices(), isEmpty);
 
-    final settings = AppSettings(name: 'Büro', folder: folder.path);
+    final settings = AppSettings(
+      name: 'Büro',
+      folder: folder.path,
+      reduceAnimations: true,
+    );
     await engine.setSettings(settings: settings);
     expect(engine.settings().name, 'Büro');
-    const missing = AppSettings(name: 'x', folder: '/does/not/exist');
+    expect(engine.settings().reduceAnimations, true);
+    const missing = AppSettings(
+      name: 'x',
+      folder: '/does/not/exist',
+      reduceAnimations: false,
+    );
     await expectLater(
       engine.setSettings(settings: missing),
       throwsA(contains('does not exist')),

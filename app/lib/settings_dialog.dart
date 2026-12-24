@@ -16,6 +16,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late final AppSettings _saved = widget.state.engine.settings();
   late final _name = TextEditingController(text: _saved.name);
   late String _folder = _saved.folder;
+  late bool _reduceAnimations = _saved.reduceAnimations;
   String? _error;
 
   @override
@@ -30,9 +31,13 @@ class _SettingsDialogState extends State<SettingsDialog> {
   }
 
   Future<void> _save() async {
-    final settings = AppSettings(name: _name.text.trim(), folder: _folder);
+    final settings = AppSettings(
+      name: _name.text.trim(),
+      folder: _folder,
+      reduceAnimations: _reduceAnimations,
+    );
     try {
-      await widget.state.engine.setSettings(settings: settings);
+      await widget.state.saveSettings(settings);
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -71,6 +76,16 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 child: const Text('Choose another folder'),
               ),
             ],
+            const SizedBox(height: 16),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Reduce animations'),
+              subtitle: const Text(
+                'Always on if your system is set to reduce them',
+              ),
+              value: _reduceAnimations,
+              onChanged: (on) => setState(() => _reduceAnimations = on),
+            ),
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(_error!, style: TextStyle(color: theme.colorScheme.error)),

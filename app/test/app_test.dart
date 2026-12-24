@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/pair_screen.dart';
+import 'package:sharelink_app/progress.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/start_attempt.dart';
 import 'package:sharelink_app/start_problem.dart';
@@ -89,11 +90,13 @@ class FakeEngine implements AppEngine {
   }
 
   @override
-  AppSettings settings() => const AppSettings(name: 'Desk', folder: '/in');
+  AppSettings settings() =>
+      const AppSettings(name: 'Desk', folder: '/in', reduceAnimations: false);
 
   @override
-  Future<void> setSettings({required AppSettings settings}) async =>
-      calls.add('settings ${settings.name} ${settings.folder}');
+  Future<void> setSettings({required AppSettings settings}) async => calls.add(
+    'settings ${settings.name} ${settings.folder} ${settings.reduceAnimations}',
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -197,10 +200,8 @@ void main() {
     await emit(tester, engine, started);
     await emit(tester, engine, progress);
     expect(find.text('500 kB of 2.0 MB'), findsOneWidget);
-    final bar = tester.widget<LinearProgressIndicator>(
-      find.byType(LinearProgressIndicator),
-    );
-    expect(bar.value, 0.25);
+    final bar = tester.widget<GradientBar>(find.byType(GradientBar));
+    expect(bar.fraction, 0.25);
 
     await emit(tester, engine, event(EventKind.waiting, number: 1));
     expect(find.textContaining('Connection lost'), findsOneWidget);
@@ -370,9 +371,61 @@ void main() {
     await tester.tap(find.text('Choose another folder'));
     await tester.pump();
     expect(find.text('/new'), findsOneWidget);
+    await tester.tap(find.text('Reduce animations'));
+    await tester.pump();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(engine.calls, ['settings Office /new']);
+    expect(engine.calls, ['settings Office /new true']);
+    final context = tester.element(find.text('Devices'));
+    expect(MediaQuery.disableAnimationsOf(context), true, reason: 'at once');
+  });
+
+  testWidgets('progress glides, at most 30 times a second', (tester) async {
+    var builds = 0;
+    final shown = <double>[];
+    Future<void> show(double value, {bool still = false}) => tester.pumpWidget(
+      MediaQuery(
+        data: MediaQueryData(disableAnimations: still),
+        child: SmoothValue(
+          value: value,
+          closeEnough: 0.001,
+          builder: (_, value) {
+            builds++;
+            shown.add(value);
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    await show(0);
+    await show(1);
+    builds = 0;
+    // A screen with 120 frames per second, for half a second.
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(microseconds: 8333));
+    }
+    expect(builds, inInclusiveRange(5, 15));
+    await tester.pumpAndSettle();
+    expect(shown.last, 1);
+    expect(shown, [...shown]..sort(), reason: 'never goes back or too far');
+    expect(shown.any((v) => v > 0.1 && v < 0.9), true);
+
+    shown.clear();
+    await show(0.5, still: true);
+    expect(shown, [0.5], reason: 'jumps without animations');
+    expect(tester.binding.hasScheduledFrame, false);
+  });
+
+  test('the digits roll like an odometer', () {
+    expect(digitPositions(427), [0, 4, 2, 7]);
+    expect(digitPositions(427.5), [0, 4, 2, 7.5]);
+    expect(digitPositions(429.25), [0, 4, 2.25, 9.25]);
+    expect(digitPositions(999.5), [0.5, 9.5, 9.5, 9.5]);
+    expect(digitPositions(1000), [1, 0, 0, 0]);
+    // 100.0% only once everything is there, and no rounding errors.
+    expect(tenthsOfPercent(0.99999), 999);
+    expect(tenthsOfPercent(1), 1000);
+    expect(tenthsOfPercent(0.29), 290);
   });
 
   testWidgets('shows ended transfers, and clears them only after asking', (
@@ -461,17 +514,19 @@ void main() {
       event(EventKind.progress, number: 1, bytes: bytes),
     );
     await emit(tester, engine, started);
-    expect(find.text('0%'), findsOneWidget);
+    expect(find.bySemanticsLabel('0.0%'), findsOneWidget);
     await progress(0);
     now = now.add(const Duration(seconds: 2));
     await progress(20000000);
-    expect(find.text('20% · 10 MB/s · 8 s left'), findsOneWidget);
+    expect(find.bySemanticsLabel('20.0%'), findsOneWidget);
+    expect(find.text('10 MB/s · 8 s left'), findsOneWidget);
 
     // What it was before an interruption says nothing.
     await emit(tester, engine, event(EventKind.waiting, number: 1));
     now = now.add(const Duration(minutes: 1));
     await progress(30000000);
-    expect(find.text('30%'), findsOneWidget);
+    expect(find.bySemanticsLabel('30.0%'), findsOneWidget);
+    expect(find.textContaining('left'), findsNothing);
   });
 
   testWidgets('offers to continue after the app was closed', (tester) async {
@@ -733,7 +788,7 @@ void main() {
       find.text('1.0 kB received. Saving in Downloads/Sharelink'),
       findsOneWidget,
     );
-    expect(find.textContaining('100%'), findsNothing);
+    expect(find.byType(RollingPercent), findsNothing);
     expect(find.byTooltip('Pause a.jpg'), findsNothing);
     expect(find.byTooltip('Cancel a.jpg'), findsNothing);
     expect(shown, ['a.jpg from Phone'], reason: 'the phone must stay awake');

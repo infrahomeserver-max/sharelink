@@ -194,6 +194,7 @@ fn starting_over_gives_a_new_identity_without_paired_devices() {
     let settings = Settings {
         name: "Desk".into(),
         folder: dir.0.join("in"),
+        reduce_animations: false,
     };
     store.save_settings(&settings).unwrap();
     let phone = PairedDevice {

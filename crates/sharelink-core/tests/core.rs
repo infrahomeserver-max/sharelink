@@ -114,9 +114,14 @@ fn settings_are_kept_and_checked() {
     let mut settings = Settings {
         name: "Büro PC".into(),
         folder: dir.0.join("with space"),
+        reduce_animations: true,
     };
     store.save_settings(&settings).unwrap();
     assert_eq!(store.settings().unwrap(), settings);
+    // As written by versions that did not have the last setting.
+    fs::write(dir.0.join("settings"), "name\tOld\nfolder\t/in\n").unwrap();
+    let old = store.settings().unwrap();
+    assert_eq!((old.name.as_str(), old.reduce_animations), ("Old", false));
     for bad in ["", "  ", "a\nfolder\t/etc"] {
         settings.name = bad.into();
         assert!(store.save_settings(&settings).is_err());

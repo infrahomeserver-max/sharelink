@@ -151,11 +151,17 @@ class AppSettings {
 
   /// Where received files go.
   final String folder;
+  final bool reduceAnimations;
 
-  const AppSettings({required this.name, required this.folder});
+  const AppSettings({
+    required this.name,
+    required this.folder,
+    required this.reduceAnimations,
+  });
 
   @override
-  int get hashCode => name.hashCode ^ folder.hashCode;
+  int get hashCode =>
+      name.hashCode ^ folder.hashCode ^ reduceAnimations.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -163,7 +169,8 @@ class AppSettings {
       other is AppSettings &&
           runtimeType == other.runtimeType &&
           name == other.name &&
-          folder == other.folder;
+          folder == other.folder &&
+          reduceAnimations == other.reduceAnimations;
 }
 
 class Device {

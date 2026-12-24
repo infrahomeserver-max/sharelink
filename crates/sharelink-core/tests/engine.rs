@@ -43,6 +43,7 @@ impl Device {
         let settings = Settings {
             name: name.into(),
             folder: dir.join("in"),
+            reduce_animations: false,
         };
         store.save_settings(&settings).unwrap();
         let key = store.key().unwrap();
