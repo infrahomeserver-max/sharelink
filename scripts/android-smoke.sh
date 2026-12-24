@@ -38,8 +38,8 @@ fi
 
 expect() { # expect <text on the screen> <what it proves>
   for _ in $(seq 40); do
-    # The dump fails while the screen is still changing.
-    screen=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null || true)
+    # The dump fails while the screen is still changing. It then gives the error instead.
+    screen=$(adb exec-out uiautomator dump /dev/tty 2>&1 || true)
     if grep -q "$1" <<< "$screen"; then
       echo "PASS  $2"
       return
@@ -47,9 +47,34 @@ expect() { # expect <text on the screen> <what it proves>
     sleep 2
   done
   echo "FAIL  $2: \"$1\" did not appear"
-  grep -oE '(text|content-desc)="[^"]+"' <<< "$screen" || true
-  adb logcat -d -t 400 | grep -iE "$APP|flutter|AndroidRuntime|DEBUG|rust" | tail -80
+  explain || true
   exit 1
+}
+
+# Whether the app crashed, hangs, waits, or shows its screen without this script seeing it.
+explain() {
+  echo "--- last answer of the screen reader"
+  echo "${screen:0:3000}"
+  echo "--- window in front, and load"
+  adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'
+  adb shell uptime
+  # For the next two: only an emulator image without Google Play allows root.
+  adb root
+  adb wait-for-device
+  echo "--- data folder"
+  adb shell ls -l "/data/data/$APP/no_backup/sharelink"
+  pid=$(adb shell pidof "$APP" | tr -d '\r')
+  echo "--- log of the app, process ${pid:-that is gone}"
+  adb logcat -d -b crash | tail -60
+  if [ -n "$pid" ]; then
+    adb logcat -d --pid="$pid" | tail -150
+    echo "--- what its threads do"
+    adb shell debuggerd -b "$pid" | grep -vE '^ +#(0[6-9]|[1-9][0-9])' | head -400
+  fi
+  # As text, since only the log can be read later.
+  echo "--- screenshot, PNG in base64"
+  adb exec-out screencap -p | base64 -w 0
+  echo
 }
 
 # On GitHub's slow machine, Android can say that its own System UI does not respond, and that
@@ -86,3 +111,10 @@ expect "Pair your first device" "the app starts with a key from an older version
 key_is_sealed "and encrypts it"
 restart "echo damaged"
 expect "needs to be paired again" "an unreadable key is explained"
+
+# The first start once failed in CI, and passed the time before.
+for run in 1 2 3 4 5; do
+  adb shell pm clear "$APP" > /dev/null
+  adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+  expect "Pair your first device" "new start $run of 5"
+done
