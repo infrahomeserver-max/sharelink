@@ -11,7 +11,7 @@ The owner approved same-Wi-Fi transfer, pairing and resume (Phases 0 to 3), then
 The owner approved these, in this order. A batch starts once CI is green for the one before.
 
 1. The finished transfer that stays "active" on Android, and transfer speed.
-2. Transfer screen and look: progress, main screen, online status, history, showing files in their folder.
+2. Transfer screen and look: progress, main screen, online status, history, showing files in their folder. Also a "connected via" label on device cards and active transfers, with a sheet that explains it. It follows a change of path without restarting the transfer. Addresses in it are local only and are never logged at the default level.
 3. Devices and settings: renaming, removing for real, more settings, the option for local network connections, update check.
 4. Android file picker, and an app icon of our own.
 
