@@ -64,11 +64,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
-      # Until the cause of the failing discovery test is known.
-      - name: Measure connecting over each kind of address
-        if: ${{ !cancelled() && matrix.name == 'linux' }}
-        run: cargo test --locked -p sharelink-net --test addresses -- --ignored --nocapture
-      # Fails only on GitHub's machine so far, so it is repeated there, also after a failure.
+      # Link-local IPv6 addresses made about 1 in 3 runs fail here. The sandbox has none.
       - name: Repeat the discovery test
         if: ${{ !cancelled() && matrix.name == 'linux' }}
         run: bash scripts/discovery-repeat.sh
