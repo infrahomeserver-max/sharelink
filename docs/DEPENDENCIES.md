@@ -8,4 +8,5 @@ What the owner has approved, and when. Dependencies from before 2026-12-21 are i
 | fs4 1.1.1 | MIT OR Apache-2.0 | Free disk space | rustix, linux-raw-sys, windows-sys, windows-link | 2026-12-21 | In use |
 | mdns-sd 0.23.1 | Apache-2.0 OR MIT | Discovery records without a fixed device ID | flume, if-addrs, socket-pktinfo, spin (all MIT, or MIT with a choice). Local multicast only. Replaces iroh-mdns-address-lookup and swarm-discovery | 2026-12-21 | In use |
 | windows-sys 0.61.2 | MIT OR Apache-2.0 | Encrypts the device key on Windows (DPAPI). Used only by `sharelink-seal` | windows-link. Both were already in the build. Contacts nothing | 2026-12-24 | In use |
+| Host `api.github.com` | - | Update check: asks for the newest release | Shows GitHub the IP address, the time, and that it is Sharelink. Off by default, at most once a day, or when the user taps "Check now" | 2026-12-24 | Approved, not built yet |
 | keyring 4.2.0 | MIT OR Apache-2.0 | Private key in the system's credential store | - | 2026-12-21, withdrawn 2026-12-24 | Never added. See [ADR 0001](adr/0001-device-key-storage.md) |
