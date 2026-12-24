@@ -1,7 +1,6 @@
 //! Finding devices over real multicast on this machine.
 
 use sharelink_net::{DiscoveryKey, EndpointId, Inbound, Medium, Node, PairedDevice, SecretKey};
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 fn paired(node: &Node, key: &DiscoveryKey) -> PairedDevice {
@@ -75,21 +74,23 @@ async fn devices_find_each_other() {
     let lost = tokio::time::timeout(limit, stranger.connect(b.id(), &[])).await;
     assert!(!matches!(lost, Ok(Ok(_))), "a stranger found the device");
 
-    // While pairing, everyone sees it, and it disappears again.
-    let (tx, rx) = mpsc::channel();
-    let watcher = stranger.clone();
+    // While pairing, everyone sees it, and it disappears again. The list can also
+    // hold devices of other test programs, which run at the same time.
+    let (tx, mut nearby) = tokio::sync::mpsc::unbounded_channel();
+    let (watcher, peer) = (stranger.clone(), b.id());
     tokio::spawn(async move {
-        let send = |found: Vec<PairedDevice>| drop(tx.send(found));
+        let send = |found: Vec<PairedDevice>| {
+            let it = found.into_iter().find(|d| d.id == peer);
+            drop(tx.send(it.map(|d| d.name)));
+        };
         watcher.watch_nearby(send).await;
     });
     b.announce(Some("My phone"));
-    let next = |rx: mpsc::Receiver<Vec<PairedDevice>>| {
-        tokio::task::spawn_blocking(move || (rx.recv_timeout(limit), rx))
-    };
-    let (shown, rx) = next(rx).await.unwrap();
-    let shown = shown.expect("not shown");
-    assert_eq!((shown[0].id, shown[0].name.as_str()), (b.id(), "My phone"));
+    let shown = async { while nearby.recv().await.expect("ended") != Some("My phone".into()) {} };
+    let shown = tokio::time::timeout(limit, shown).await;
+    shown.expect("not shown");
     b.announce(None);
-    let (hidden, _) = next(rx).await.unwrap();
-    assert_eq!(hidden.expect("not hidden"), []);
+    let hidden = async { while nearby.recv().await.expect("ended").is_some() {} };
+    let hidden = tokio::time::timeout(limit, hidden).await;
+    hidden.expect("not hidden");
 }
