@@ -167,9 +167,10 @@ pub struct IncomingOffer {
     pub total_size: u64,
 }
 
-/// Keeps the connection open after `receive` until the sender has read that
-/// everything arrived, and closes it. If that message is lost, this can take
-/// until the connection times out, so tell the user before.
+/// Waits after `receive` until the sender has read that everything arrived, and
+/// closes the connection. Needed only before the program ends. If the sender's
+/// goodbye is lost, this takes until the connection times out, so tell the user
+/// before.
 pub async fn wait_for_sender(conn: &Connection) {
     conn.closed().await;
 }
@@ -177,8 +178,8 @@ pub async fn wait_for_sender(conn: &Connection) {
 /// Receives one transfer into a folder. `decide` is asked before anything is
 /// written. If the connection is lost, received chunks are kept for resuming.
 ///
-/// Returns as soon as all files are in place. Use `wait_for_sender` then:
-/// dropping the connection could take the last message back.
+/// Returns as soon as all files are in place. The connection stays open in the
+/// background until the sender closes it.
 pub async fn receive<F, Fut>(
     conn: &Connection,
     root: &Path,
@@ -198,7 +199,12 @@ where
         }
     }
     match &result {
-        Ok(_) => {}
+        // Dropping the last handle closes the connection, which could take our
+        // last message back. The sender would then start again.
+        Ok(_) => {
+            let conn = conn.clone();
+            tokio::spawn(async move { wait_for_sender(&conn).await });
+        }
         Err(Error::Rejected(_)) => wait_for_sender(conn).await,
         Err(e) => conn.close((CLOSE_FAILED as u32).into(), reason(e).as_bytes()),
     }
