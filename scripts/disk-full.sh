@@ -60,10 +60,12 @@ if [ $# -gt 0 ]; then
   KEPT=0
   [ "$(ls -A "$IN")" = filler ] || fail "something was written"
 else
-  KEPT="$(stat -c %s "$IN"/.sharelink-*.part)"
+  # Chunks arrive in any order, so the file can have holes. Its length would count those too.
+  KEPT="$(du --block-size=1 "$IN"/.sharelink-*.part | cut -f1)"
+  LENGTH="$(stat -c %s "$IN"/.sharelink-*.part)"
   [ "$KEPT" -gt 1000000 ] || fail "nothing was kept"
 fi
-echo "PASS  $KEPT bytes were kept"
+echo "PASS  $KEPT bytes were kept, in a file with a length of ${LENGTH:-0}"
 rm -f "$IN/filler"
 
 receive "$WORK/receive2.log" unlimited
