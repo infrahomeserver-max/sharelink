@@ -16,7 +16,7 @@ CI passed on every platform for the first time at commit `a1f33dc`: tests on Lin
 | 1 | Command-line transfer, damaged chunks, hostile paths, parser tests with random and damaged input | Tests on two real machines: mDNS, speed against `iperf3`, packet capture |
 | 2 | Links, 6-digit comparison, device list, unpairing, refusing unpaired devices, private discovery records, temporary name while pairing, device key encrypted on Windows and Android and checked for its permissions on Linux and macOS, starting over with a new key ([ADR 0001](adr/0001-device-key-storage.md)) | Capture of those records on a real network, key encryption on real phones (it passed on Windows and in the Android emulator), QR image (comes with the app), security review |
 | 3 | Resume, crash recovery, automatic reconnecting, folders without receiving finished files again, free space check, clear error when the disk is full (`scripts/disk-full.sh`), removal of transfers unchanged for 7 days with a notice, pause from either side with the sender continuing (close code 5). Small files are flushed to disk in the background, up to 32 at a time: 100,000 took 75 s, before 296 s, with 39 MB of memory for the sender and 56 MB for the receiver (`scripts/many-files.sh`), and 10,000 took 4 s, before 23 s (`scripts/profile-many.sh`) | Full disk test on Windows and macOS (it passed in CI on Linux only), a receiver asking the sender to continue |
-| 5 | Engine for the app (`sharelink-core`), bridge (`sharelink-bridge`), screens for devices, pairing, sending, questions, progress, history and settings, which devices are nearby, speed and time left, sending to several devices at once (3 devices, 1 GiB each: 3.0 s on one machine, at most 77 MB of memory per process, `scripts/multi-device.sh`), continuing what was being sent when the app closed, Android service that keeps a transfer running with the screen off (compiled in CI, never run during a transfer), Android share sheet (compiled in CI; the emulator check covers only refusing a private file), sending folders from Android (Android part not compiled or run yet) | Trials on real devices, including `[HW]` background transfers, the share sheet and sending folders on Android, scanning QR codes. Drag and drop is deferred, see Phase 5 |
+| 5 | Engine for the app (`sharelink-core`), bridge (`sharelink-bridge`), screens for devices, pairing, sending, questions, progress, history and settings, which devices are nearby, speed and time left, sending to several devices at once (3 devices, 1 GiB each: 3.0 s on one machine, at most 77 MB of memory per process, `scripts/multi-device.sh`), continuing what was being sent when the app closed, Android service that keeps a transfer running with the screen off (compiled in CI, never run during a transfer), Android share sheet (compiled in CI; the emulator check covers only refusing a private file), sending folders from Android (compiled in CI, never run) | Trials on real devices, including `[HW]` background transfers, the share sheet and sending folders on Android, scanning QR codes. Drag and drop is deferred, see Phase 5 |
 | 6 | Not started | Everything |
 
 ## How phases work
@@ -182,7 +182,7 @@ Work:
 
 - External security review of pairing, key storage and parsers. Fix the findings.
 - Longer fuzzing, and tests with loss, delay and changing networks.
-- Packages: Linux (AppImage or Flatpak, and deb), Windows installer, macOS disk image, Android bundle.
+- Packages: Linux (AppImage or Flatpak, and deb), Windows installer, macOS disk image, Android bundle. Until then, `install.sh` and `install.ps1` install from a release. `scripts/install-test.sh` tests the first with stand-ins. Neither has run on a real Mac or Windows computer.
 - Signing through GitHub Actions secrets held by the owner, and checksums for releases.
 - Decide on an Apple Developer account (open since 2026-12-24). With one, move the device key on macOS from the file to the data protection keychain. See [ADR 0001](adr/0001-device-key-storage.md).
 - Relay limits and monitoring, a privacy statement, and an upgrade test between versions.
@@ -199,7 +199,7 @@ Acceptance:
 ## Build limits
 
 - This sandbox is Linux. Windows and macOS builds and tests go through GitHub Actions.
-- GitHub's hosted macOS runners cost 10 times, and Windows 2 times, the Linux minutes in a private repository. Run those two on pull requests and main only.
+- The repository is public since 2026-12-24, so GitHub's hosted runners are free, and every push tests all platforms.
 - Sandbox commands cannot reach each other over the network, so network tests start both sides in one command. They do not replace tests on real devices.
 - Hosted runners cannot test Bluetooth, Wi-Fi Direct or permission prompts.
 - The sandbox allows only `github.com`, the crates.io hosts, `pub.dev` and `storage.googleapis.com`. Installing Rust normally needs `static.rust-lang.org`, and Android builds need Google's and Maven's repositories. The owner decides whether to allow them.
