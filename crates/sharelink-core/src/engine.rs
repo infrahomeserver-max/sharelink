@@ -5,10 +5,10 @@ use crate::{
     HistoryEntry, Removed, Settings, Store, Unsent, remove_old_transfers, send_until_done,
 };
 use sharelink_net::{
-    Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Names, Node,
-    OnProgress, OpenInvite, PairRequest, PairedDevice, SecretKey, SourceFile, answer_pairing,
+    Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Names, NetworkReport,
+    Node, OnProgress, OpenInvite, PairRequest, PairedDevice, SecretKey, SourceFile, answer_pairing,
     cancel, pair_by_code, pair_by_link, pause, peer_addresses, receive, refuse_unpaired,
-    temporary_name, wait_for_sender,
+    temporary_name,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -86,7 +86,10 @@ pub enum Event {
     },
     Finished {
         transfer: u32,
+        /// The received files.
         paths: Vec<PathBuf>,
+        /// Only for a transfer this device sent, since a receiver cannot tell.
+        network: Option<NetworkReport>,
     },
     Failed {
         transfer: u32,
@@ -416,9 +419,12 @@ impl Engine {
             if lock(&engine.0.sending).remove(&transfer).is_none() {
                 return; // Cancelled, which has been reported.
             }
-            let paths = Vec::new();
             engine.emit(match result {
-                Ok(()) => Event::Finished { transfer, paths },
+                Ok(network) => Event::Finished {
+                    transfer,
+                    paths: Vec::new(),
+                    network: Some(network),
+                },
                 Err(Error::Paused) => {
                     lock(&engine.0.paused_sends).insert(transfer, send);
                     let reason = None;
@@ -731,23 +737,9 @@ impl Engine {
         let folder = self.settings().folder;
         let result = receive(&conn, &folder, decide, on_progress).await;
 
-        let current = *lock(&current);
-        let Some((key, transfer, attempt)) = current else {
+        let Some((key, transfer, attempt)) = *lock(&current) else {
             return; // Never accepted.
         };
-        self.received(key, transfer, attempt, result);
-        // At once if receiving failed, which closed the connection.
-        wait_for_sender(&conn).await;
-    }
-
-    /// Reports how an attempt to receive a transfer ended.
-    fn received(
-        &self,
-        key: TransferKey,
-        transfer: u32,
-        attempt: u32,
-        result: std::result::Result<Vec<PathBuf>, Error>,
-    ) {
         let mut accepted = lock(&self.0.accepted);
         let Some(entry) = accepted.get_mut(&key).filter(|a| a.attempt == attempt) else {
             return; // Cancelled here, or replaced by a newer connection.
@@ -765,7 +757,11 @@ impl Engine {
         // Writing the history must not hold up other transfers.
         drop(accepted);
         self.emit(match result {
-            Ok(paths) => Event::Finished { transfer, paths },
+            Ok(paths) => Event::Finished {
+                transfer,
+                paths,
+                network: None,
+            },
             Err(e) => Event::Failed {
                 transfer,
                 message: e.to_string(),

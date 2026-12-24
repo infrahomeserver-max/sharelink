@@ -8,10 +8,11 @@ use crate::{
 use iroh::endpoint::ConnectionError;
 use sharelink_proto::{Body, ChunkHeader, ChunkRange, FileEnd, FileEntry, ManifestPart, Offer};
 use sharelink_transfer::{Hash, Layout};
+use std::fmt::Display;
 use std::fs::{File, Metadata};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tokio::task::{JoinSet, spawn_blocking};
 
@@ -121,13 +122,44 @@ fn transfer_id(from: EndpointId, to: EndpointId, files: &[SourceFile]) -> [u8; 1
     id
 }
 
+/// How the network did during a transfer. Shows why one was slow.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NetworkReport {
+    pub round_trip: Duration,
+    pub packets: u64,
+    pub lost: u64,
+}
+
+impl NetworkReport {
+    fn new(conn: &Connection) -> Self {
+        let stats = conn.stats();
+        let round_trip = conn.paths().iter().map(|path| path.rtt()).min();
+        Self {
+            round_trip: round_trip.unwrap_or_default(),
+            packets: stats.sent_packets,
+            lost: stats.lost_packets,
+        }
+    }
+}
+
+impl Display for NetworkReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "round trip {:.1} ms, {:.2}% of packets lost",
+            self.round_trip.as_secs_f64() * 1e3,
+            self.lost as f64 * 100.0 / self.packets.max(1) as f64
+        )
+    }
+}
+
 /// Sends files over a connection, and returns once the receiver has them all.
 pub async fn send(
     conn: &Connection,
     me: EndpointId,
     files: &[SourceFile],
     on_progress: OnProgress,
-) -> Result<()> {
+) -> Result<NetworkReport> {
     // Dropping this future before it ends means that the user cancelled.
     let _guard = CancelOnDrop(conn);
     let mut result = send_inner(conn, me, files, on_progress).await;
@@ -149,11 +181,13 @@ pub async fn send(
             _ => {}
         }
     }
+    // Closing forgets the paths.
+    let report = NetworkReport::new(conn);
     match &result {
         Ok(()) => conn.close(0u32.into(), b"done"),
         Err(_) => conn.close((CLOSE_FAILED as u32).into(), b"failed"),
     }
-    result
+    result.map(|()| report)
 }
 
 /// Has no effect on a connection that is already closed.

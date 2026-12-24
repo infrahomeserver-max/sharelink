@@ -32,4 +32,7 @@ Small decisions made without asking, one line each.
 - 2026-12-24 (owner): iOS is deferred. It needs an Apple Developer account, since an app signed for free stops working after 7 days.
 - 2026-12-24 (owner): Tested on real devices so far: Windows, Android and Linux. macOS has only been tested in CI.
 - 2026-12-24: A transfer that has arrived but is still being copied to Downloads on Android is shown as "Saving", without buttons to pause or cancel. If copying a file from an earlier transfer fails, the new transfer is not shown as failed, and the old file is tried again next time.
+- 2026-12-24: The sender has its own rule for lost packets (SPEC 7.2), in about 100 lines of our code. The alternative was BBR3, which iroh's library has, but marks as experimental, and which would need `noq-proto` as a direct dependency.
+- 2026-12-24: `receive` keeps the connection open in the background until the sender closes it. Before, a caller that dropped it at once could make the sender start again, which one test did now and then.
+- 2026-12-24: `scripts/check-all.sh` runs the Rust and the app checks at the same time, after the code generator, which changes files.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.

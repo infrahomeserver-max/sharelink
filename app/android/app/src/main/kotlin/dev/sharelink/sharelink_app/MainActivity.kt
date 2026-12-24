@@ -11,14 +11,18 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.Executors
 
 /**
@@ -311,10 +315,18 @@ class MainActivity : FlutterActivity() {
         val target = freeName(folder, name, "file")
         val input = contentResolver.openInputStream(uri)
             ?: throw IOException("could not open ${target.name}")
-        input.use { from -> target.outputStream().use { to -> from.copyTo(to, BUFFER) } }
+        input.use { from -> target.outputStream().use { to -> copy("in", from, to) } }
         // Sending the same file again resumes only if its time is the same.
         if (modified > 0) target.setLastModified(modified)
         return target
+    }
+
+    /** Also logs the speed of a large copy, without its name, since the core does not see it. */
+    private fun copy(where: String, from: InputStream, to: OutputStream) {
+        val start = SystemClock.elapsedRealtime()
+        val bytes = from.copyTo(to, BUFFER)
+        val time = SystemClock.elapsedRealtime() - start
+        if (bytes > 10_000_000) Log.i("Sharelink", "Copied $where: ${bytes / 1_000_000} MB in $time ms")
     }
 
     /** Moves files to Downloads, including those that an earlier run did not get to. */
@@ -352,7 +364,7 @@ class MainActivity : FlutterActivity() {
         try {
             val output = contentResolver.openOutputStream(uri)
                 ?: throw IOException("could not save ${file.name} in Downloads")
-            output.use { to -> file.inputStream().use { from -> from.copyTo(to, BUFFER) } }
+            output.use { to -> file.inputStream().use { from -> copy("to Downloads", from, to) } }
             val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             contentResolver.update(uri, ready, null, null)
         } catch (e: Exception) {

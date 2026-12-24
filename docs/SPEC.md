@@ -260,7 +260,10 @@ The connection to the relay runs over HTTPS, so transfers still work, more slowl
 
 - One bidirectional control stream carries length-prefixed Protocol Buffers messages, at most 1 MiB each. Protocol Buffers are chosen because old versions skip unknown fields.
 - Each chunk uses its own one-way stream, so a lost packet delays one chunk and not the others.
-- Streams in one QUIC connection share one congestion controller. More streams therefore do not add bandwidth. They keep the disk, hashing and network busy together. The sender starts with 8 chunks in flight and adjusts.
+- Streams in one QUIC connection share one congestion controller. More streams therefore do not add bandwidth. They keep the disk, hashing and network busy together. The sender keeps 8 chunks in flight.
+- **Lost packets:** iroh's default (Cubic) takes every loss as a sign of an overloaded network and slows down by about a third. Wi-Fi also loses single packets when it is not overloaded. The sender therefore uses its own rule (`pace.rs`): a loss counts only if the round trip is at least 5 ms longer than the shortest one seen, or if more than 2% of about the last 1 MiB is lost. When it counts, the reaction is the usual one. This concerns only the sender, so the messages are unchanged and devices with older versions work with it.
+  - On a simulated link of 60 MB/s with a 6 ms round trip and 0.1% loss, this gave 58 MB/s instead of 9 (`scripts/stages.sh`). **[HW]** Whether this is what limits real phones is not confirmed yet. The app logs the round trip and the loss after each transfer it sent.
+  - On a link with a usual queue (30 ms), it leaves other traffic more than it takes. On one with a very short queue (2 ms), it takes most of the link while a transfer runs, since losses there come without a delay.
 
 ### 7.3 Control messages
 

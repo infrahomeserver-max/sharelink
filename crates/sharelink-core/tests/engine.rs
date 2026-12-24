@@ -114,7 +114,9 @@ fn offer(e: &Event) -> Option<u32> {
 
 fn finished(e: &Event) -> Option<(u32, Vec<PathBuf>)> {
     match e {
-        Event::Finished { transfer, paths } => Some((*transfer, paths.clone())),
+        Event::Finished {
+            transfer, paths, ..
+        } => Some((*transfer, paths.clone())),
         Event::Failed { message, .. } => panic!("failed: {message}"),
         _ => None,
     }

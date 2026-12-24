@@ -90,7 +90,8 @@ class AppEvent {
   /// Name of the other device.
   final String peer;
 
-  /// Pairing code, transfer label, error message or reason for a pause.
+  /// Pairing code, transfer label, error message, reason for a pause, or how
+  /// the network did during a transfer that was sent.
   final String text;
 
   /// File names of an offer, paths of received files, or device IDs.

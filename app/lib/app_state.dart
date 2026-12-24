@@ -347,6 +347,14 @@ class AppState extends ChangeNotifier {
           ?..interrupt(TransferStatus.paused)
           ..message = event.text;
       case EventKind.finished:
+        if (transfer != null && event.text.isNotEmpty) {
+          // Tells why a transfer was slow. Contains no names.
+          final speed = formatBytes(transfer.speed?.round() ?? 0);
+          debugPrint(
+            'Sharelink sent ${formatBytes(transfer.total)}, '
+            'lately at $speed/s: ${event.text}',
+          );
+        }
         transfer?.done = transfer.total;
         if (transfer != null) unawaited(_finish(transfer, event.items));
         unawaited(_clean());

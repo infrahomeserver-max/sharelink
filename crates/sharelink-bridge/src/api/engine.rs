@@ -67,7 +67,8 @@ pub struct AppEvent {
     pub number: u32,
     /// Name of the other device.
     pub peer: String,
-    /// Pairing code, transfer label, error message or reason for a pause.
+    /// Pairing code, transfer label, error message, reason for a pause, or how
+    /// the network did during a transfer that was sent.
     pub text: String,
     /// File names of an offer, paths of received files, or device IDs.
     pub items: Vec<String>,
@@ -399,8 +400,13 @@ fn convert(event: Event) -> AppEvent {
             out.text = reason.unwrap_or_default();
             EventKind::Paused
         }
-        Event::Finished { transfer, paths } => {
+        Event::Finished {
+            transfer,
+            paths,
+            network,
+        } => {
             out.number = transfer;
+            out.text = network.map(|n| n.to_string()).unwrap_or_default();
             out.items = paths.iter().map(|p| p.display().to_string()).collect();
             EventKind::Finished
         }

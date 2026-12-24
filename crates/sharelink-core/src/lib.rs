@@ -15,7 +15,7 @@ pub use sharelink_transfer::cleanup::Removed;
 pub use store::{Settings, Store, device_name};
 pub use unsent::Unsent;
 
-use sharelink_net::{EndpointId, Error, Node, OnProgress, Result, SourceFile, send};
+use sharelink_net::{EndpointId, Error, NetworkReport, Node, OnProgress, Result, SourceFile, send};
 use sharelink_transfer::cleanup::{KEEP, find_old};
 use std::net::SocketAddr;
 use std::path::Path;
@@ -45,7 +45,7 @@ pub async fn send_until_done(
     on_progress: OnProgress,
     on_retry: impl Fn(&Error),
     pause: &Notify,
-) -> Result<()> {
+) -> Result<NetworkReport> {
     let mut deadline = Instant::now() + GIVE_UP_AFTER;
     let mut wait = Duration::from_millis(500);
     loop {

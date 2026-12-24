@@ -2,6 +2,7 @@
 
 mod control;
 mod discovery;
+mod pace;
 mod pair;
 mod receive;
 mod send;
@@ -14,10 +15,10 @@ pub use pair::{
     pair_by_link, temporary_name,
 };
 pub use receive::{IncomingOffer, receive, wait_for_sender};
-pub use send::{SourceFile, send};
+pub use send::{NetworkReport, SourceFile, send};
 
 use discovery::Discovery;
-use iroh::endpoint::{ConnectionError, presets};
+use iroh::endpoint::{ConnectionError, QuicTransportConfig, presets};
 use iroh::{Endpoint, EndpointAddr, RelayMode, TransportAddr};
 use sharelink_proto::{ALPN_PAIR, ALPN_TRANSFER, FormatError};
 use std::fmt::Display;
@@ -108,6 +109,13 @@ pub struct Progress {
 
 pub type OnProgress = Arc<dyn Fn(Progress) + Send + Sync>;
 
+/// iroh's own settings, except for how a sender reacts to lost packets.
+pub fn transport_config() -> QuicTransportConfig {
+    QuicTransportConfig::builder()
+        .congestion_controller_factory(Arc::new(pace::LocalNetwork))
+        .build()
+}
+
 /// This device on the network.
 #[derive(Clone)]
 pub struct Node {
@@ -122,6 +130,7 @@ impl Node {
         let endpoint = Endpoint::builder(presets::Minimal)
             .secret_key(key)
             .relay_mode(RelayMode::Disabled)
+            .transport_config(transport_config())
             .alpns(vec![ALPN_TRANSFER.to_vec()])
             .bind()
             .await

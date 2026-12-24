@@ -281,8 +281,11 @@ async fn send_paths(
     if let Err(sharelink_net::Error::Paused) = sent {
         return Err("paused on the other device. Run the same command to continue".into());
     }
-    sent?;
-    eprintln!("\nSent in {:.1} s.", start.elapsed().as_secs_f64());
+    let network = sent?;
+    let time = start.elapsed().as_secs_f64();
+    let bytes: u64 = files.iter().map(SourceFile::size).sum();
+    let speed = bytes as f64 / 1e6 / time;
+    eprintln!("\nSent in {time:.1} s, {speed:.0} MB/s ({network}).");
     Ok(())
 }
 
