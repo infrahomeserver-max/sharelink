@@ -28,4 +28,7 @@ Small decisions made without asking, one line each.
 - 2026-12-24: The install scripts take the newest release from GitHub's API, since GitHub's "latest" link skips pre-releases. They install for one user only and refuse root. On Windows there is no script for the command-line tool, which is a single file.
 - 2026-12-24 (approved by the owner): If the app takes over 20 s to start, it says so and offers "Try again". The core is created only once, whatever the number of attempts, because it has no lock on its data. So if the core itself hangs, only closing the app helps, and the message says that too. Each step of the start goes to the log, without paths or keys.
 - 2026-12-24 (approved by the owner): The emulator check starts the app on three new virtual phones, since only a first start failed in CI. One failure fails the job, without another try.
+- 2026-12-24 (owner): Scope addition approved: UI polish, a list of features in four batches, and an optional setting for connections over the local network. See PLAN.md.
+- 2026-12-24 (owner): iOS is deferred. It needs an Apple Developer account, since an app signed for free stops working after 7 days.
+- 2026-12-24 (owner): Tested on real devices so far: Windows, Android and Linux. macOS has only been tested in CI.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.

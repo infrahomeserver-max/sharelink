@@ -6,9 +6,20 @@ Status: draft 1, 2026-12-20. Design details are in [SPEC.md](SPEC.md).
 
 The owner approved same-Wi-Fi transfer, pairing and resume (Phases 0 to 3), then the app (Phase 5) and the phone hotspot (Phase 6, step 2). Phase 4, the internet relay, is on hold. Until it is approved, devices connect only on a local network, and tests that need a relay do not apply.
 
+## Scope addition (2026-12-24)
+
+The owner approved these, in this order. A batch starts once CI is green for the one before.
+
+1. The finished transfer that stays "active" on Android, and transfer speed.
+2. Transfer screen and look: progress, main screen, online status, history, showing files in their folder.
+3. Devices and settings: renaming, removing for real, more settings, the option for local network connections, update check.
+4. Android file picker, and an app icon of our own.
+
+New dependencies, new network hosts, and changes to the messages or to pairing still need a yes each. iOS is not approved.
+
 ## Progress (2026-12-24)
 
-CI passed on every platform for the first time at commit `a1f33dc`: tests on Linux, Windows and macOS, app builds that start on all three, and the Android app in an emulator. The discovery test runs only on Linux, where it passed 24 of 24 times. Real devices and networks are untested.
+CI passed on every platform for the first time at commit `a1f33dc`: tests on Linux, Windows and macOS, app builds that start on all three, and the Android app in an emulator. The discovery test runs only on Linux, where it passed 24 of 24 times. The owner has used the app on real Windows, Android and Linux devices. The acceptance tests marked **device** have not been run one by one, and macOS has only been tested in CI.
 
 | Phase | Done | Still open |
 |---|---|---|
