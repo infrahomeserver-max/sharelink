@@ -16,7 +16,7 @@ use n0_future::boxed::BoxStream;
 use n0_future::stream;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::net::{IpAddr, SocketAddr, SocketAddrV6};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, watch};
@@ -323,11 +323,11 @@ fn parse(service: &ResolvedService) -> Option<Record> {
     let pairing = id.map(|id| (id, clean_name(get("n").unwrap_or_default())));
     let port6 = get("p6").and_then(|p| p.parse().ok());
     let addrs = service.get_addresses().iter().filter_map(|ip| match ip {
-        ScopedIp::V6(v6) => {
-            let local = v6.addr().is_unicast_link_local();
-            let scope = if local { v6.scope_id().index } else { 0 };
-            Some(SocketAddrV6::new(*v6.addr(), port6?, 0, scope).into())
-        }
+        // iroh 1.7.0 forgets the interface that these belong to, so they never work.
+        // If the first packet to arrive uses one, the whole connection fails, even
+        // if other addresses would work.
+        ScopedIp::V6(v6) if v6.addr().is_unicast_link_local() => None,
+        ScopedIp::V6(v6) => Some(SocketAddr::from((*v6.addr(), port6?))),
         ip => match ip.to_ip_addr() {
             IpAddr::V4(v4) => Some(SocketAddr::from((v4, service.get_port()))),
             IpAddr::V6(_) => None,
@@ -554,6 +554,16 @@ mod tests {
         assert!(name.starts_with('é'));
         announced.name = None;
         assert_eq!(parse(&build(&announced, me, 1)).unwrap().pairing, None);
+    }
+
+    #[test]
+    fn link_local_addresses_are_ignored() {
+        let text = [("v", VERSION), ("p6", "6000")];
+        let ips = "10.0.0.1,fe80::1,fd00::1";
+        let info = ServiceInfo::new(SERVICE, "x", "x.local.", ips, 4000, &text[..]).unwrap();
+        let addrs = parse(&info.as_resolved_service()).unwrap().addrs;
+        let expected = ["10.0.0.1:4000", "[fd00::1]:6000"].map(|a| a.parse().unwrap());
+        assert_eq!(addrs, BTreeSet::from(expected));
     }
 
     #[test]

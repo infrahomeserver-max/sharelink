@@ -204,6 +204,7 @@ Unpairing deletes the peer's key locally and ends all transfers with it, in both
 - **Record:** DNS-SD service `_sharelink._udp.local.`, with the IPv4 port. The instance and host names are random, and change with the tags. Text entries: `v` is 1, `p6` is the IPv6 port, and `t0` to `t15` hold up to 7 tags each, in hex and sorted. Random tags fill the last entry, which hides how many devices are paired. At most 112 paired devices are announced.
 - **While a pairing screen is open,** the record also has `id`, the device ID, and `n`, a random temporary name (section 5.4). It is chosen when the screen opens, and shown there too. A device that is not paired with anyone, and is not pairing, announces nothing.
 - **Shown to the user:** a paired device is "nearby" while one of its records is known. One that leaves without notice stays listed for up to 2 minutes. This is only a hint: sending to a device that is not seen is allowed. A sender that waits to reconnect tries at once when the device appears.
+- **Link-local IPv6 addresses** (`fe80::/10`) in a record are ignored by the receiver. iroh 1.7.0 drops the interface they belong to, so connections over them fail, and can make a connection fail that has other addresses too. Devices need IPv4 or another IPv6 address to find each other. The record itself is unchanged.
 - **Records are not trusted.** A copied or invented record leads at most to a connection that fails the key check.
 
 **What still allows tracking:**
