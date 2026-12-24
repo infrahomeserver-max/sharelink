@@ -11,7 +11,7 @@ import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 
-import '../test/app_test.dart' show FakeEngine, event;
+import '../test/app_test.dart' show FakeEngine, event, link;
 
 const _out = '../target/screenshots';
 const _phone = Size(390, 844);
@@ -91,11 +91,24 @@ Future<void> _transfers(WidgetTester tester, FakeEngine engine) async {
           number: n,
           peer: peer,
           text: text,
+          items: [
+            switch (peer) {
+              'Pixel 9' => 'id1',
+              'Office laptop' => 'id2',
+              _ => 'id3',
+            },
+          ],
           bytes: bytes,
           incoming: incoming ?? false,
         ),
       );
-  add(event(EventKind.reachable, items: ['id1', 'id2']));
+  add(
+    event(
+      EventKind.reachable,
+      items: ['id1', 'id2'],
+      links: [link(Medium.wifi), link(Medium.wifi)],
+    ),
+  );
   start(1, 'Office laptop', 'report-2026.pdf', 4200000, incoming: true);
   add(event(EventKind.finished, number: 1));
   start(2, 'Living room tablet', '214 files', 1900000000);
@@ -104,6 +117,13 @@ Future<void> _transfers(WidgetTester tester, FakeEngine engine) async {
   start(3, 'Office laptop', 'backup.tar', 88000000000);
   add(event(EventKind.failed, number: 3, text: 'the receiver declined'));
   start(4, 'Pixel 9', 'Holiday video.mp4', 3400000000, incoming: true);
+  add(
+    event(
+      EventKind.link,
+      number: 4,
+      links: [link(Medium.wifi, address: '192.168.1.20')],
+    ),
+  );
   add(event(EventKind.progress, number: 4, bytes: 900000000));
   add(event(EventKind.progress, number: 4, bytes: 1100000000));
   await tester.pump();

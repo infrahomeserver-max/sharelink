@@ -7,8 +7,9 @@
 //! device ID and a name. Everything received here is untrusted: a copied or
 //! invented record at most leads to a connection that fails the key check.
 
+use crate::link::NetworkCache;
 use crate::pair::{clean_name, random};
-use crate::{EndpointId, Error, PairedDevice, Result};
+use crate::{EndpointId, Error, Medium, PairedDevice, Result};
 use iroh::address_lookup::{self, AddressLookup, Item};
 use iroh::endpoint_info::EndpointInfo;
 use mdns_sd::{ResolvedService, ScopedIp, ServiceDaemon, ServiceEvent, ServiceInfo};
@@ -181,11 +182,19 @@ impl Discovery {
     /// Reports which paired devices are on this network, now and on every
     /// change. A device that leaves without notice is listed until its record
     /// expires.
-    pub async fn watch_reachable(&self, mut on_change: impl FnMut(Vec<EndpointId>)) {
+    pub async fn watch_reachable(&self, mut on_change: impl FnMut(Vec<(EndpointId, Medium)>)) {
         let mut seen = self.shared.seen.subscribe();
+        let mut networks = NetworkCache::default();
         let mut before = None;
         loop {
             let found = self.shared.reachable(&seen.borrow_and_update());
+            let found = if found.is_empty() {
+                Vec::new()
+            } else {
+                let networks = networks.get().await;
+                let medium = |(id, addrs)| (id, networks.towards(&addrs));
+                found.into_iter().map(medium).collect()
+            };
             if before.as_ref() != Some(&found) {
                 on_change(found.clone());
                 before = Some(found);
@@ -382,10 +391,13 @@ impl Shared {
         }
     }
 
-    fn reachable(&self, seen: &BTreeMap<String, Record>) -> Vec<EndpointId> {
+    fn reachable(
+        &self,
+        seen: &BTreeMap<String, Record>,
+    ) -> Vec<(EndpointId, BTreeSet<SocketAddr>)> {
         let peers: Vec<EndpointId> = lock(&self.announced).peers.iter().map(|p| p.0).collect();
-        let found = |id: &EndpointId| !self.addresses(seen, *id).is_empty();
-        peers.into_iter().filter(found).collect()
+        let found = peers.into_iter().map(|id| (id, self.addresses(seen, id)));
+        found.filter(|(_, addrs)| !addrs.is_empty()).collect()
     }
 
     /// Where a device is, if one of the records is from it.

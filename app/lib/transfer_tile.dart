@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'connection_info.dart';
 import 'home_screen.dart';
 import 'progress.dart';
 
@@ -210,6 +211,15 @@ class TransferTile extends StatelessWidget {
                             ? quiet?.copyWith(color: colors.error)
                             : quiet,
                       ),
+                      if (connectionOf(transfer) case final connection?)
+                        Tooltip(
+                          message: 'What does this mean?',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(4),
+                            onTap: () => showConnectionInfo(context),
+                            child: Text(connection, style: quiet),
+                          ),
+                        ),
                     ],
                   ),
                 ],

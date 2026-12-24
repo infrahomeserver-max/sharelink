@@ -1328,6 +1328,7 @@ impl SseDecode for crate::api::engine::AppEvent {
         let mut var_peer = <String>::sse_decode(deserializer);
         let mut var_text = <String>::sse_decode(deserializer);
         let mut var_items = <Vec<String>>::sse_decode(deserializer);
+        let mut var_links = <Vec<crate::api::engine::Link>>::sse_decode(deserializer);
         let mut var_count = <u32>::sse_decode(deserializer);
         let mut var_bytes = <i64>::sse_decode(deserializer);
         let mut var_incoming = <bool>::sse_decode(deserializer);
@@ -1338,6 +1339,7 @@ impl SseDecode for crate::api::engine::AppEvent {
             peer: var_peer,
             text: var_text,
             items: var_items,
+            links: var_links,
             count: var_count,
             bytes: var_bytes,
             incoming: var_incoming,
@@ -1386,20 +1388,28 @@ impl SseDecode for crate::api::engine::EventKind {
         return match inner {
             0 => crate::api::engine::EventKind::Nearby,
             1 => crate::api::engine::EventKind::Reachable,
-            2 => crate::api::engine::EventKind::PairQuestion,
-            3 => crate::api::engine::EventKind::OfferQuestion,
-            4 => crate::api::engine::EventKind::QuestionClosed,
-            5 => crate::api::engine::EventKind::Paired,
-            6 => crate::api::engine::EventKind::PairingFailed,
-            7 => crate::api::engine::EventKind::Started,
-            8 => crate::api::engine::EventKind::Progress,
-            9 => crate::api::engine::EventKind::Waiting,
-            10 => crate::api::engine::EventKind::Paused,
-            11 => crate::api::engine::EventKind::Finished,
-            12 => crate::api::engine::EventKind::Failed,
-            13 => crate::api::engine::EventKind::RemovedOld,
+            2 => crate::api::engine::EventKind::Link,
+            3 => crate::api::engine::EventKind::PairQuestion,
+            4 => crate::api::engine::EventKind::OfferQuestion,
+            5 => crate::api::engine::EventKind::QuestionClosed,
+            6 => crate::api::engine::EventKind::Paired,
+            7 => crate::api::engine::EventKind::PairingFailed,
+            8 => crate::api::engine::EventKind::Started,
+            9 => crate::api::engine::EventKind::Progress,
+            10 => crate::api::engine::EventKind::Waiting,
+            11 => crate::api::engine::EventKind::Paused,
+            12 => crate::api::engine::EventKind::Finished,
+            13 => crate::api::engine::EventKind::Failed,
+            14 => crate::api::engine::EventKind::RemovedOld,
             _ => unreachable!("Invalid variant for EventKind: {}", inner),
         };
+    }
+}
+
+impl SseDecode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_f64::<NativeEndian>().unwrap()
     }
 }
 
@@ -1444,6 +1454,22 @@ impl SseDecode for isize {
     }
 }
 
+impl SseDecode for crate::api::engine::Link {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_medium = <crate::api::engine::Medium>::sse_decode(deserializer);
+        let mut var_address = <String>::sse_decode(deserializer);
+        let mut var_roundTripMs = <f64>::sse_decode(deserializer);
+        let mut var_lostPercent = <f64>::sse_decode(deserializer);
+        return crate::api::engine::Link {
+            medium: var_medium,
+            address: var_address,
+            round_trip_ms: var_roundTripMs,
+            lost_percent: var_lostPercent,
+        };
+    }
+}
+
 impl SseDecode for Vec<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1480,6 +1506,18 @@ impl SseDecode for Vec<crate::api::engine::HistoryItem> {
     }
 }
 
+impl SseDecode for Vec<crate::api::engine::Link> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::engine::Link>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1489,6 +1527,19 @@ impl SseDecode for Vec<u8> {
             ans_.push(<u8>::sse_decode(deserializer));
         }
         return ans_;
+    }
+}
+
+impl SseDecode for crate::api::engine::Medium {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::engine::Medium::Wifi,
+            1 => crate::api::engine::Medium::Cable,
+            2 => crate::api::engine::Medium::Unknown,
+            _ => unreachable!("Invalid variant for Medium: {}", inner),
+        };
     }
 }
 
@@ -1653,6 +1704,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::AppEvent {
             self.peer.into_into_dart().into_dart(),
             self.text.into_into_dart().into_dart(),
             self.items.into_into_dart().into_dart(),
+            self.links.into_into_dart().into_dart(),
             self.count.into_into_dart().into_dart(),
             self.bytes.into_into_dart().into_dart(),
             self.incoming.into_into_dart().into_dart(),
@@ -1713,18 +1765,19 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::EventKind {
         match self {
             Self::Nearby => 0.into_dart(),
             Self::Reachable => 1.into_dart(),
-            Self::PairQuestion => 2.into_dart(),
-            Self::OfferQuestion => 3.into_dart(),
-            Self::QuestionClosed => 4.into_dart(),
-            Self::Paired => 5.into_dart(),
-            Self::PairingFailed => 6.into_dart(),
-            Self::Started => 7.into_dart(),
-            Self::Progress => 8.into_dart(),
-            Self::Waiting => 9.into_dart(),
-            Self::Paused => 10.into_dart(),
-            Self::Finished => 11.into_dart(),
-            Self::Failed => 12.into_dart(),
-            Self::RemovedOld => 13.into_dart(),
+            Self::Link => 2.into_dart(),
+            Self::PairQuestion => 3.into_dart(),
+            Self::OfferQuestion => 4.into_dart(),
+            Self::QuestionClosed => 5.into_dart(),
+            Self::Paired => 6.into_dart(),
+            Self::PairingFailed => 7.into_dart(),
+            Self::Started => 8.into_dart(),
+            Self::Progress => 9.into_dart(),
+            Self::Waiting => 10.into_dart(),
+            Self::Paused => 11.into_dart(),
+            Self::Finished => 12.into_dart(),
+            Self::Failed => 13.into_dart(),
+            Self::RemovedOld => 14.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -1759,6 +1812,41 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::HistoryItem>
     for crate::api::engine::HistoryItem
 {
     fn into_into_dart(self) -> crate::api::engine::HistoryItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::engine::Link {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.medium.into_into_dart().into_dart(),
+            self.address.into_into_dart().into_dart(),
+            self.round_trip_ms.into_into_dart().into_dart(),
+            self.lost_percent.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::engine::Link {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::Link> for crate::api::engine::Link {
+    fn into_into_dart(self) -> crate::api::engine::Link {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::engine::Medium {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Wifi => 0.into_dart(),
+            Self::Cable => 1.into_dart(),
+            Self::Unknown => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::engine::Medium {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::Medium> for crate::api::engine::Medium {
+    fn into_into_dart(self) -> crate::api::engine::Medium {
         self
     }
 }
@@ -1858,6 +1946,7 @@ impl SseEncode for crate::api::engine::AppEvent {
         <String>::sse_encode(self.peer, serializer);
         <String>::sse_encode(self.text, serializer);
         <Vec<String>>::sse_encode(self.items, serializer);
+        <Vec<crate::api::engine::Link>>::sse_encode(self.links, serializer);
         <u32>::sse_encode(self.count, serializer);
         <i64>::sse_encode(self.bytes, serializer);
         <bool>::sse_encode(self.incoming, serializer);
@@ -1896,24 +1985,32 @@ impl SseEncode for crate::api::engine::EventKind {
             match self {
                 crate::api::engine::EventKind::Nearby => 0,
                 crate::api::engine::EventKind::Reachable => 1,
-                crate::api::engine::EventKind::PairQuestion => 2,
-                crate::api::engine::EventKind::OfferQuestion => 3,
-                crate::api::engine::EventKind::QuestionClosed => 4,
-                crate::api::engine::EventKind::Paired => 5,
-                crate::api::engine::EventKind::PairingFailed => 6,
-                crate::api::engine::EventKind::Started => 7,
-                crate::api::engine::EventKind::Progress => 8,
-                crate::api::engine::EventKind::Waiting => 9,
-                crate::api::engine::EventKind::Paused => 10,
-                crate::api::engine::EventKind::Finished => 11,
-                crate::api::engine::EventKind::Failed => 12,
-                crate::api::engine::EventKind::RemovedOld => 13,
+                crate::api::engine::EventKind::Link => 2,
+                crate::api::engine::EventKind::PairQuestion => 3,
+                crate::api::engine::EventKind::OfferQuestion => 4,
+                crate::api::engine::EventKind::QuestionClosed => 5,
+                crate::api::engine::EventKind::Paired => 6,
+                crate::api::engine::EventKind::PairingFailed => 7,
+                crate::api::engine::EventKind::Started => 8,
+                crate::api::engine::EventKind::Progress => 9,
+                crate::api::engine::EventKind::Waiting => 10,
+                crate::api::engine::EventKind::Paused => 11,
+                crate::api::engine::EventKind::Finished => 12,
+                crate::api::engine::EventKind::Failed => 13,
+                crate::api::engine::EventKind::RemovedOld => 14,
                 _ => {
                     unimplemented!("");
                 }
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_f64::<NativeEndian>(self).unwrap();
     }
 }
 
@@ -1953,6 +2050,16 @@ impl SseEncode for isize {
     }
 }
 
+impl SseEncode for crate::api::engine::Link {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::engine::Medium>::sse_encode(self.medium, serializer);
+        <String>::sse_encode(self.address, serializer);
+        <f64>::sse_encode(self.round_trip_ms, serializer);
+        <f64>::sse_encode(self.lost_percent, serializer);
+    }
+}
+
 impl SseEncode for Vec<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1983,6 +2090,16 @@ impl SseEncode for Vec<crate::api::engine::HistoryItem> {
     }
 }
 
+impl SseEncode for Vec<crate::api::engine::Link> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::engine::Link>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1990,6 +2107,23 @@ impl SseEncode for Vec<u8> {
         for item in self {
             <u8>::sse_encode(item, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::engine::Medium {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::engine::Medium::Wifi => 0,
+                crate::api::engine::Medium::Cable => 1,
+                crate::api::engine::Medium::Unknown => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

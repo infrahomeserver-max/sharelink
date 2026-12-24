@@ -303,6 +303,31 @@ async fn files_go_both_ways_after_pairing_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn both_sides_know_how_a_transfer_is_connected() {
+    let (mut a, mut b) = paired().await;
+    let path = a.file("big", 400 << 20).0;
+    let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    b.answer_offer(true).await;
+    let started = b.wait(|e| match e {
+        Event::Started { transfer, id, .. } => Some((*transfer, *id)),
+        _ => None,
+    });
+    let (received, from) = started.await;
+    assert_eq!(from, a.engine.id());
+    let link = |e: &Event| match e {
+        Event::Link { transfer, link } => Some((*transfer, link.clone())),
+        _ => None,
+    };
+    let (to_a, to_b) = (a.engine.sockets(), b.engine.sockets());
+    for (device, transfer, peer) in [(&mut a, sent, to_b), (&mut b, received, to_a)] {
+        let (number, link) = device.wait(link).await;
+        assert_eq!(number, transfer);
+        let ports: Vec<_> = peer.iter().map(SocketAddr::port).collect();
+        assert!(ports.contains(&link.address.port()), "{link:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn nearby_pairing_shows_the_same_code_on_both() {
     let (mut a, mut b) = (Device::new("a").await, Device::new("b").await);
     let names = [&a, &b].map(|d| d.engine.begin_pairing().unwrap().name);

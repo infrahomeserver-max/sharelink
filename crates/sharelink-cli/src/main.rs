@@ -1,7 +1,9 @@
 //! Command-line tool for sending files between paired devices on one network.
 
 use clap::{Parser, Subcommand};
-use sharelink_core::{KeyError, Store, device_name, remove_old_transfers, send_until_done};
+use sharelink_core::{
+    ConnectionNews, KeyError, Store, device_name, remove_old_transfers, send_until_done,
+};
 use sharelink_net::{
     Attempt, EndpointId, Inbound, IncomingOffer, Invite, Names, Node, OnProgress, PairRequest,
     PairedDevice, SecretKey, SourceFile, answer_pairing, pair_by_code, pair_by_link, receive,
@@ -275,9 +277,13 @@ async fn send_paths(
     eprintln!("Connecting to {}...", to.name);
     let addrs: Vec<SocketAddr> = addr.into_iter().collect();
     let start = Instant::now();
-    let retry = |e: &sharelink_net::Error| eprintln!("\n{e}. Trying again...");
+    let news = |news: ConnectionNews| {
+        if let ConnectionNews::Lost(e) = news {
+            eprintln!("\n{e}. Trying again...");
+        }
+    };
     let never = tokio::sync::Notify::new();
-    let sent = send_until_done(node, to.id, &addrs, &files, progress(), retry, &never).await;
+    let sent = send_until_done(node, to.id, &addrs, &files, progress(), news, &never).await;
     if let Err(sharelink_net::Error::Paused) = sent {
         return Err("paused on the other device. Run the same command to continue".into());
     }

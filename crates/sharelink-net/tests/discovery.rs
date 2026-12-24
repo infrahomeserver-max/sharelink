@@ -1,6 +1,6 @@
 //! Finding devices over real multicast on this machine.
 
-use sharelink_net::{DiscoveryKey, Inbound, Node, PairedDevice, SecretKey};
+use sharelink_net::{DiscoveryKey, EndpointId, Inbound, Medium, Node, PairedDevice, SecretKey};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -26,10 +26,12 @@ async fn devices_find_each_other() {
     a.set_paired(&[paired(&b, &key)]);
 
     // It is listed as soon as it announces itself, and not before.
-    let (tx, mut reachable) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, mut reachable) = tokio::sync::mpsc::unbounded_channel::<Vec<EndpointId>>();
     let watcher = a.clone();
     let watching = tokio::spawn(async move {
-        watcher.watch_reachable(|ids| drop(tx.send(ids))).await;
+        let ids = |found: Vec<(EndpointId, Medium)>| found.into_iter().map(|d| d.0).collect();
+        let send = |found| drop(tx.send(ids(found)));
+        watcher.watch_reachable(send).await;
     });
     assert_eq!(reachable.recv().await, Some(vec![]));
     let (waiter, peer) = (a.clone(), b.id());

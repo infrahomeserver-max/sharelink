@@ -2,13 +2,14 @@
 //! shows the events it receives.
 
 use crate::{
-    HistoryEntry, Removed, Settings, Store, Unsent, remove_old_transfers, send_until_done,
+    ConnectionNews, HistoryEntry, Removed, Settings, Store, Unsent, remove_old_transfers,
+    send_until_done,
 };
 use sharelink_net::{
-    Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Names, NetworkReport,
-    Node, OnProgress, OpenInvite, PairRequest, PairedDevice, SecretKey, SourceFile, answer_pairing,
-    cancel, pair_by_code, pair_by_link, pause, peer_addresses, receive, refuse_unpaired,
-    temporary_name,
+    Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Link, Medium, Names,
+    NetworkReport, Node, OnProgress, OpenInvite, PairRequest, PairedDevice, SecretKey, SourceFile,
+    answer_pairing, cancel, pair_by_code, pair_by_link, pause, peer_addresses, receive,
+    refuse_unpaired, temporary_name, watch_link,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -35,7 +36,12 @@ pub enum Event {
     Nearby(Vec<PairedDevice>),
     /// Paired devices that are on this network. Replaces the previous list.
     /// Others may still be reached by an address they used before.
-    Reachable(Vec<EndpointId>),
+    Reachable(Vec<(EndpointId, Medium)>),
+    /// How the connection of a running transfer runs, about once a second.
+    Link {
+        transfer: u32,
+        link: Link,
+    },
     /// Answer with `Engine::answer`. With a code, ask whether it matches.
     PairQuestion {
         question: u32,
@@ -64,6 +70,8 @@ pub enum Event {
     Started {
         transfer: u32,
         incoming: bool,
+        /// Names need not be unique, so the ID says which device it is.
+        id: EndpointId,
         peer: String,
         label: String,
         total: u64,
@@ -365,6 +373,7 @@ impl Engine {
         let started = Event::Started {
             transfer,
             incoming: false,
+            id: to,
             peer: device.name,
             label: label(names, files.len()),
             total,
@@ -413,9 +422,14 @@ impl Engine {
             let sizes = files.iter().map(SourceFile::size).collect();
             let on_progress = engine.progress(transfer, sizes);
             let addrs = engine.known_addresses(to);
-            let retry = |_: &Error| engine.emit(Event::Waiting { transfer });
+            let news = |news: ConnectionNews| {
+                engine.emit(match news {
+                    ConnectionNews::Lost(_) => Event::Waiting { transfer },
+                    ConnectionNews::Runs(link) => Event::Link { transfer, link },
+                });
+            };
             let result =
-                send_until_done(&node, to, &addrs, files, on_progress, retry, &paused).await;
+                send_until_done(&node, to, &addrs, files, on_progress, news, &paused).await;
             if lock(&engine.0.sending).remove(&transfer).is_none() {
                 return; // Cancelled, which has been reported.
             }
@@ -715,6 +729,7 @@ impl Engine {
             self.emit(Event::Started {
                 transfer: number,
                 incoming: true,
+                id,
                 peer: device.name.clone(),
                 label: label(
                     offer.files.iter().map(|(n, _)| n.as_str()),
@@ -735,7 +750,17 @@ impl Engine {
             })
         };
         let folder = self.settings().folder;
-        let result = receive(&conn, &folder, decide, on_progress).await;
+        let on_link = |link| {
+            // Before the user accepts, there is no transfer to show it for.
+            let transfer = lock(&current).map(|(_, transfer, _)| transfer);
+            if let Some(transfer) = transfer {
+                self.emit(Event::Link { transfer, link });
+            }
+        };
+        let result = tokio::select! {
+            result = receive(&conn, &folder, decide, on_progress) => result,
+            never = watch_link(&conn, on_link) => match never {},
+        };
 
         let Some((key, transfer, attempt)) = *lock(&current) else {
             return; // Never accepted.

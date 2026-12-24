@@ -3064,6 +3064,7 @@ dependencies = [
  "iroh",
  "mdns-sd",
  "n0-future",
+ "netdev",
  "sharelink-proto",
  "sharelink-transfer",
  "tokio",

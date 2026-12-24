@@ -40,10 +40,33 @@ pub struct HistoryItem {
     pub label: String,
 }
 
+/// What this device uses to reach another one.
+pub enum Medium {
+    Wifi,
+    Cable,
+    /// Something else, or not certain.
+    Unknown,
+}
+
+/// How another device is reached. Only for the screen: the address must not be
+/// logged.
+pub struct Link {
+    pub medium: Medium,
+    /// Empty if there is no connection yet.
+    pub address: String,
+    pub round_trip_ms: f64,
+    /// Counts only what this device sent.
+    pub lost_percent: f64,
+}
+
 pub enum EventKind {
     Nearby,
-    /// `items` has the IDs of the paired devices on this network.
+    /// `items` has the IDs of the paired devices on this network, and `links`
+    /// how each of them is reached.
     Reachable,
+    /// `links` has how the connection of a transfer runs. Sent about once a
+    /// second.
+    Link,
     PairQuestion,
     OfferQuestion,
     QuestionClosed,
@@ -71,8 +94,10 @@ pub struct AppEvent {
     /// Pairing code, transfer label, error message, reason for a pause, or how
     /// the network did during a transfer that was sent.
     pub text: String,
-    /// File names of an offer, paths of received files, or device IDs.
+    /// File names of an offer, paths of received files, or device IDs. For a
+    /// transfer that starts, the ID of the other device.
     pub items: Vec<String>,
+    pub links: Vec<Link>,
     /// Files in an offer, or files that were skipped when sending.
     pub count: u32,
     /// Total size, or bytes done.
@@ -315,6 +340,14 @@ fn device(d: sharelink_net::PairedDevice) -> Device {
     }
 }
 
+fn medium(medium: sharelink_net::Medium) -> Medium {
+    match medium {
+        sharelink_net::Medium::Wifi => Medium::Wifi,
+        sharelink_net::Medium::Cable => Medium::Cable,
+        sharelink_net::Medium::Unknown => Medium::Unknown,
+    }
+}
+
 /// Sizes fit: the core refuses files larger than a signed 64-bit number.
 fn convert(event: Event) -> AppEvent {
     let mut out = AppEvent {
@@ -323,6 +356,7 @@ fn convert(event: Event) -> AppEvent {
         peer: String::new(),
         text: String::new(),
         items: Vec::new(),
+        links: Vec::new(),
         count: 0,
         bytes: 0,
         incoming: false,
@@ -372,12 +406,14 @@ fn convert(event: Event) -> AppEvent {
         Event::Started {
             transfer,
             incoming,
+            id,
             peer,
             label,
             total,
             skipped,
         } => {
             out.number = transfer;
+            out.items = vec![id.to_string()];
             out.incoming = incoming;
             out.peer = peer;
             out.text = label;
@@ -394,9 +430,27 @@ fn convert(event: Event) -> AppEvent {
             out.number = transfer;
             EventKind::Waiting
         }
-        Event::Reachable(ids) => {
-            out.items = ids.iter().map(ToString::to_string).collect();
+        Event::Reachable(found) => {
+            for (id, by) in found {
+                out.items.push(id.to_string());
+                out.links.push(Link {
+                    medium: medium(by),
+                    address: String::new(),
+                    round_trip_ms: 0.0,
+                    lost_percent: 0.0,
+                });
+            }
             EventKind::Reachable
+        }
+        Event::Link { transfer, link } => {
+            out.number = transfer;
+            out.links.push(Link {
+                medium: medium(link.medium),
+                address: link.address.ip().to_string(),
+                round_trip_ms: link.report.round_trip.as_secs_f64() * 1e3,
+                lost_percent: link.report.lost_percent(),
+            });
+            EventKind::Link
         }
         Event::Paused { transfer, reason } => {
             out.number = transfer;

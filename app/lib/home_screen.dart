@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'connection_info.dart';
 import 'history_screen.dart';
 import 'pair_screen.dart';
 import 'send_sheet.dart';
@@ -321,7 +322,7 @@ class _DeviceTile extends StatelessWidget {
     }
   }
 
-  Widget _name(ThemeData theme) => Row(
+  Widget _name(BuildContext context, ThemeData theme) => Row(
     spacing: 12,
     children: [
       DeviceIcon(reachable: state.reachable.contains(device.id)),
@@ -335,10 +336,17 @@ class _DeviceTile extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleMedium,
             ),
-            Text(
-              presence(state, device),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            Tooltip(
+              message: 'What does this mean?',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(4),
+                onTap: () => showConnectionInfo(context),
+                child: Text(
+                  presence(state, device),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
               ),
             ),
           ],
@@ -374,7 +382,7 @@ class _DeviceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = _name(Theme.of(context));
+    final name = _name(context, Theme.of(context));
     final actions = _actions(context);
     return Card(
       child: Padding(
@@ -403,11 +411,6 @@ class _DeviceTile extends StatelessWidget {
     );
   }
 }
-
-/// Sending may still work if a device is not seen: some networks block
-/// discovery, and a transfer waits until the device appears.
-String presence(AppState state, Device device) =>
-    state.reachable.contains(device.id) ? 'Nearby' : 'Not seen nearby';
 
 class DeviceIcon extends StatelessWidget {
   const DeviceIcon({required this.reachable, super.key});

@@ -244,6 +244,13 @@ All available IP paths are tried at once and share one encrypted connection.
 - Class 2 is started only when no class 1 path exists, since it can interrupt the device's normal Wi-Fi.
 - iroh does the path handling. Its custom selector is an unstable feature, so v1 uses the built-in policy and observes it through the stable path events. **[verify, Phase 4]** that the built-in policy prefers direct paths over relay and moves during a transfer.
 
+**Shown to the user.** Once a second, a running transfer reports the path in use: the other device's address, the round trip, and what this device uses for it. A change of path changes only the label.
+
+- Wi-Fi and cable are read from this device's own network interfaces (`netdev`). Cable is only said for physical hardware, since virtual adapters look the same. Anything else, or more than one possibility, is shown as "local network". The other device may use something else, which is not known here.
+- Loss is shown only to the sender, since a receiver cannot know what did not arrive.
+- "Connected" is shown only during a transfer. Nothing is sent to find any of this out.
+- The Wi-Fi band is not shown, since desktop systems do not report it reliably. Addresses are only for the screen and are not logged.
+
 ### 6.5 Networks that block UDP
 
 The connection to the relay runs over HTTPS, so transfers still work, more slowly.

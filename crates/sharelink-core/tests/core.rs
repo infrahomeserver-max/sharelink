@@ -1,4 +1,4 @@
-use sharelink_core::{HistoryEntry, Settings, Store, send_until_done};
+use sharelink_core::{ConnectionNews, HistoryEntry, Settings, Store, send_until_done};
 use sharelink_net::{
     Connection, DiscoveryKey, Error, Inbound, Node, OnProgress, PairedDevice, SecretKey,
     SourceFile, receive, refuse_unpaired,
@@ -173,8 +173,10 @@ async fn sending_continues_by_itself_after_losing_the_connection() {
     let ((a, _), (b, addrs)) = (node().await, node().await);
     let retries = AtomicU32::new(0);
 
-    let retry = |_: &Error| {
-        retries.fetch_add(1, Ordering::Relaxed);
+    let retry = |news: ConnectionNews| {
+        if let ConnectionNews::Lost(_) = news {
+            retries.fetch_add(1, Ordering::Relaxed);
+        }
     };
     let never = Notify::new();
     let sender = send_until_done(&a, b.id(), &addrs, &files, quiet(), retry, &never);
@@ -208,7 +210,7 @@ async fn an_unpaired_sender_is_refused_and_does_not_retry() {
     fs::write(&path, "a").unwrap();
     let files = [SourceFile::new(&path).unwrap()];
     let ((a, _), (b, addrs)) = (node().await, node().await);
-    let retry = |_: &Error| panic!("must not retry");
+    let retry = must_not_retry;
     let never = Notify::new();
     let sender = send_until_done(&a, b.id(), &addrs, &files, quiet(), retry, &never);
     let receiver = async {
@@ -230,9 +232,13 @@ async fn a_pause_stops_sending_without_retrying() {
     let pause = Notify::new();
     // Given before sending starts, it is kept until sending looks for it.
     pause.notify_one();
-    let retry = |_: &Error| panic!("must not retry");
+    let retry = must_not_retry;
     let sent = send_until_done(&a, b.id(), &addrs, &files, quiet(), retry, &pause).await;
     assert!(matches!(sent, Err(Error::Paused)), "{sent:?}");
+}
+
+fn must_not_retry(news: ConnectionNews) {
+    assert!(!matches!(news, ConnectionNews::Lost(_)), "must not retry");
 }
 
 fn quiet() -> OnProgress {

@@ -13,6 +13,8 @@ getrandom.workspace = true
 iroh.workspace = true
 mdns-sd = { version = "0.23.1", default-features = false, features = ["async"] }
 n0-future.workspace = true
+# Only to tell Wi-Fi from a cable. iroh brings it anyway.
+netdev = { version = "0.48.1", default-features = false }
 sharelink-proto.workspace = true
 sharelink-transfer.workspace = true
 tokio.workspace = true

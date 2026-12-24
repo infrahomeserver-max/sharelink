@@ -2,6 +2,7 @@
 
 mod control;
 mod discovery;
+mod link;
 mod pace;
 mod pair;
 mod receive;
@@ -10,6 +11,7 @@ mod send;
 pub use discovery::DiscoveryKey;
 pub use iroh::endpoint::Connection;
 pub use iroh::{EndpointId, SecretKey};
+pub use link::{Link, Medium, watch_link};
 pub use pair::{
     Invite, Names, OpenInvite, PairRequest, PairedDevice, answer_pairing, pair_by_code,
     pair_by_link, temporary_name,
@@ -173,8 +175,9 @@ impl Node {
         }
     }
 
-    /// Reports which paired devices are on this network, on every change.
-    pub async fn watch_reachable(&self, on_change: impl FnMut(Vec<EndpointId>)) {
+    /// Reports which paired devices are on this network, and what leads to
+    /// them, on every change.
+    pub async fn watch_reachable(&self, on_change: impl FnMut(Vec<(EndpointId, Medium)>)) {
         if let Some(discovery) = &self.discovery {
             discovery.watch_reachable(on_change).await;
         }

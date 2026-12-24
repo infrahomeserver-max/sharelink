@@ -20,6 +20,7 @@ class Transfer {
   Transfer(AppEvent event)
     : number = event.number,
       incoming = event.incoming,
+      peerId = event.items.firstOrNull ?? '',
       peer = event.peer,
       label = event.text,
       total = event.bytes.toInt(),
@@ -27,10 +28,14 @@ class Transfer {
 
   final int number;
   final bool incoming;
+  final String peerId;
   final String peer;
   final String label;
   final int total;
   final int skipped;
+
+  /// How the connection runs. Null while there is none.
+  Link? link;
   int done = 0;
   TransferStatus status = TransferStatus.running;
   String message = '';
@@ -60,6 +65,7 @@ class Transfer {
   /// After an interruption, the old speed says nothing.
   void interrupt(TransferStatus to) {
     status = to;
+    link = null;
     speed = null;
     _measured = null;
   }
@@ -255,7 +261,16 @@ class AppState extends ChangeNotifier {
   List<Device> nearby = const [];
 
   /// IDs of the paired devices that are on this network.
-  Set<String> reachable = const {};
+  Set<String> get reachable => reachableBy.keys.toSet();
+
+  /// The same, with how each of them is reached.
+  Map<String, Link> reachableBy = const {};
+
+  /// The connection of a transfer with this device that is running.
+  Link? linkOf(Device device) => _transfers.values
+      .where((t) => t.peerId == device.id && t.link != null)
+      .firstOrNull
+      ?.link;
 
   /// The oldest question is shown first.
   final List<AppEvent> questions = [];
@@ -334,7 +349,12 @@ class AppState extends ChangeNotifier {
       case EventKind.nearby:
         nearby = event.devices;
       case EventKind.reachable:
-        reachable = event.items.toSet();
+        reachableBy = Map.fromIterables(event.items, event.links);
+      case EventKind.link:
+        // It can still arrive just after the transfer has stopped.
+        if (transfer?.status == TransferStatus.running) {
+          transfer?.link = event.links.firstOrNull;
+        }
       case EventKind.pairQuestion || EventKind.offerQuestion:
         questions.add(event);
       case EventKind.questionClosed:
@@ -400,7 +420,9 @@ class AppState extends ChangeNotifier {
         return;
       }
     }
-    transfer.status = TransferStatus.finished;
+    transfer
+      ..status = TransferStatus.finished
+      ..link = null;
     if (!_disposed) notifyListeners();
   }
 

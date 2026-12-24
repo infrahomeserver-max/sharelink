@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `call`, `convert`, `device`, `open_store`, `parse`, `start_with`
+// These functions are ignored because they are not marked as `pub`: `call`, `convert`, `device`, `medium`, `open_store`, `parse`, `start_with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppSealer`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `from`, `open`, `seal`
 
@@ -94,8 +94,10 @@ class AppEvent {
   /// the network did during a transfer that was sent.
   final String text;
 
-  /// File names of an offer, paths of received files, or device IDs.
+  /// File names of an offer, paths of received files, or device IDs. For a
+  /// transfer that starts, the ID of the other device.
   final List<String> items;
+  final List<Link> links;
 
   /// Files in an offer, or files that were skipped when sending.
   final int count;
@@ -111,6 +113,7 @@ class AppEvent {
     required this.peer,
     required this.text,
     required this.items,
+    required this.links,
     required this.count,
     required this.bytes,
     required this.incoming,
@@ -124,6 +127,7 @@ class AppEvent {
       peer.hashCode ^
       text.hashCode ^
       items.hashCode ^
+      links.hashCode ^
       count.hashCode ^
       bytes.hashCode ^
       incoming.hashCode ^
@@ -139,6 +143,7 @@ class AppEvent {
           peer == other.peer &&
           text == other.text &&
           items == other.items &&
+          links == other.links &&
           count == other.count &&
           bytes == other.bytes &&
           incoming == other.incoming &&
@@ -194,8 +199,13 @@ class Device {
 enum EventKind {
   nearby,
 
-  /// `items` has the IDs of the paired devices on this network.
+  /// `items` has the IDs of the paired devices on this network, and `links`
+  /// how each of them is reached.
   reachable,
+
+  /// `links` has how the connection of a transfer runs. Sent about once a
+  /// second.
+  link,
   pairQuestion,
   offerQuestion,
   questionClosed,
@@ -254,6 +264,52 @@ class HistoryItem {
           total == other.total &&
           peer == other.peer &&
           label == other.label;
+}
+
+/// How another device is reached. Only for the screen: the address must not be
+/// logged.
+class Link {
+  final Medium medium;
+
+  /// Empty if there is no connection yet.
+  final String address;
+  final double roundTripMs;
+
+  /// Counts only what this device sent.
+  final double lostPercent;
+
+  const Link({
+    required this.medium,
+    required this.address,
+    required this.roundTripMs,
+    required this.lostPercent,
+  });
+
+  @override
+  int get hashCode =>
+      medium.hashCode ^
+      address.hashCode ^
+      roundTripMs.hashCode ^
+      lostPercent.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Link &&
+          runtimeType == other.runtimeType &&
+          medium == other.medium &&
+          address == other.address &&
+          roundTripMs == other.roundTripMs &&
+          lostPercent == other.lostPercent;
+}
+
+/// What this device uses to reach another one.
+enum Medium {
+  wifi,
+  cable,
+
+  /// Something else, or not certain.
+  unknown,
 }
 
 /// What the pairing screen shows about this device.

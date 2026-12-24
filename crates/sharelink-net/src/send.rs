@@ -131,7 +131,7 @@ pub struct NetworkReport {
 }
 
 impl NetworkReport {
-    fn new(conn: &Connection) -> Self {
+    pub(crate) fn new(conn: &Connection) -> Self {
         let stats = conn.stats();
         let round_trip = conn.paths().iter().map(|path| path.rtt()).min();
         Self {
@@ -139,6 +139,10 @@ impl NetworkReport {
             packets: stats.sent_packets,
             lost: stats.lost_packets,
         }
+    }
+
+    pub fn lost_percent(&self) -> f64 {
+        self.lost as f64 * 100.0 / self.packets.max(1) as f64
     }
 }
 
@@ -148,7 +152,7 @@ impl Display for NetworkReport {
             f,
             "round trip {:.1} ms, {:.2}% of packets lost",
             self.round_trip.as_secs_f64() * 1e3,
-            self.lost as f64 * 100.0 / self.packets.max(1) as f64
+            self.lost_percent()
         )
     }
 }

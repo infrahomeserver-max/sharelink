@@ -112,8 +112,10 @@ AppEvent event(
   int bytes = 0,
   bool incoming = false,
   List<Device> devices = const [],
+  List<Link> links = const [],
 }) => AppEvent(
   kind: kind,
+  links: links,
   number: number,
   peer: peer,
   text: text,
@@ -122,6 +124,14 @@ AppEvent event(
   bytes: bytes,
   incoming: incoming,
   devices: devices,
+);
+
+/// Without an address, for a device that is only seen.
+Link link(Medium medium, {String address = ''}) => Link(
+  medium: medium,
+  address: address,
+  roundTripMs: 4.25,
+  lostPercent: 0.13,
 );
 
 const phone = Device(id: 'id1', name: 'Phone');
@@ -477,10 +487,71 @@ void main() {
   testWidgets('shows which devices are nearby', (tester) async {
     final engine = await open(tester);
     expect(find.text('Not seen nearby'), findsOneWidget);
-    await emit(tester, engine, event(EventKind.reachable, items: ['id1']));
-    expect(find.text('Nearby'), findsOneWidget);
+    for (final (medium, text) in [
+      (Medium.unknown, 'Nearby'),
+      (Medium.wifi, 'Nearby · Wi-Fi'),
+      (Medium.cable, 'Nearby · cable'),
+    ]) {
+      final seen = event(
+        EventKind.reachable,
+        items: ['id1'],
+        links: [link(medium)],
+      );
+      await emit(tester, engine, seen);
+      expect(find.text(text), findsOneWidget);
+    }
     await emit(tester, engine, event(EventKind.reachable));
     expect(find.text('Not seen nearby'), findsOneWidget);
+    await tester.tap(find.text('Not seen nearby'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('on another network'), findsOneWidget);
+  });
+
+  testWidgets('shows how a transfer is connected, also when that changes', (
+    tester,
+  ) async {
+    const twin = Device(id: 'id2', name: 'Phone');
+    final engine = await open(tester, paired: [phone, twin]);
+    Future<void> connected(int number, Medium medium, String address) => emit(
+      tester,
+      engine,
+      event(
+        EventKind.link,
+        number: number,
+        links: [link(medium, address: address)],
+      ),
+    );
+    for (final incoming in [false, true]) {
+      final started = event(
+        EventKind.started,
+        number: incoming ? 2 : 1,
+        peer: 'Phone',
+        items: ['id1'],
+        bytes: 1000,
+        incoming: incoming,
+      );
+      await emit(tester, engine, started);
+    }
+    await connected(1, Medium.wifi, '192.168.1.20');
+    expect(find.text('via Wi-Fi · 4.3 ms · 0.1% lost'), findsOneWidget);
+    expect(find.text('Connected · direct, 192.168.1.20'), findsOneWidget);
+    expect(find.text('Not seen nearby'), findsOneWidget, reason: 'the twin');
+
+    // The path changes, and the transfer goes on.
+    await emit(tester, engine, event(EventKind.progress, number: 1, bytes: 9));
+    await connected(1, Medium.cable, '192.168.1.21');
+    expect(find.text('via cable · 4.3 ms · 0.1% lost'), findsOneWidget);
+    expect(find.text('9 B of 1.0 kB'), findsOneWidget);
+
+    // A receiver does not know the loss.
+    await connected(2, Medium.unknown, '192.168.1.20');
+    expect(find.text('via local network · 4.3 ms'), findsOneWidget);
+
+    await emit(tester, engine, event(EventKind.finished, number: 1));
+    await emit(tester, engine, event(EventKind.waiting, number: 2));
+    await connected(2, Medium.wifi, '192.168.1.20');
+    expect(find.textContaining('via '), findsNothing);
+    expect(find.textContaining('Connected'), findsNothing);
   });
 
   testWidgets('sends to several devices at once', (tester) async {

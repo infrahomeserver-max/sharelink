@@ -15,7 +15,9 @@ pub use sharelink_transfer::cleanup::Removed;
 pub use store::{Settings, Store, device_name};
 pub use unsent::Unsent;
 
-use sharelink_net::{EndpointId, Error, NetworkReport, Node, OnProgress, Result, SourceFile, send};
+use sharelink_net::{
+    EndpointId, Error, Link, NetworkReport, Node, OnProgress, Result, SourceFile, send, watch_link,
+};
 use sharelink_transfer::cleanup::{KEEP, find_old};
 use std::net::SocketAddr;
 use std::path::Path;
@@ -34,16 +36,23 @@ pub fn remove_old_transfers(folder: &Path) -> Removed {
     find_old(folder, KEEP).remove()
 }
 
-/// Sends files, and reconnects and resumes if the connection is lost.
-/// `on_retry` is told why each time. A notice on `pause` stops with
-/// `Error::Paused`, and tells the other device.
+/// What happens to the connection while files are sent.
+pub enum ConnectionNews<'a> {
+    /// It was lost, or could not be made. It is tried again.
+    Lost(&'a Error),
+    /// How it runs, about once a second.
+    Runs(Link),
+}
+
+/// Sends files, and reconnects and resumes if the connection is lost. A notice
+/// on `pause` stops with `Error::Paused`, and tells the other device.
 pub async fn send_until_done(
     node: &Node,
     to: EndpointId,
     addrs: &[SocketAddr],
     files: &[SourceFile],
     on_progress: OnProgress,
-    on_retry: impl Fn(&Error),
+    on_news: impl Fn(ConnectionNews),
     pause: &Notify,
 ) -> Result<NetworkReport> {
     let mut deadline = Instant::now() + GIVE_UP_AFTER;
@@ -67,6 +76,9 @@ pub async fn send_until_done(
                 tokio::pin!(sending);
                 tokio::select! {
                     result = &mut sending => result,
+                    never = watch_link(&conn, |link| on_news(ConnectionNews::Runs(link))) => {
+                        match never {}
+                    }
                     () = pause.notified() => {
                         // Before `sending` is dropped, which would cancel.
                         sharelink_net::pause(&conn);
@@ -87,7 +99,7 @@ pub async fn send_until_done(
         if node.is_closed() || Instant::now() >= deadline {
             return Err(e);
         }
-        on_retry(&e);
+        on_news(ConnectionNews::Lost(&e));
         tokio::select! {
             () = tokio::time::sleep(wait) => {}
             // No need to wait longer once it is back.

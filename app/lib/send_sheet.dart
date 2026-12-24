@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'connection_info.dart';
 import 'home_screen.dart';
 
 /// Asks which devices to send to, and then for the files, unless another app
