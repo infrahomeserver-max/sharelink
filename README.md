@@ -24,7 +24,34 @@ Sharelink runs on **Linux, Windows, macOS and Android**. There is an app for all
 
 ## Download
 
-Install Sharelink on **both** devices. Pick the file for each one:
+Install Sharelink on **both** devices. On Linux, macOS and Windows, one command installs the newest release for your user, without administrator rights. On Android, [install the APK](#android).
+
+**Linux and macOS**, in a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.sh | sh
+```
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.ps1 | iex
+```
+
+**Command-line tool instead of the app**, on Linux and macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.sh | sh -s -- --cli
+```
+
+- **They need a release.** Until the first one is published, the scripts say that there is none. Use a [build from CI](#download-by-hand) until then.
+- **They check the download** against the release's `SHA256SUMS`, and stop if it does not match. This finds damaged and swapped files. It cannot prove who made them, because the builds are not signed yet.
+- **Windows and macOS do not show their usual warning** about unsigned programs for files that a script downloads. If you want to see it, download by hand.
+- **You can read them first:** [install.sh](install.sh) and [install.ps1](install.ps1). They are new, and have not been tried on a real Mac or Windows computer yet.
+
+### Download by hand
+
+Pick the file for each device:
 
 | Your system | App | Command-line tool |
 |---|---|---|
@@ -37,7 +64,7 @@ Install Sharelink on **both** devices. Pick the file for each one:
 
 **If there is no release, or you want the newest build:**
 
-1. Sign in to GitHub and open the [Actions](https://github.com/infrahomeserver-max/sharelink/actions) tab.
+1. Sign in to GitHub, which it requires for these files, and open the [Actions](https://github.com/infrahomeserver-max/sharelink/actions) tab. Any free account works.
 2. Choose the newest run of **CI** on `main` with a green tick.
 3. Under **Artifacts**, download the entry for your system, such as `sharelink-app-linux` or `sharelink-android`. Builds are kept for 30 days.
 4. GitHub wraps every artifact in a zip. Unpack that once to get the file named in the table.
@@ -61,7 +88,7 @@ Get-FileHash .\sharelink-app-windows.zip -Algorithm SHA256
 
 ## Install
 
-The commands expect the file in your Downloads folder.
+These are the steps by hand, for a file in your Downloads folder. After the one-line command you can skip them, but the notes on system versions, firewalls and permissions still apply.
 
 ### Linux
 
@@ -188,7 +215,7 @@ cd ~\Downloads
 
 ### Update
 
-Sharelink does not check for new versions. Close it, download the new file, and then:
+Sharelink does not check for new versions. If you used the one-line command, close Sharelink and run the command again. By hand, close it, download the new file, and then:
 
 | System | What to do |
 |---|---|
@@ -204,11 +231,11 @@ On Linux, Windows and macOS, your paired devices and settings are kept.
 | System | Remove the app | Its data, if you want that gone too |
 |---|---|---|
 | Linux | `rm -r ~/.local/opt/sharelink-app` and `rm ~/.local/share/applications/sharelink.desktop` | `~/.local/share/sharelink` |
-| Windows | Delete the `sharelink-app` folder | `%LOCALAPPDATA%\sharelink` |
-| macOS | Move `sharelink_app` from Applications to the Trash | `~/Library/Application Support/sharelink` |
+| Windows | Delete the `sharelink-app` folder. The one-line command puts it in `%LOCALAPPDATA%\Programs`, and adds Sharelink to the Start menu: right-click it there, choose **Open file location** and delete the shortcut | `%LOCALAPPDATA%\sharelink` |
+| macOS | Move `sharelink_app` from Applications to the Trash. If it is not there, look in the Applications folder inside your home folder | `~/Library/Application Support/sharelink` |
 | Android | Uninstall it like any app | Removed with the app |
 
-The command-line tool is the single file `sharelink`. Files you received are never deleted. Also remove the device on every device it was paired with.
+The command-line tool is the single file `sharelink`, in `~/.local/bin` if you followed this page. Files you received are never deleted. Also remove the device on every device it was paired with.
 
 ## First transfer
 
@@ -310,7 +337,7 @@ The design and threat model are in the [specification](docs/SPEC.md).
 ## Known limits
 
 - Both devices must be on the same local network. Sending over the internet is not possible.
-- There are no installers, signed builds or automatic updates yet.
+- There are no signed builds, installer packages or automatic updates yet.
 - There are no builds for ARM computers with Linux or Windows, for 32-bit phones, or for iPhones.
 - An Android phone copies files before sending and after receiving, so it needs free space for a second copy.
 - Partly received files that get nothing new for 7 days are deleted. Sending them again starts over.
@@ -359,7 +386,7 @@ CI then builds and tests everything again, and puts the builds on the Releases p
 
 ## Plans
 
-Next are trials on real devices, transfers over a phone hotspot, and proper installers. See the [plan](docs/PLAN.md).
+Next are trials on real devices, transfers over a phone hotspot, and signed installer packages. See the [plan](docs/PLAN.md).
 
 ## License
 
