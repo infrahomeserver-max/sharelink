@@ -59,7 +59,6 @@ jobs:
         include:
           - { os: ubuntu-24.04, name: linux, file: sharelink-linux.tar.gz }
           - { os: windows-2025, name: windows, file: target/release/sharelink.exe }
-          - { os: macos-26, name: macos, file: sharelink-macos.tar.gz }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -225,7 +224,6 @@ jobs:
         include:
           - { os: ubuntu-24.04, name: linux, file: sharelink-app-linux.tar.gz }
           - { os: windows-2025, name: windows, file: sharelink-app-windows.zip }
-          - { os: macos-26, name: macos, file: sharelink-app-macos.zip }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -259,7 +257,7 @@ jobs:
       - name: Build
         run: flutter build ${{ matrix.name }} --release --no-pub
       - name: Check that it has its version
-        run: bash ../scripts/build-version.sh check build/${{ matrix.name == 'linux' && 'linux/x64/release/bundle' || matrix.name == 'windows' && 'windows/x64/runner/Release' || 'macos/Build/Products/Release/sharelink_app.app' }}
+        run: bash ../scripts/build-version.sh check build/${{ matrix.name == 'linux' && 'linux/x64/release/bundle' || 'windows/x64/runner/Release' }}
       - name: Pack for Linux
         if: matrix.name == 'linux'
         run: |
@@ -271,11 +269,6 @@ jobs:
         run: |
           mv build/windows/x64/runner/Release sharelink-app
           7z a -bso0 "../$FILE" sharelink-app
-        env: { FILE: "${{ matrix.file }}" }
-      # A normal zip program would break the links inside the app.
-      - name: Pack for macOS
-        if: matrix.name == 'macos'
-        run: ditto -c -k --keepParent build/macos/Build/Products/Release/sharelink_app.app "../$FILE"
         env: { FILE: "${{ matrix.file }}" }
       # This is v7.0.2.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -290,14 +283,83 @@ jobs:
       - name: Start the app on Windows
         if: matrix.name == 'windows'
         run: bash ../scripts/desktop-smoke.sh sharelink-app/sharelink_app.exe
-      - name: Start the app on macOS
-        if: matrix.name == 'macos'
-        run: bash ../scripts/desktop-smoke.sh build/macos/Build/Products/Release/sharelink_app.app/Contents/MacOS/sharelink_app
+
+  # Everything for macOS in one job. GitHub often has no Mac free, and each job needs its own.
+  # It then cancels the job after 15 minutes, without any steps. timeout-minutes cannot shorten
+  # that, since it starts to count only on a machine.
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      FLUTTER_VERSION: 3.50.3
+      FLUTTER_COMMIT: 493b58a7f990b9f69491a0116208c713946ece77
+      APP: build/macos/Build/Products/Release/sharelink_app.app
+    steps:
+      # This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set the version
+        run: bash scripts/build-version.sh
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+          rustup default stable
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Build the test program
+        run: cargo build --release --locked -p sharelink-cli
+      - name: Check that it has its version
+        run: bash scripts/build-version.sh check target/release/sharelink
+      # Artifacts lose the permission to run, so the program is packed first.
+      - name: Pack
+        run: tar -czf sharelink-macos.tar.gz -C target/release sharelink
+      # This is v7.0.2.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sharelink-macos
+          path: sharelink-macos.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+      - name: Get packages
+        working-directory: app
+        run: flutter pub get --enforce-lockfile
+      # The Rust core is built by hook/build.dart, with the version in its rust-toolchain.toml.
+      - name: Build the app
+        working-directory: app
+        run: flutter build macos --release --no-pub
+      - name: Check that the app has its version
+        working-directory: app
+        run: bash ../scripts/build-version.sh check "$APP"
+      # A normal zip program would break the links inside the app.
+      - name: Pack the app
+        working-directory: app
+        run: ditto -c -k --keepParent "$APP" ../sharelink-app-macos.zip
+      # This is v7.0.2.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sharelink-app-macos
+          path: sharelink-app-macos.zip
+          if-no-files-found: error
+          retention-days: 30
+      - name: Start the app
+        working-directory: app
+        run: bash ../scripts/desktop-smoke.sh "$APP/Contents/MacOS/sharelink_app"
 
   # For a tag or a manual run, and only if everything above passed. Publishes nothing.
   package:
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
-    needs: [dependencies, test, android, desktop]
+    needs: [dependencies, test, android, desktop, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
