@@ -103,6 +103,7 @@ Acceptance:
 - [ ] auto: if either user declines, neither device stores the other.
 - [ ] auto: a used or expired QR secret is refused.
 - [ ] device: captured mDNS records contain no fixed identifier across two time windows.
+- [ ] device **[HW]**: a phone and a Linux laptop on one Wi-Fi both show a green dot. The phone shows another app for 5 minutes, and the laptop loses it. Within seconds of returning to Sharelink on the phone, both show it again.
 - [ ] The pairing code gets a separate security review before Phase 3.
 
 ## Phase 3: resume

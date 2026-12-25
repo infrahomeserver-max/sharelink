@@ -67,4 +67,5 @@ Small decisions made without asking, one line each.
 - 2026-12-25: `ci.yml` stays the only workflow, so a release runs the same jobs as every push. A manual run also packs the files, which tests all of a release except signing and publishing.
 - 2026-12-25: `scripts/bump-version.sh` does not commit, so that the diff is read first. It changes `Cargo.lock` too, and takes only the next patch, or the current version if the changelog does not list it yet.
 - 2026-12-25 (approved by the owner): On Android, a new start of the app ends an unfinished one in the same process, which otherwise keeps the lock on the device key forever. There is no time limit instead, since it could fail on slow phones.
+- 2026-12-25: Devices announce themselves every 45 seconds and ask about once a minute, instead of only at changes. Otherwise a phone that comes back to the app stays unseen for up to 15 minutes, although it sees the others. This costs a few small packets a minute.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.

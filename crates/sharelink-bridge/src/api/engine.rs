@@ -256,6 +256,11 @@ impl AppEngine {
         self.engine.last_seen().into_iter().map(seen).collect()
     }
 
+    /// Looks for devices on this network at once, and shows this one to them.
+    pub async fn refresh(&self) {
+        self.engine.refresh();
+    }
+
     pub async fn unpair(&self, id: String) -> Result<(), String> {
         self.engine.unpair(parse(&id)?)
     }

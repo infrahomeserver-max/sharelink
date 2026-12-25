@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import 'src/rust/api/engine.dart';
 
@@ -117,6 +117,9 @@ class AppState extends ChangeNotifier {
   }) {
     if (showTransferring != null) addListener(_updateBackground);
     _events = engine.events().listen(_handle);
+    // While it is hidden, Android lets the app hear no other devices, so they
+    // may have forgotten this one.
+    _visible = AppLifecycleListener(onShow: () => unawaited(engine.refresh()));
     // Files that an earlier run did not get to. If this fails, the next
     // start tries again.
     unawaited(publish?.call(const []).catchError((_) {}));
@@ -125,6 +128,7 @@ class AppState extends ChangeNotifier {
   }
 
   final AppEngine engine;
+  late final AppLifecycleListener _visible;
 
   /// The user's choice. The system's own setting counts too.
   late final reduceAnimations = ValueNotifier(
@@ -470,6 +474,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _waiting?.cancel();
+    _visible.dispose();
     unawaited(_events.cancel());
     reduceAnimations.dispose();
     super.dispose();

@@ -12,7 +12,7 @@ use crate::pair::{clean_name, random};
 use crate::{EndpointId, Error, Medium, PairedDevice, Result};
 use iroh::address_lookup::{self, AddressLookup, Item};
 use iroh::endpoint_info::EndpointInfo;
-use mdns_sd::{ResolvedService, ScopedIp, ServiceDaemon, ServiceEvent, ServiceInfo};
+use mdns_sd::{Receiver, ResolvedService, ScopedIp, ServiceDaemon, ServiceEvent, ServiceInfo};
 use n0_future::boxed::BoxStream;
 use n0_future::stream;
 use std::collections::{BTreeMap, BTreeSet};
@@ -96,7 +96,10 @@ struct Shared {
     sockets: Vec<SocketAddr>,
     daemon: ServiceDaemon,
     announced: Mutex<Announced>,
+    /// The record has to be built anew.
     changed: Notify,
+    announce_again: Notify,
+    ask_again: Notify,
     seen: watch::Sender<BTreeMap<String, Record>>,
 }
 
@@ -118,9 +121,53 @@ impl Drop for Tasks {
     }
 }
 
+/// How often things happen again without a reason.
+#[derive(Debug, Clone, Copy)]
+struct Pace {
+    /// Checked often, since timers stand still while a computer sleeps.
+    check: Duration,
+    /// Twice before others forget a record, in case one is lost.
+    announce: Duration,
+    /// `mdns-sd` waits twice as long after each question, up to an hour. From
+    /// the start, that is about a minute between questions at most.
+    ask: Duration,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            check: Duration::from_secs(10),
+            announce: Duration::from_secs(45),
+            ask: Duration::from_secs(120),
+        }
+    }
+}
+
+/// Uses the clock on the wall, which goes on during sleep. If it was set back,
+/// too often is better than never.
+fn due(last: SystemTime, now: SystemTime, every: Duration) -> bool {
+    now.duration_since(last).is_ok_and(|t| t >= every) || now < last
+}
+
 impl Discovery {
     pub fn start(me: EndpointId, sockets: Vec<SocketAddr>) -> Result<Self> {
         let daemon = ServiceDaemon::new().map_err(Error::connection)?;
+        Self::start_with(me, sockets, daemon, Pace::default())
+    }
+
+    /// Announces this device and asks for others at once. For when the user
+    /// asks, or when the app was not able to listen for a while.
+    pub fn refresh(&self) {
+        self.shared.announce_again.notify_one();
+        self.shared.ask_again.notify_one();
+    }
+
+    fn start_with(
+        me: EndpointId,
+        sockets: Vec<SocketAddr>,
+        daemon: ServiceDaemon,
+        pace: Pace,
+    ) -> Result<Self> {
         let events = daemon.browse(SERVICE).map_err(Error::connection)?;
         let shared = Arc::new(Shared {
             me,
@@ -128,17 +175,12 @@ impl Discovery {
             daemon: daemon.clone(),
             announced: Mutex::default(),
             changed: Notify::new(),
+            announce_again: Notify::new(),
+            ask_again: Notify::new(),
             seen: watch::Sender::default(),
         });
-        let listen = tokio::spawn({
-            let shared = shared.clone();
-            async move {
-                while let Ok(event) = events.recv_async().await {
-                    shared.saw(event);
-                }
-            }
-        });
-        let announce = tokio::spawn(announce(shared.clone()));
+        let listen = tokio::spawn(listen(shared.clone(), events, pace));
+        let announce = tokio::spawn(announce(shared.clone(), pace));
         let tasks = Tasks(daemon, [listen.abort_handle(), announce.abort_handle()]);
         Ok(Self {
             shared,
@@ -244,27 +286,78 @@ fn nearby(seen: &BTreeMap<String, Record>, me: EndpointId) -> Vec<PairedDevice> 
 
 /// Keeps the record up to date. Its random name changes with the tags, since
 /// it would connect them otherwise.
-async fn announce(shared: Arc<Shared>) {
-    let mut current: Option<String> = None;
+///
+/// The same record is announced again after a while: others forget it after 2
+/// minutes, and may not have heard this device answer.
+async fn announce(shared: Arc<Shared>, pace: Pace) {
+    let mut current: Option<ServiceInfo> = None;
     loop {
-        if let Some(name) = current.take() {
-            let _ = shared.daemon.unregister(&name);
+        if let Some(info) = current.take() {
+            let _ = shared.daemon.unregister(info.get_fullname());
         }
         let window = window_now();
         let info = record(&lock(&shared.announced), shared.me, &shared.sockets, window);
-        if let Ok(Some(info)) = info {
-            let name = info.get_fullname().to_owned();
-            if shared.daemon.register(info).is_ok() {
-                current = Some(name);
+        if let Ok(Some(info)) = info
+            && shared.daemon.register(info.clone()).is_ok()
+        {
+            current = Some(info);
+        }
+        let mut last = SystemTime::now();
+        while window_now() == window {
+            let asked = tokio::select! {
+                () = tokio::time::sleep(pace.check) => false,
+                () = shared.announce_again.notified() => true,
+                () = shared.changed.notified() => break,
+            };
+            let now = SystemTime::now();
+            if asked || due(last, now, pace.announce) {
+                if let Some(info) = &current {
+                    let _ = shared.daemon.register(info.clone());
+                }
+                last = now;
             }
         }
-        // Checked often, since timers stand still while a computer sleeps.
-        while window_now() == window {
-            let check = tokio::time::sleep(Duration::from_secs(10));
-            tokio::select! {
-                () = check => {}
-                () = shared.changed.notified() => break,
+    }
+}
+
+/// Notes what others announce, and asks for it again after a while.
+async fn listen(shared: Arc<Shared>, mut events: Receiver<ServiceEvent>, pace: Pace) {
+    let mut last = SystemTime::now();
+    loop {
+        let asked = tokio::select! {
+            event = events.recv_async() => match event {
+                // Goes on below, so that many events cannot hold up the question.
+                Ok(event) => {
+                    shared.saw(event);
+                    false
+                }
+                // It fell too far behind, or discovery has ended.
+                Err(_) => true,
+            },
+            () = tokio::time::sleep(pace.check) => false,
+            () = shared.ask_again.notified() => true,
+        };
+        let now = SystemTime::now();
+        if !asked && !due(last, now, pace.ask) {
+            continue;
+        }
+        last = now;
+        // Starting anew is the only way to make the library ask at once.
+        match shared.daemon.browse(SERVICE) {
+            Ok(new) => {
+                // What it had already reported, such as devices that left. It
+                // ends once the library has switched to the new receiver.
+                let old = std::mem::replace(&mut events, new);
+                let rest = async {
+                    while let Ok(event) = old.recv_async().await {
+                        shared.saw(event);
+                    }
+                };
+                let _ = tokio::time::timeout(Duration::from_secs(5), rest).await;
             }
+            Err(mdns_sd::Error::DaemonShutdown) => return,
+            // Too busy. Not at once, which would keep it busy.
+            Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
         }
     }
 }
@@ -587,6 +680,114 @@ mod tests {
         for bad in ["", "0", &good[1..], &good.replace('0', "g"), &odd] {
             assert!(parse_tags(bad).is_empty(), "{bad}");
         }
+    }
+
+    /// A computer whose next question is far away: it hears announcements, but
+    /// asks for nothing.
+    fn listener(port: u16) -> (ServiceDaemon, mdns_sd::Receiver<ServiceEvent>) {
+        let daemon = ServiceDaemon::new_with_port(port).unwrap();
+        daemon.accept_unsolicited(true).unwrap();
+        let events = daemon.browse_cache(SERVICE).unwrap();
+        (daemon, events)
+    }
+
+    /// Waits until the listener hears this device. False if the time is up.
+    async fn hears(
+        events: &mdns_sd::Receiver<ServiceEvent>,
+        key: &DiscoveryKey,
+        from: EndpointId,
+        limit: Duration,
+    ) -> bool {
+        let heard = async {
+            while let Ok(event) = events.recv_async().await {
+                let ServiceEvent::ServiceResolved(service) = event else {
+                    continue;
+                };
+                let tags = parse(&service).map(|r| r.tags).unwrap_or_default();
+                let now = window_now();
+                if [now - 1, now]
+                    .iter()
+                    .any(|w| tags.contains(&key.tag(from, *w)))
+                {
+                    return true;
+                }
+            }
+            false
+        };
+        tokio::time::timeout(limit, heard).await.unwrap_or(false)
+    }
+
+    /// A device that announced itself 8 seconds ago, so that a new listener has
+    /// missed it. It asks after 0, 1, 3, 7 and 15 seconds, and hears and answers
+    /// its own questions, so it is quiet now for almost 7 seconds.
+    ///
+    /// Each test needs a port of its own. Questions from another test would make
+    /// the device answer too.
+    async fn announced_before(port: u16, pace: Pace) -> (Discovery, EndpointId, DiscoveryKey) {
+        let (me, peer) = (id(), peers(1).remove(0));
+        let sockets = vec!["0.0.0.0:4000".parse().unwrap()];
+        let daemon = ServiceDaemon::new_with_port(port).unwrap();
+        let discovery = Discovery::start_with(me, sockets, daemon, pace).unwrap();
+        let device = PairedDevice {
+            id: peer.0,
+            name: "peer".into(),
+            key: Some(peer.1.clone()),
+        };
+        discovery.set_paired(&[device]);
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        (discovery, me, peer.1)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs multicast")]
+    async fn a_device_that_comes_back_is_heard_without_being_asked() {
+        let (phone, me, key) = announced_before(5401, Pace::default()).await;
+        let (_laptop, events) = listener(5401);
+        let quiet = Duration::from_secs(1);
+        assert!(!hears(&events, &key, me, quiet).await, "heard too soon");
+        phone.refresh();
+        let limit = Duration::from_secs(4);
+        assert!(hears(&events, &key, me, limit).await, "not heard");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs multicast")]
+    async fn a_device_is_announced_again_and_again() {
+        let pace = Pace {
+            check: Duration::from_millis(200),
+            announce: Duration::from_secs(3),
+            ..Pace::default()
+        };
+        let (_phone, me, key) = announced_before(5402, pace).await;
+        let (_laptop, events) = listener(5402);
+        let limit = Duration::from_secs(5);
+        assert!(hears(&events, &key, me, limit).await, "not heard");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs multicast")]
+    async fn looking_again_asks_at_once() {
+        let (laptop, ..) = announced_before(5403, Pace::default()).await;
+        let asked = || async {
+            let counts = laptop.shared.daemon.get_metrics().unwrap();
+            let counts = counts.recv_async().await.unwrap();
+            counts.get("browse").copied().unwrap_or(0)
+        };
+        let before = asked().await;
+        assert_eq!(before, 4);
+        laptop.refresh();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        // On its own, it would ask again only in 6 seconds.
+        assert!(asked().await > before, "did not ask");
+    }
+
+    #[test]
+    fn a_changed_clock_does_not_stop_the_announcements() {
+        let now = SystemTime::now();
+        let every = Duration::from_secs(45);
+        assert!(!due(now, now + Duration::from_secs(44), every));
+        assert!(due(now, now + Duration::from_secs(45), every));
+        assert!(due(now, now - Duration::from_secs(3600), every));
     }
 
     #[test]

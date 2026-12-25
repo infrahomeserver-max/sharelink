@@ -4,6 +4,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+- Devices see each other again soon after a phone returns to Sharelink. Before, the phone could show a computer as nearby while the computer showed "Not seen nearby", for up to 15 minutes.
+
 ## 0.1.2 (2026-12-25)
 
 - Android: 0.1.1 can hang on the first start on some Android devices. This is fixed in 0.1.2.

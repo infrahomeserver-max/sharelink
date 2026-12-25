@@ -59,6 +59,9 @@ class FakeEngine implements AppEngine {
       calls.add('resume $transfer');
 
   @override
+  Future<void> refresh() async => calls.add('refresh');
+
+  @override
   Future<void> unpair({required String id}) async {
     calls.add('unpair $id');
     paired = [];
@@ -726,6 +729,27 @@ void main() {
       await emit(tester, engine, event(EventKind.reachable));
       expect(find.text(text), findsOneWidget);
     }
+  });
+
+  testWidgets('looks for devices when the app is shown again', (tester) async {
+    final engine = await open(tester);
+    // What Android reports when the user changes to another app and back.
+    const away = [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ];
+    away.forEach(tester.binding.handleAppLifecycleStateChanged);
+    await tester.pump();
+    expect(engine.calls, isEmpty);
+    const back = [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ];
+    back.forEach(tester.binding.handleAppLifecycleStateChanged);
+    await tester.pump();
+    expect(engine.calls, ['refresh']);
   });
 
   testWidgets('shows which devices are nearby', (tester) async {

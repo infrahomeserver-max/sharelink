@@ -191,6 +191,14 @@ impl Node {
         }
     }
 
+    /// Looks for other devices, and shows this one to them, at once instead of
+    /// at the next regular time.
+    pub fn refresh(&self) {
+        if let Some(discovery) = &self.discovery {
+            discovery.refresh();
+        }
+    }
+
     /// Reports the nearby devices that are ready to pair, on every change.
     pub async fn watch_nearby(&self, on_change: impl FnMut(Vec<PairedDevice>)) {
         if let Some(discovery) = &self.discovery {

@@ -610,6 +610,12 @@ impl Engine {
         lock(&self.0.seen).last.clone()
     }
 
+    /// Looks for devices on this network at once. Call it when the app was not
+    /// able to listen for a while, as on a phone that showed another app.
+    pub fn refresh(&self) {
+        self.0.node.refresh();
+    }
+
     /// Closes all connections. Unfinished transfers can be resumed later.
     pub async fn stop(&self) {
         let present = lock(&self.0.seen).present.clone();

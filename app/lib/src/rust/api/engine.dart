@@ -44,6 +44,9 @@ abstract class AppEngine implements RustOpaqueInterface {
 
   Future<void> pause({required int transfer});
 
+  /// Looks for devices on this network at once, and shows this one to them.
+  Future<void> refresh();
+
   /// Only for transfers this device sends.
   Future<void> resume({required int transfer});
 
