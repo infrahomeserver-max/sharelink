@@ -47,7 +47,7 @@ class QrCamera(private val activity: Activity) {
             val facts = manager.getCameraCharacteristics(id)
             sensor = facts[CameraCharacteristics.SENSOR_ORIENTATION] ?: 0
             val sizes = facts[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]
-                ?.getOutputSizes(ImageFormat.YUV_420_888).orEmpty()
+                ?.getOutputSizes(ImageFormat.YUV_420_888)?.toList().orEmpty()
             val size = choose(sizes) ?: throw IOException("the camera has no suitable format")
             val reader = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
             pictures = reader
@@ -60,7 +60,7 @@ class QrCamera(private val activity: Activity) {
     }
 
     /** Enough for a dense code, and small enough to read several in a second. */
-    private fun choose(sizes: Array<Size>): Size? {
+    private fun choose(sizes: List<Size>): Size? {
         val area = { size: Size -> size.width * size.height }
         val small = sizes.filter { it.width <= 1280 && it.height <= 960 }
         return small.maxByOrNull(area) ?: sizes.filter { it.width <= 2000 && it.height <= 2000 }.minByOrNull(area)
