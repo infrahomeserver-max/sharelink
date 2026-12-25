@@ -1,0 +1,23 @@
+# Temporary: measures how long GitHub takes to give a Mac, for each label. It uses no code or
+# secrets of this repo, and is removed once CI uses the best label.
+name: Mac probe
+
+on:
+  schedule:
+    - cron: "13,43 * * * *"
+  push:
+    branches: [main]
+    paths: [".github/workflows/macos-probe.yml"]
+
+permissions: {}
+
+jobs:
+  wait:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 2
+    steps:
+      - run: sw_vers -productVersion
