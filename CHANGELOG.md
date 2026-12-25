@@ -13,6 +13,14 @@ What changed for users, newest version first. New entries go under "Unreleased",
 - Settings has a "Diagnostics" view, which helps to find out why a device is not seen.
 - Android: when the system replaces the app's screen, for example after a change of the theme, files sent to the phone no longer end up waiting for an answer that no screen asks for.
 
+Not tested on real devices yet, only automatically:
+
+- Scanning a QR code with a phone's camera. The Android emulator shows a test picture, not a real code.
+- "Connect by address" between two devices, on a network where they do not find each other.
+- Devices seeing each other again after a phone returns to Sharelink, and looking for devices again.
+- "Check now" and "Download" of the update check on Windows, macOS and Android.
+- From earlier versions, on Android: transfers with the screen off, sharing files from other apps, and sending folders.
+
 ## 0.1.2 (2026-12-25)
 
 - Android: 0.1.1 can hang on the first start on some Android devices. This is fixed in 0.1.2.
