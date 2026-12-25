@@ -226,5 +226,14 @@ if ! camera_on; then
 fi
 adb shell input keyevent BACK
 expect "Nearby devices" "and can be left"
-if camera_on; then echo "FAIL  the camera stays on"; exit 1; fi
-echo "PASS  the camera is off afterwards"
+# The app closes it when the screen is left. Android then needs a moment to stop it.
+left=$(date +%s%N)
+until ! camera_on; do
+  if [ $((($(date +%s%N) - left) / 1000000)) -gt 5000 ]; then
+    echo "FAIL  the camera stays on"
+    adb shell dumpsys media.camera | head -60
+    exit 1
+  fi
+  sleep 0.1
+done
+echo "PASS  the camera is off afterwards, seen after $((($(date +%s%N) - left) / 1000000)) ms"

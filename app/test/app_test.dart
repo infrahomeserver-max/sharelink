@@ -606,7 +606,12 @@ void main() {
     await openPairing(tester);
     await openScanner(tester);
     await tester.tap(find.byType(BackButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(find.byType(ScanScreen), findsOneWidget, reason: 'still moving');
+    expect(camera.calls, ['open', 'close'], reason: 'at once');
     await tester.pumpAndSettle();
+    // Not again, since the scanner could be open again by now.
     expect(camera.calls, ['open', 'close']);
     // A picture that was on its way.
     camera.see(6);

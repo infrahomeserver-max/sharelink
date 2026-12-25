@@ -50,6 +50,8 @@ class _ScanScreenState extends State<ScanScreen> {
   int _quarterTurns = 0;
   bool _drawing = false;
   bool _otherCode = false;
+  bool _watched = false;
+  bool _closed = false;
   String? _error;
 
   @override
@@ -58,9 +60,27 @@ class _ScanScreenState extends State<ScanScreen> {
     unawaited(_scan());
   }
 
+  /// Not only in [dispose], which waits until the screen has moved away. Until
+  /// then, the camera would stay on, and the scanner can be opened again.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_watched) return;
+    _watched = true;
+    final left = ModalRoute.of(context)?.popped;
+    if (left != null) unawaited(left.then((_) => _close()));
+  }
+
+  /// Only once, or it would close the camera of a scanner opened after this.
+  void _close() {
+    if (_closed) return;
+    _closed = true;
+    unawaited(widget.camera.close().catchError((_) {}));
+  }
+
   @override
   void dispose() {
-    unawaited(widget.camera.close().catchError((_) {}));
+    _close();
     _shown?.dispose();
     super.dispose();
   }
@@ -68,9 +88,9 @@ class _ScanScreenState extends State<ScanScreen> {
   Future<void> _scan() async {
     try {
       await widget.camera.open();
-      while (mounted) {
+      while (!_closed) {
         final picture = await widget.camera.next();
-        if (!mounted) return;
+        if (_closed) return;
         // The app was hidden, or another one took the camera.
         if (picture == null) return _leave(null);
         _show(picture);
@@ -79,12 +99,12 @@ class _ScanScreenState extends State<ScanScreen> {
           width: picture.width,
           height: picture.height,
         );
-        if (!mounted) return;
+        if (_closed) return;
         if (code.link.isNotEmpty) return _leave(code.link);
         if (code.found && !_otherCode) setState(() => _otherCode = true);
       }
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (!_closed) setState(() => _error = '$e');
     }
   }
 
