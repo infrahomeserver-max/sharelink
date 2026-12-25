@@ -4,6 +4,7 @@ use sharelink_net::{
     SecretKey, SourceFile, receive, refuse_unpaired,
 };
 use std::fs;
+use std::future::ready;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -133,13 +134,17 @@ fn settings_are_kept_and_checked() {
         name: "Büro PC".into(),
         folder: dir.0.join("with space"),
         reduce_animations: true,
+        lan_access: true,
     };
+    let default = store.settings().unwrap();
+    assert!(!default.lan_access, "opens nothing unless asked to");
     store.save_settings(&settings).unwrap();
     assert_eq!(store.settings().unwrap(), settings);
-    // As written by versions that did not have the last setting.
+    // As written by versions that did not have the last settings.
     fs::write(dir.0.join("settings"), "name\tOld\nfolder\t/in\n").unwrap();
     let old = store.settings().unwrap();
     assert_eq!((old.name.as_str(), old.reduce_animations), ("Old", false));
+    assert!(!old.lan_access);
     for bad in ["", "  ", "\u{202e}\n"] {
         settings.name = bad.into();
         assert!(store.save_settings(&settings).is_err());
@@ -150,6 +155,23 @@ fn settings_are_kept_and_checked() {
     let saved = store.settings().unwrap();
     assert_eq!(saved.name, "afolder/etc");
     assert_eq!(saved.folder, settings.folder);
+}
+
+#[test]
+fn a_typed_address_is_kept_until_the_device_is_removed() {
+    let dir = TempDir::new();
+    let store = Store::open(&dir.0).unwrap();
+    let (phone, laptop) = (device("phone"), device("laptop"));
+    store.add(phone.clone()).unwrap();
+    store.add(laptop.clone()).unwrap();
+    let addr = "192.168.1.20:29417".parse().unwrap();
+    store.set_address(phone.id, Some(addr)).unwrap();
+    store.set_address(laptop.id, Some(addr)).unwrap();
+    assert_eq!(store.addresses().get(&phone.id), Some(&addr));
+    store.remove(phone.id).unwrap();
+    assert_eq!(store.addresses().keys().collect::<Vec<_>>(), [&laptop.id]);
+    store.start_over().unwrap();
+    assert!(store.addresses().is_empty());
 }
 
 #[test]
@@ -277,7 +299,8 @@ async fn sending_continues_by_itself_after_losing_the_connection() {
                 }
             };
             let never = Notify::new();
-            send_until_done(&a, to, &addrs, &files, hold, retry, &never).await
+            let addrs = || ready(addrs.to_vec());
+            send_until_done(&a, to, addrs, &files, hold, retry, &never).await
         })
     };
     let receiver = async {
@@ -313,7 +336,8 @@ async fn an_unpaired_sender_is_refused_and_does_not_retry() {
     let ((a, _), (b, addrs)) = (node().await, node().await);
     let retry = must_not_retry;
     let never = Notify::new();
-    let sender = send_until_done(&a, b.id(), &addrs, &files, quiet(), retry, &never);
+    let addrs = || ready(addrs.to_vec());
+    let sender = send_until_done(&a, b.id(), addrs, &files, quiet(), retry, &never);
     let receiver = async {
         let conn = accept(&b).await;
         refuse_unpaired(&conn);
@@ -334,7 +358,8 @@ async fn a_pause_stops_sending_without_retrying() {
     // Given before sending starts, it is kept until sending looks for it.
     pause.notify_one();
     let retry = must_not_retry;
-    let sent = send_until_done(&a, b.id(), &addrs, &files, quiet(), retry, &pause).await;
+    let addrs = || ready(addrs.to_vec());
+    let sent = send_until_done(&a, b.id(), addrs, &files, quiet(), retry, &pause).await;
     assert!(matches!(sent, Err(Error::Paused)), "{sent:?}");
 }
 

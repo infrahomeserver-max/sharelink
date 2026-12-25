@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'about.dart';
 import 'app_state.dart';
 import 'diagnostics_screen.dart';
+import 'lan.dart';
 import 'src/rust/api/engine.dart';
 import 'updates.dart';
 
@@ -20,6 +21,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late final _name = TextEditingController(text: _saved.name);
   late String _folder = _saved.folder;
   late bool _reduceAnimations = _saved.reduceAnimations;
+  late bool _lanAccess = _saved.lanAccess;
   late final bool _savedUpdates = widget.state.updates?.automatic ?? false;
   late bool _automaticUpdates = _savedUpdates;
   String? _error;
@@ -40,6 +42,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
       name: _name.text.trim(),
       folder: _folder,
       reduceAnimations: _reduceAnimations,
+      lanAccess: _lanAccess,
     );
     try {
       await widget.state.saveSettings(settings);
@@ -103,6 +106,11 @@ class _SettingsDialogState extends State<SettingsDialog> {
               ),
               value: _reduceAnimations,
               onChanged: (on) => setState(() => _reduceAnimations = on),
+            ),
+            LanSettings(
+              state: widget.state,
+              enabled: _lanAccess,
+              onEnabled: (on) => setState(() => _lanAccess = on),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,

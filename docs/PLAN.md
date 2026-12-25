@@ -108,6 +108,7 @@ Acceptance:
 - [ ] device: captured mDNS records contain no fixed identifier across two time windows.
 - [ ] device **[HW]**: a phone and a Linux laptop on one Wi-Fi both show a green dot. The phone shows another app for 5 minutes, and the laptop loses it. Within seconds of returning to Sharelink on the phone, both show it again.
 - [ ] device **[HW]**: with a green dot on both, the phone's Wi-Fi is turned off. After the refresh button on the laptop, the dot is gone within about 10 seconds. With Wi-Fi on again, pulling the list down on the phone brings both dots back within seconds. A device that is still there never loses its dot.
+- [ ] device **[HW]**: two paired devices on a network that blocks mDNS, or with UDP port 5353 blocked by a firewall, do not see each other. With "Connect by address" on for both and restarted, the address from one device's Settings, typed into the details on the other, gets "answers there", and a file arrives. On Android, the port also works after the theme was changed while Sharelink was open.
 - [ ] The pairing code gets a separate security review before Phase 3.
 
 ## Phase 3: resume

@@ -38,6 +38,8 @@ abstract class AppEngine implements RustOpaqueInterface {
 
   String id();
 
+  Future<LanInfo> lan();
+
   /// When devices were last on this network. Those never seen are left out.
   List<LastSeen> lastSeen();
 
@@ -64,7 +66,13 @@ abstract class AppEngine implements RustOpaqueInterface {
   /// Only for transfers this device sends.
   Future<void> resume({required int transfer});
 
+  /// The address typed in for a paired device. Empty if there is none.
+  Future<String> savedAddress({required String id});
+
   Future<int> send({required String to, required List<String> paths});
+
+  /// An empty address removes it.
+  Future<void> setAddress({required String id, required String address});
 
   /// Turns the automatic check on or off. The user has then been told.
   Future<void> setAutomaticUpdates({required bool enabled});
@@ -103,6 +111,9 @@ abstract class AppEngine implements RustOpaqueInterface {
   );
 
   Future<void> stop();
+
+  /// Fails unless the device answers at its saved address.
+  Future<void> tryAddress({required String id});
 
   Future<void> unpair({required String id});
 
@@ -195,15 +206,23 @@ class AppSettings {
   final String folder;
   final bool reduceAnimations;
 
+  /// Connect to paired devices by address too. The fixed port that this needs
+  /// is used from the next start on.
+  final bool lanAccess;
+
   const AppSettings({
     required this.name,
     required this.folder,
     required this.reduceAnimations,
+    required this.lanAccess,
   });
 
   @override
   int get hashCode =>
-      name.hashCode ^ folder.hashCode ^ reduceAnimations.hashCode;
+      name.hashCode ^
+      folder.hashCode ^
+      reduceAnimations.hashCode ^
+      lanAccess.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -212,7 +231,8 @@ class AppSettings {
           runtimeType == other.runtimeType &&
           name == other.name &&
           folder == other.folder &&
-          reduceAnimations == other.reduceAnimations;
+          reduceAnimations == other.reduceAnimations &&
+          lanAccess == other.lanAccess;
 }
 
 class Device {
@@ -386,6 +406,40 @@ class HistoryItem {
           peerId == other.peerId &&
           label == other.label &&
           path == other.path;
+}
+
+/// How other devices can reach this one by address.
+class LanInfo {
+  /// The fixed port is in use.
+  final bool active;
+  final int port;
+
+  /// Why it is not, although it should be. Empty if all is well.
+  final String problem;
+
+  /// With the port. Empty unless active.
+  final List<String> addresses;
+
+  const LanInfo({
+    required this.active,
+    required this.port,
+    required this.problem,
+    required this.addresses,
+  });
+
+  @override
+  int get hashCode =>
+      active.hashCode ^ port.hashCode ^ problem.hashCode ^ addresses.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LanInfo &&
+          runtimeType == other.runtimeType &&
+          active == other.active &&
+          port == other.port &&
+          problem == other.problem &&
+          addresses == other.addresses;
 }
 
 class LastSeen {

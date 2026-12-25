@@ -2,7 +2,7 @@
 
 use sharelink_net::{
     About, Connection, Error, Inbound, IncomingOffer, Node, OnProgress, Platform, SecretKey,
-    SourceFile, receive, send,
+    SourceFile, answers_at, receive, send,
 };
 use sharelink_proto::{
     Accept, Body, ChunkHeader, FileDone, FileEnd, FileEntry, Hello, ManifestPart, Offer, Want,
@@ -68,6 +68,33 @@ async fn link(from: &Node, to: &Node) -> (Connection, Connection) {
         Inbound::Transfer(conn) => (out.unwrap(), conn),
         Inbound::Pairing(_) => panic!("expected a transfer"),
     }
+}
+
+/// Another device can have the address by now. Checking it must not disturb
+/// connections to the right one, as `connect` would.
+#[tokio::test]
+async fn an_address_is_checked_without_disturbing_connections() {
+    let (a, b, other) = (node().await, node().await, node().await);
+    for listening in [b.clone(), other.clone()] {
+        tokio::spawn(async move {
+            while let Some(attempt) = listening.accept().await {
+                tokio::spawn(async move {
+                    if let Ok(Inbound::Transfer(conn)) = attempt.finish().await {
+                        conn.closed().await;
+                    }
+                });
+            }
+        });
+    }
+    let (right, wrong) = (address(&b), address(&other));
+    assert!(answers_at(b.id(), right).await);
+    for _ in 0..20 {
+        assert!(!answers_at(b.id(), wrong).await);
+        let conn = a.connect(b.id(), &[right]).await.unwrap();
+        conn.close(0_u32.into(), b"");
+    }
+    b.close().await;
+    assert!(!answers_at(b.id(), right).await);
 }
 
 async fn yes(_: IncomingOffer) -> bool {

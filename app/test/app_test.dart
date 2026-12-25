@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/device_info.dart';
+import 'package:sharelink_app/help_screen.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/pair_screen.dart';
 import 'package:sharelink_app/progress.dart';
@@ -213,14 +214,55 @@ class FakeEngine implements AppEngine {
   @override
   Future<void> openPage({required String url}) async => calls.add('open $url');
 
-  @override
-  AppSettings settings() =>
-      const AppSettings(name: 'Desk', folder: '/in', reduceAnimations: false);
+  bool lanAccess = false;
 
   @override
-  Future<void> setSettings({required AppSettings settings}) async => calls.add(
-    'settings ${settings.name} ${settings.folder} ${settings.reduceAnimations}',
+  AppSettings settings() => AppSettings(
+    name: 'Desk',
+    folder: '/in',
+    reduceAnimations: false,
+    lanAccess: lanAccess,
   );
+
+  @override
+  Future<void> setSettings({required AppSettings settings}) async {
+    lanAccess = settings.lanAccess;
+    calls.add(
+      'settings ${settings.name} ${settings.folder} '
+      '${settings.reduceAnimations}${lanAccess ? ' lan' : ''}',
+    );
+  }
+
+  LanInfo lanInfo = const LanInfo(
+    active: false,
+    port: 29417,
+    problem: '',
+    addresses: [],
+  );
+
+  @override
+  Future<LanInfo> lan() async => lanInfo;
+
+  String address = '';
+
+  /// Why the device does not answer at its address.
+  String? silent;
+
+  @override
+  Future<String> savedAddress({required String id}) async => address;
+
+  @override
+  Future<void> setAddress({required String id, required String address}) async {
+    if (address == 'nonsense') throw 'this is not an address';
+    calls.add('address $id $address');
+    this.address = address.isEmpty ? '' : '$address:29417';
+  }
+
+  @override
+  Future<void> tryAddress({required String id}) async {
+    calls.add('try $id');
+    if (silent case final silent?) throw silent;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -722,6 +764,8 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Office ');
+    // The list scrolls to the field.
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Choose another folder'));
     await tester.pump();
     await tester.tap(find.text('Choose another folder'));
@@ -736,6 +780,165 @@ void main() {
     expect(engine.calls, ['settings Office /new true']);
     final context = tester.element(find.text('Devices'));
     expect(MediaQuery.disableAnimationsOf(context), true, reason: 'at once');
+  });
+
+  Future<void> openSettings(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> switchLan(WidgetTester tester) async {
+    await tester.ensureVisible(find.text('Connect by address'));
+    await tester.pump();
+    await tester.tap(find.text('Connect by address'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('connecting by address is off until it is saved', (tester) async {
+    final engine = await open(tester);
+    await openSettings(tester);
+    expect(find.textContaining('29417'), findsNothing);
+    await switchLan(tester);
+    // Says what it opens before the user saves it.
+    expect(find.textContaining('UDP port 29417'), findsOneWidget);
+    expect(find.textContaining('Only paired devices'), findsOneWidget);
+    expect(find.textContaining('after a restart'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, isEmpty);
+
+    await openSettings(tester);
+    await switchLan(tester);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['settings Desk /in false lan']);
+  });
+
+  testWidgets('shows the address of this device for copying', (tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    final engine = await open(tester);
+    engine
+      ..lanAccess = true
+      ..lanInfo = const LanInfo(
+        active: true,
+        port: 29417,
+        problem: '',
+        addresses: ['192.168.1.20:29417'],
+      );
+    await openSettings(tester);
+    expect(find.text('192.168.1.20:29417'), findsOneWidget);
+    expect(find.textContaining('after a restart'), findsNothing);
+    final copy = find.byTooltip('Copy 192.168.1.20:29417');
+    await tester.ensureVisible(copy);
+    await tester.pump();
+    await tester.tap(copy);
+    await tester.pump();
+    expect(copied, '192.168.1.20:29417');
+
+    // The port stays open until the restart.
+    await switchLan(tester);
+    expect(find.textContaining('after a restart'), findsOneWidget);
+  });
+
+  testWidgets('says why this device has no address', (tester) async {
+    final engine = await open(tester);
+    engine
+      ..lanAccess = true
+      ..lanInfo = const LanInfo(
+        active: false,
+        port: 29417,
+        problem: 'UDP port 29417 cannot be used',
+        addresses: [],
+      );
+    await openSettings(tester);
+    expect(find.textContaining('cannot be used'), findsOneWidget);
+  });
+
+  Future<void> openDetails(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('More for Phone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('takes the address of a paired device, and tries it', (
+    tester,
+  ) async {
+    final engine = await open(tester);
+    await openDetails(tester);
+    expect(find.text('Save and try'), findsNothing, reason: 'it is off');
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    engine.lanAccess = true;
+    await openDetails(tester);
+    Future<void> save(String address) async {
+      await tester.enterText(find.byType(TextField), address);
+      await tester.ensureVisible(find.text('Save and try'));
+      await tester.pump();
+      await tester.tap(find.text('Save and try'));
+      await tester.pumpAndSettle();
+    }
+
+    await save('nonsense');
+    expect(find.text('this is not an address'), findsOneWidget);
+    expect(engine.calls, isEmpty);
+
+    await save('10.0.0.7');
+    expect(engine.calls, ['address id1 10.0.0.7', 'try id1']);
+    expect(find.text('Saved. Phone answers there.'), findsOneWidget);
+    // As it was understood, with the port.
+    expect(find.text('10.0.0.7:29417'), findsOneWidget);
+
+    engine.silent = 'the device does not answer at this address';
+    await save('10.0.0.8');
+    expect(find.textContaining('Saved, but the device'), findsOneWidget);
+
+    engine.calls.clear();
+    await save('');
+    expect(engine.calls, ['address id1 '], reason: 'nothing to try');
+    expect(find.text('Address removed'), findsOneWidget);
+  });
+
+  testWidgets('helps when a device is not seen', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final engine = await open(tester, paired: []);
+    await tester.ensureVisible(find.text('Pair a device'));
+    await tester.pumpAndSettle();
+    await openPairing(tester);
+    await tester.ensureVisible(find.byType(HelpButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(HelpButton));
+    await tester.pumpAndSettle();
+    for (final title in [
+      'Are both on the same network?',
+      'Does a firewall block it?',
+      'Does the Wi-Fi keep devices apart?',
+      'Pair with the code or link',
+      'Connect by address',
+      'Show diagnostics',
+    ]) {
+      await tester.scrollUntilVisible(
+        find.text(title),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+    }
+    // It only explains, and changes nothing.
+    expect(engine.calls, ['begin']);
   });
 
   testWidgets('progress glides, at most 30 times a second', (tester) async {

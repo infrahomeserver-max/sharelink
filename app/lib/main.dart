@@ -79,6 +79,7 @@ Future<AppState> _startOnAndroid(StartAttempt attempt) async {
       name: files.deviceName,
       folder: files.receiveFolder,
       reduceAnimations: false,
+      lanAccess: false,
     );
     await engine.setSettings(settings: settings);
   }

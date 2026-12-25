@@ -27,18 +27,25 @@ pub use send::{NetworkReport, SourceFile, send};
 pub use version::{VERSION, VERSION_TEXT};
 
 use discovery::Discovery;
-use iroh::endpoint::{ConnectionError, QuicTransportConfig, presets};
+use iroh::endpoint::{BindOpts, ConnectionError, QuicTransportConfig, presets};
 use iroh::{Endpoint, EndpointAddr, RelayMode, TransportAddr};
 use sharelink_proto::{ALPN_PAIR, ALPN_TRANSFER, Body, FormatError, Removed};
 use std::fmt::Display;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+
+/// The UDP port of a device that can be reached by address. Not one that systems
+/// give to programs at random, and not in use by a known one.
+pub const LAN_PORT: u16 = 29417;
 
 /// Chunks read, sent or received at the same time.
 const IN_FLIGHT: usize = 8;
 
 const TELL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Long enough for a phone whose Wi-Fi sleeps between packets.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Codes given when closing a connection on purpose.
 const CLOSE_FAILED: u64 = 1;
@@ -134,7 +141,10 @@ pub fn transport_config() -> QuicTransportConfig {
 /// This device on the network.
 #[derive(Clone)]
 pub struct Node {
-    endpoint: Endpoint,
+    id: EndpointId,
+    /// None once closed. Its ports stay in use as long as any copy of it
+    /// exists, and copies of a node can outlive it.
+    endpoint: Arc<Mutex<Option<Endpoint>>>,
     discovery: Option<Discovery>,
     name: Arc<Mutex<String>>,
 }
@@ -143,14 +153,28 @@ impl Node {
     /// Starts listening. Uses no relay, no lookup server and no port mapping,
     /// so nothing outside the local network is contacted.
     pub async fn start(key: SecretKey, mdns: bool) -> Result<Self> {
-        let endpoint = Endpoint::builder(presets::Minimal)
+        Self::start_on(key, mdns, 0).await
+    }
+
+    /// Like `start`, on a fixed UDP port. Fails if the port is in use. 0 means
+    /// any free port.
+    pub async fn start_on(key: SecretKey, mdns: bool, port: u16) -> Result<Self> {
+        let mut endpoint = Endpoint::builder(presets::Minimal)
             .secret_key(key)
             .relay_mode(RelayMode::Disabled)
             .transport_config(transport_config())
-            .alpns(vec![ALPN_TRANSFER.to_vec()])
-            .bind()
-            .await
-            .map_err(Error::connection)?;
+            .alpns(vec![ALPN_TRANSFER.to_vec()]);
+        if port != 0 {
+            // As without a port, IPv6 may be missing.
+            let optional = BindOpts::default().set_is_required(false);
+            endpoint = endpoint
+                .clear_ip_transports()
+                .bind_addr((Ipv4Addr::UNSPECIFIED, port))
+                .map_err(Error::connection)?
+                .bind_addr_with_opts((Ipv6Addr::UNSPECIFIED, port), optional)
+                .map_err(Error::connection)?;
+        }
+        let endpoint = endpoint.bind().await.map_err(Error::connection)?;
         // Without a network there is nothing to find, which is no reason to fail.
         let discovery = mdns
             .then(|| Discovery::start(endpoint.id(), endpoint.bound_sockets()))
@@ -160,10 +184,16 @@ impl Node {
             lookup.add(discovery.lookup());
         }
         Ok(Self {
-            endpoint,
+            id: endpoint.id(),
+            endpoint: Arc::new(Mutex::new(Some(endpoint))),
             discovery,
             name: Arc::default(),
         })
+    }
+
+    fn endpoint(&self) -> Option<Endpoint> {
+        let endpoint = self.endpoint.lock().unwrap_or_else(PoisonError::into_inner);
+        endpoint.clone()
     }
 
     /// Sets the name that paired devices are told with every transfer. Until
@@ -238,17 +268,20 @@ impl Node {
     }
 
     pub fn id(&self) -> EndpointId {
-        self.endpoint.id()
+        self.id
     }
 
-    /// Local addresses this device listens on.
+    /// Local addresses this device listens on. None once this node is closed.
     pub fn sockets(&self) -> Vec<SocketAddr> {
-        self.endpoint.bound_sockets()
+        self.endpoint()
+            .map(|e| e.bound_sockets())
+            .unwrap_or_default()
     }
 
     /// Addresses other devices on the local network can use.
     pub fn addresses(&self) -> Vec<SocketAddr> {
-        self.endpoint.addr().ip_addrs().copied().collect()
+        let addr = self.endpoint().map(|e| e.addr());
+        addr.iter().flat_map(|a| a.ip_addrs()).copied().collect()
     }
 
     /// Allows or refuses pairing requests. Refused until this is called.
@@ -257,7 +290,9 @@ impl Node {
         if allow {
             alpns.push(ALPN_PAIR.to_vec());
         }
-        self.endpoint.set_alpns(alpns);
+        if let Some(endpoint) = self.endpoint() {
+            endpoint.set_alpns(alpns);
+        }
     }
 
     /// Connects to a device to send files. Its key is checked during the
@@ -284,7 +319,10 @@ impl Node {
         let target = addrs
             .iter()
             .fold(EndpointAddr::new(peer), |t, addr| t.with_ip_addr(*addr));
-        self.endpoint
+        let endpoint = self
+            .endpoint()
+            .ok_or_else(|| Error::connection("Sharelink has stopped here"))?;
+        endpoint
             .connect(target, alpn)
             .await
             .map_err(Error::connection)
@@ -292,20 +330,41 @@ impl Node {
 
     /// Waits for a connection attempt. Returns `None` once this node is closed.
     pub async fn accept(&self) -> Option<Attempt> {
-        Some(Attempt(self.endpoint.accept().await?))
+        Some(Attempt(self.endpoint()?.accept().await?))
     }
 
     pub fn is_closed(&self) -> bool {
-        self.endpoint.is_closed()
+        self.endpoint().is_none_or(|e| e.is_closed())
     }
 
-    /// Closes all connections. Transfers in progress save their state.
+    /// Closes all connections. Transfers in progress save their state. The
+    /// ports are free again soon afterwards.
     pub async fn close(&self) {
         if let Some(discovery) = &self.discovery {
             discovery.stop();
         }
-        self.endpoint.close().await;
+        if let Some(endpoint) = self.endpoint() {
+            endpoint.close().await;
+        }
+        *self.endpoint.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
+}
+
+/// Whether this very device answers at an address, which can belong to another
+/// one by now. Check a doubtful address with this before giving it to `connect`:
+/// if another device answers there first, the attempt fails, even if there are
+/// better addresses. iroh 1.7.0 also remembers the address, so later attempts
+/// can fail too.
+///
+/// This uses a key and a port of its own, both only once. The other device sees
+/// a stranger, and refuses it.
+pub async fn answers_at(peer: EndpointId, addr: SocketAddr) -> bool {
+    let Ok(node) = Node::start(SecretKey::generate(), false).await else {
+        return false;
+    };
+    let answer = tokio::time::timeout(PROBE_TIMEOUT, node.connect(peer, &[addr])).await;
+    node.close().await;
+    matches!(answer, Ok(Ok(_)))
 }
 
 /// A connection attempt. Finish it in its own task, so that a slow or hostile

@@ -8,6 +8,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 - You can look for devices again: with a button on computers, and by pulling the list down on Android.
 - Sharelink tells you when there is a new version. It asks GitHub at most once a day, when the app starts, and only after you have seen the notice about it. GitHub sees your IP address and the time, but nothing about your device. You can turn this off, or check yourself in Settings. "Download" opens the release page: check the file against the SHA256SUMS there. Sharelink never downloads or installs anything itself.
 - Android: pair by scanning the QR code on the other device. The app asks for the camera only when you choose "Scan QR", and neither stores nor sends what it sees.
+- "Can't see your device?" explains what to check: the network, firewalls, and Wi-Fi that keeps devices apart.
+- For networks where paired devices do not find each other, Settings has the option "Connect by address". It is off unless you turn it on. Sharelink then always uses UDP port 29417, and you can type in the address of a paired device. Only paired devices can connect, as always.
 - Settings has a "Diagnostics" view, which helps to find out why a device is not seen.
 - Android: when the system replaces the app's screen, for example after a change of the theme, files sent to the phone no longer end up waiting for an answer that no screen asks for.
 

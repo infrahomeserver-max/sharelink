@@ -4,6 +4,7 @@
 mod engine;
 mod history;
 mod key;
+mod lan;
 mod scan;
 mod show;
 mod store;
@@ -13,6 +14,7 @@ mod update;
 pub use engine::{Engine, Event, OwnInvite};
 pub use history::HistoryEntry;
 pub use key::KeyError;
+pub use lan::Lan;
 pub use scan::{Scanned, read_code};
 pub use sharelink_seal::Sealer;
 pub use sharelink_transfer::cleanup::Removed;
@@ -54,11 +56,12 @@ pub enum ConnectionNews<'a> {
 }
 
 /// Sends files, and reconnects and resumes if the connection is lost. A notice
-/// on `pause` stops with `Error::Paused`, and tells the other device.
-pub async fn send_until_done(
+/// on `pause` stops with `Error::Paused`, and tells the other device. `addrs` is
+/// asked for addresses before each attempt.
+pub async fn send_until_done<Addrs: Future<Output = Vec<SocketAddr>>>(
     node: &Node,
     to: EndpointId,
-    addrs: &[SocketAddr],
+    addrs: impl Fn() -> Addrs,
     files: &[SourceFile],
     on_progress: OnProgress,
     on_news: impl Fn(ConnectionNews),
@@ -75,8 +78,9 @@ pub async fn send_until_done(
                 on_progress(p);
             })
         };
+        let connect = async { node.connect(to, &addrs().await).await };
         let conn = tokio::select! {
-            conn = node.connect(to, addrs) => conn,
+            conn = connect => conn,
             () = pause.notified() => return Err(Error::Paused),
         };
         let result = match conn {

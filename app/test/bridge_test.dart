@@ -76,14 +76,26 @@ void main() {
       name: 'Büro',
       folder: folder.path,
       reduceAnimations: true,
+      lanAccess: true,
     );
+    expect(engine.settings().lanAccess, false, reason: 'off by default');
     await engine.setSettings(settings: settings);
     expect(engine.settings().name, 'Büro');
     expect(engine.settings().reduceAnimations, true);
+    expect(engine.settings().lanAccess, true);
+    // Only from the next start on.
+    final lan = await engine.lan();
+    expect((lan.active, lan.port, lan.addresses.length), (false, 29417, 0));
+    expect(await engine.savedAddress(id: engine.id()), '');
+    await expectLater(
+      engine.setAddress(id: engine.id(), address: '192.168.1.20'),
+      throwsA(contains('not paired')),
+    );
     const missing = AppSettings(
       name: 'x',
       folder: '/does/not/exist',
       reduceAnimations: false,
+      lanAccess: false,
     );
     await expectLater(
       engine.setSettings(settings: missing),

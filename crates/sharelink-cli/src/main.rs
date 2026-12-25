@@ -321,7 +321,8 @@ async fn send_paths(
         ConnectionNews::Runs(_) => {}
     };
     let never = tokio::sync::Notify::new();
-    let sent = send_until_done(node, to.id, &addrs, &files, progress(), news, &never).await;
+    let addrs = || std::future::ready(addrs.clone());
+    let sent = send_until_done(node, to.id, addrs, &files, progress(), news, &never).await;
     if let Err(sharelink_net::Error::Paused) = sent {
         return Err("paused on the other device. Run the same command to continue".into());
     }

@@ -317,7 +317,8 @@ If a transfer stops, run the same command again to continue it.
 
 | Problem | What to do |
 |---|---|
-| The devices do not find each other | Check that both are on the same network, and turn off any VPN. Guest and company Wi-Fi often stops devices from reaching each other |
+| The devices do not find each other | Check that both are on the same network, and turn off any VPN. Guest and company Wi-Fi often stops devices from reaching each other. **Can't see your device?** in the app lists more to check |
+| Paired devices still do not find each other | Turn on **Connect by address** in Settings on both, and restart Sharelink. Settings then shows the device's address. On the other device, choose **Details** in the menu next to this one, type the address in, and choose **Save and try**. Sharelink then always uses UDP port 29417, which you can allow in a firewall. Do not forward it in your router |
 | Linux with a firewall | Sharelink uses UDP on a port that changes, and UDP port 5353 to find devices. For `ufw` in a home network such as 192.168.1.x: `sudo ufw allow proto udp from 192.168.1.0/24` |
 | Windows does not receive | In Windows Security → Firewall & network protection → Allow an app through firewall, allow Sharelink on private networks |
 | macOS finds no devices | Allow Sharelink in System Settings → Privacy & Security → Local Network, then restart it |

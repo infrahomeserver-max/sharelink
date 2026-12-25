@@ -2,6 +2,7 @@
 
 use crate::history::{self, HistoryEntry};
 use crate::key::{self, KeyError};
+use crate::lan;
 use crate::unsent::{self, Unsent};
 use crate::update::{UpdateState, Version};
 use sharelink_net::{
@@ -11,6 +12,7 @@ use sharelink_seal::Sealer;
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -23,6 +25,8 @@ pub struct Settings {
     pub folder: PathBuf,
     /// Show changes at once instead of moving them.
     pub reduce_animations: bool,
+    /// Use a fixed port, and the addresses typed in for paired devices.
+    pub lan_access: bool,
 }
 
 /// What a paired device last said about itself, besides its name.
@@ -117,6 +121,7 @@ impl Store {
         key::remove(&self.folder.join("unsent"))?;
         key::remove(&self.folder.join("seen"))?;
         key::remove(&self.folder.join("about"))?;
+        key::remove(&self.folder.join("addresses"))?;
         key::delete(&self.folder)
     }
 
@@ -137,6 +142,7 @@ impl Store {
             name: get("name").unwrap_or_else(device_name),
             folder: get("folder").map_or_else(downloads_folder, PathBuf::from),
             reduce_animations: get("reduce_animations").as_deref() == Some("yes"),
+            lan_access: get("lan_access").as_deref() == Some("yes"),
         })
     }
 
@@ -150,12 +156,11 @@ impl Store {
             .to_str()
             .filter(|f| !f.contains(['\n', '\r']));
         let folder = folder.ok_or_else(|| invalid("this folder name is not supported"))?;
-        let reduce = if settings.reduce_animations {
-            "yes"
-        } else {
-            "no"
-        };
-        let text = format!("name\t{name}\nfolder\t{folder}\nreduce_animations\t{reduce}\n");
+        let word = |on| if on { "yes" } else { "no" };
+        let (reduce, lan) = (word(settings.reduce_animations), word(settings.lan_access));
+        let text = format!(
+            "name\t{name}\nfolder\t{folder}\nreduce_animations\t{reduce}\nlan_access\t{lan}\n"
+        );
         self.replace("settings", &text)
     }
 
@@ -216,7 +221,27 @@ impl Store {
     pub fn remove(&self, id: EndpointId) -> Result<()> {
         let mut devices = self.devices()?;
         devices.retain(|d| d.id != id);
-        self.save(&devices)
+        self.save(&devices)?;
+        self.set_address(id, None)
+    }
+
+    /// The addresses the user typed in for paired devices.
+    pub fn addresses(&self) -> HashMap<EndpointId, SocketAddr> {
+        let text = fs::read(self.folder.join("addresses")).unwrap_or_default();
+        lan::parse(&String::from_utf8_lossy(&text))
+    }
+
+    /// Keeps the address of a device, or forgets it.
+    pub fn set_address(&self, id: EndpointId, addr: Option<SocketAddr>) -> Result<()> {
+        let mut all = self.addresses();
+        let old = match addr {
+            Some(addr) => all.insert(id, addr),
+            None => all.remove(&id),
+        };
+        if old == addr {
+            return Ok(());
+        }
+        self.replace("addresses", &lan::format(&all))
     }
 
     /// Keeps what a paired device says about itself. What it does not say stays

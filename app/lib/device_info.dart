@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'connection_info.dart';
+import 'help_screen.dart';
+import 'lan.dart';
 import 'src/rust/api/engine.dart';
 
 /// Null for a device that has not said what it runs.
@@ -99,6 +101,10 @@ Future<void> showDeviceDetails(
               'versions of Sharelink do not say which system they run on.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
+          if (state.engine.settings().lanAccess && !device.removedUs)
+            AddressField(state: state, device: device),
+          if (!state.reachable.contains(device.id) && !device.removedUs)
+            HelpButton(state: state),
         ],
       ),
     ),

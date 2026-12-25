@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 
 import 'app_state.dart';
+import 'help_screen.dart';
 import 'refresh.dart';
 import 'scan_screen.dart';
 import 'src/rust/api/engine.dart';
@@ -130,6 +131,10 @@ class _PairScreenState extends State<PairScreen> {
           title: Text('Looking for devices...'),
           subtitle: Text('Both need to be on the same Wi-Fi or network.'),
         ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: HelpButton(state: widget.state),
+      ),
     ];
   }
 

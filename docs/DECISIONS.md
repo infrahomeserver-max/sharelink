@@ -75,4 +75,9 @@ Small decisions made without asking, one line each.
 - 2026-12-25: The update check uses the encryption setup of iroh, since the plain one of `ring` lacks a key exchange that is safe from quantum computers, and rustls advises against it.
 - 2026-12-25 (owner): The app asks for the camera only after a tap on "Scan QR", never at the start, and nothing from the camera is stored or sent.
 - 2026-12-25: The scanner uses Android's own Camera2 instead of CameraX, which would add several libraries for functions that are not needed. Its preview is grey, since only the brightness is passed on.
+- 2026-12-25: "Connect by address" uses UDP port 29417, below the ranges that systems give out at random. It changes at the next start, since moving a running core to another port would end its transfers.
+- 2026-12-25: Typed addresses must be private ones, so that a mistake never contacts the internet. This leaves out the shared range `100.64.0.0/10`, which some VPNs use. Look at it again if users ask.
+- 2026-12-25: A typed address is checked with a connection of its own before each use (SPEC 6.1), since a wrong one can make iroh fail connections to the right device. Addresses from connections made since the start are not checked, as they were right then. Look at it again when iroh tries the next address after a failed key check.
+- 2026-12-25: The command-line tool does not use the option, since it already has `--addr`.
+- 2026-12-25: A closed node lets go of its endpoint. Before, its port stayed in use as long as anything still referred to the old core, so a new core in the same process could not have used the fixed port.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.

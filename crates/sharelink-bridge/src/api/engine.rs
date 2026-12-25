@@ -5,7 +5,7 @@ use crate::running;
 use crate::sealer::AppSealer;
 use flutter_rust_bridge::{DartFnFuture, frb};
 use sharelink_core::{Engine, Event, HistoryEntry, Scanned, Settings, Store};
-use sharelink_net::Platform;
+use sharelink_net::{LAN_PORT, Platform};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -74,6 +74,20 @@ pub struct AppSettings {
     /// Where received files go.
     pub folder: String,
     pub reduce_animations: bool,
+    /// Connect to paired devices by address too. The fixed port that this needs
+    /// is used from the next start on.
+    pub lan_access: bool,
+}
+
+/// How other devices can reach this one by address.
+pub struct LanInfo {
+    /// The fixed port is in use.
+    pub active: bool,
+    pub port: u16,
+    /// Why it is not, although it should be. Empty if all is well.
+    pub problem: String,
+    /// With the port. Empty unless active.
+    pub addresses: Vec<String>,
 }
 
 /// What is known about newer versions.
@@ -433,6 +447,7 @@ impl AppEngine {
             name: settings.name,
             folder: settings.folder.display().to_string(),
             reduce_animations: settings.reduce_animations,
+            lan_access: settings.lan_access,
         }
     }
 
@@ -441,7 +456,34 @@ impl AppEngine {
             name: settings.name,
             folder: settings.folder.into(),
             reduce_animations: settings.reduce_animations,
+            lan_access: settings.lan_access,
         })
+    }
+
+    pub async fn lan(&self) -> LanInfo {
+        let lan = self.engine.lan();
+        LanInfo {
+            active: lan.active,
+            port: LAN_PORT,
+            problem: lan.problem.unwrap_or_default(),
+            addresses: lan.addresses.iter().map(ToString::to_string).collect(),
+        }
+    }
+
+    /// The address typed in for a paired device. Empty if there is none.
+    pub async fn saved_address(&self, id: String) -> Result<String, String> {
+        let addr = self.engine.saved_address(parse(&id)?);
+        Ok(addr.map(|a| a.to_string()).unwrap_or_default())
+    }
+
+    /// An empty address removes it.
+    pub async fn set_address(&self, id: String, address: String) -> Result<(), String> {
+        self.engine.set_address(parse(&id)?, &address)
+    }
+
+    /// Fails unless the device answers at its saved address.
+    pub async fn try_address(&self, id: String) -> Result<(), String> {
+        self.engine.try_address(parse(&id)?).await
     }
 
     pub async fn stop(&self) {

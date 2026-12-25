@@ -178,6 +178,39 @@ void main() {
     engine.sink.add(event(EventKind.nearby, devices: found));
     await tester.pump();
   });
+  _screen('help', _phone, (tester, engine) async {
+    await tester.tap(find.text('Pair a device'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text("Can't see your device?"));
+    await tester.pumpAndSettle();
+  });
+  void lan(FakeEngine engine) => engine
+    ..lanAccess = true
+    ..address = '192.168.1.20'
+    ..lanInfo = const LanInfo(
+      active: true,
+      port: 29417,
+      problem: '',
+      addresses: ['192.168.1.31:29417', '[fd00::1f]:29417'],
+    );
+  _screen('settings-address', _phone, (tester, engine) async {
+    lan(engine);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Diagnostics'));
+    await tester.pumpAndSettle();
+  });
+  _screen('details-address', _phone, (tester, engine) async {
+    lan(engine);
+    await tester.pump();
+    await tester.tap(find.byTooltip('More for Pixel 9'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save and try'));
+    await tester.pumpAndSettle();
+  });
   _screen('code', _phone, (tester, engine) async {
     engine.sink.add(
       event(

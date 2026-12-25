@@ -220,12 +220,19 @@ Unpairing deletes the peer's key locally and ends all transfers with it, in both
 - **Diagnostics:** Settings has a view for finding out why a device is not seen. It shows the network interfaces in use with their addresses, how many records of other devices are known, when the last new or changed one was heard, and when this device last announced itself. The mDNS library does not report a record that is merely repeated, so the view cannot show when that was. It has no keys, codes or paths, and is neither logged nor sent.
 - **Last seen:** the app keeps when each paired device was last nearby, in the file `seen` (one line per device: ID, tab, seconds since 1970), with the same protection as the history. It stays on this device, holds one time per device, and is removed with the pairing at the next change.
 - **Link-local IPv6 addresses** (`fe80::/10`) in a record are ignored by the receiver. iroh 1.7.0 drops the interface they belong to, so connections over them fail, and can make a connection fail that has other addresses too. Devices need IPv4 or another IPv6 address to find each other. The record itself is unchanged.
+- **By address:** for networks where paired devices do not find each other, Settings has the option "Connect by address". It is off by default, and nothing else depends on it.
+  - While it is on, the device listens on UDP port 29417 instead of a random one, from the next start on, so that a firewall can allow it. If another program has that port, a random one is used and Settings says so. Settings shows the device's addresses with the port, for copying.
+  - The user types the address of a paired device into its details. Only IP addresses in private networks are accepted (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, and this computer itself): no names, since looking them up asks a server, and no public addresses. The port is 29417 if none is given.
+  - A connection to the address is the same as any other, with the same encryption and key check. The option lets nobody in: devices that are not paired are refused like before, and pairing by address is not possible. The addresses are used only while the option is on, and only while the device is not found in the normal way.
+  - A router can give the address to another device later. If that one runs Sharelink too, it answers on the same port. The key check refuses it, but iroh 1.7.0 then fails the whole attempt, and remembers the address for later ones: about half of them failed in a test. So each attempt first checks who answers at the address, with a connection of its own that has a key and a port for one use. Only if the right device proves its key there is the address used. The other device sees a stranger and refuses it.
+  - "Save and try" does the same check. The other user does not see this.
+  - The addresses are in the file `addresses` (one line per device: ID, tab, address), with the same protection as the history. They are removed with the pairing, are never logged, and never leave this device. The setting is the line `lan_access` in `settings`; older versions ignore both.
 - **Records are not trusted.** A copied or invented record leads at most to a connection that fails the key check.
 
 **What still allows tracking:**
 
 - iroh puts the ID of the device being connected to in the first packet of a connection, where it can be read. Someone who can capture that traffic learns the ID when a transfer starts. On most home Wi-Fi, other devices cannot see it, but the network's operator can. iroh 1.7.0 has no setting for this.
-- The IP address and port stay the same across windows, while the network and the app do not change.
+- The IP address and port stay the same across windows, while the network and the app do not change. With "Connect by address", the port is always the same, which also shows that Sharelink runs there.
 - While a pairing screen is open, the record shows the fixed device ID.
 
 ### 6.2 Internet rendezvous

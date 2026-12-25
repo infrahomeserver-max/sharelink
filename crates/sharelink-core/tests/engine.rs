@@ -1,7 +1,7 @@
 //! The engine behind the app, with two devices on this computer.
 
 use sharelink_core::{Engine, Event, Settings, Store, Unsent};
-use sharelink_net::{Invite, Platform, VERSION};
+use sharelink_net::{Invite, LAN_PORT, Platform, VERSION};
 use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
@@ -39,11 +39,20 @@ impl Device {
     }
 
     async fn start(name: &str, dir: &std::path::Path) -> (Engine, UnboundedReceiver<Event>) {
+        Self::start_with(name, dir, false).await
+    }
+
+    async fn start_with(
+        name: &str,
+        dir: &std::path::Path,
+        lan_access: bool,
+    ) -> (Engine, UnboundedReceiver<Event>) {
         let store = Store::open(&dir.join("store")).unwrap();
         let settings = Settings {
             name: name.into(),
             folder: dir.join("in"),
             reduce_animations: false,
+            lan_access,
         };
         store.save_settings(&settings).unwrap();
         let key = store.key().unwrap();
@@ -644,6 +653,81 @@ async fn a_device_that_was_off_finds_out_later_that_it_was_removed() {
     assert!(removed_us(&a, &b));
     a.engine.unpair(b.engine.id()).unwrap();
     assert!(a.engine.devices().unwrap().is_empty());
+}
+
+/// The only test that uses the fixed port, since tests run at the same time.
+/// Without mDNS, the devices can reach each other only by a known address.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paired_device_can_be_reached_by_its_typed_address() {
+    let (mut a, mut b) = paired().await;
+    let (to_b, stranger) = (b.engine.id(), Device::new("stranger").await);
+    let normal = b.engine.lan();
+    assert_eq!((normal.active, normal.problem), (false, None));
+    assert_eq!(normal.addresses, []);
+
+    // Twice, since the port must be free again right after a stop.
+    for _ in 0..2 {
+        b.engine.stop().await;
+        (b.engine, b.events) = Device::start_with("phone", &b.dir, true).await;
+        let lan = b.engine.lan();
+        assert_eq!((lan.active, lan.problem), (true, None));
+        assert_eq!(b.address().port(), LAN_PORT);
+        let private = |addr: &SocketAddr| addr.port() == LAN_PORT && !addr.ip().is_loopback();
+        assert!(lan.addresses.iter().all(private), "{:?}", lan.addresses);
+    }
+
+    // A restart forgets the address from pairing. The setting is off here.
+    a.engine.stop().await;
+    (a.engine, a.events) = Device::start("laptop", &a.dir).await;
+    a.engine.set_address(to_b, "127.0.0.1").unwrap();
+    let off = a.engine.try_address(to_b).await.unwrap_err();
+    assert!(off.contains("turned off"), "{off}");
+    let (path, data) = a.file("a", 1000);
+    a.engine.send(to_b, vec![path.clone()]).await.unwrap();
+    let waiting = a.wait(|e| matches!(e, Event::Waiting { .. }).then_some(()));
+    waiting.await;
+
+    // The port is taken by the other one, which must not stop this one.
+    a.engine.stop().await;
+    (a.engine, a.events) = Device::start_with("laptop", &a.dir, true).await;
+    let lan = a.engine.lan();
+    assert!(!lan.active && lan.addresses.is_empty());
+    assert!(lan.problem.unwrap().contains("29417"));
+    let transfer = a.wait(paused).await;
+    a.engine.cancel(transfer);
+    a.wait(failed).await;
+
+    a.engine.try_address(to_b).await.unwrap();
+    a.engine.send(to_b, vec![path]).await.unwrap();
+    let question = b.wait(|e| {
+        let news = matches!(e, Event::DevicesChanged);
+        assert!(news || offer(e).is_some(), "the try was noticed: {e:?}");
+        offer(e)
+    });
+    let question = question.await;
+    b.engine.answer(question, true);
+    let (_, paths) = b.wait(finished).await;
+    assert!(fs::read(&paths[0]).unwrap() == data);
+    a.wait(finished).await;
+
+    // An address does not make a device paired, and leads to no other device.
+    let id = stranger.engine.id();
+    assert!(a.engine.set_address(id, "127.0.0.1").is_err());
+    let port = stranger.address().port();
+    let wrong = format!("127.0.0.1:{port}");
+    a.engine.set_address(to_b, &wrong).unwrap();
+    let wrong = a.engine.try_address(to_b).await.unwrap_err();
+    assert!(wrong.contains("does not answer"), "{wrong}");
+    assert!(a.engine.set_address(to_b, "8.8.8.8").is_err());
+    a.engine.set_address(to_b, "").unwrap();
+    assert_eq!(a.engine.saved_address(to_b), None);
+
+    // The fixed port refuses a device that is no longer paired.
+    a.engine.set_address(to_b, "127.0.0.1").unwrap();
+    b.engine.unpair(a.engine.id()).unwrap();
+    let path = a.file("b", 10).0;
+    a.engine.send(to_b, vec![path]).await.unwrap();
+    assert!(a.wait(failed).await.contains("removed this one"));
 }
 
 /// A list that cannot be read says nothing about who is paired.

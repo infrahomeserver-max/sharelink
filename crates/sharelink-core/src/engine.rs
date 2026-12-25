@@ -1,15 +1,17 @@
 //! Everything the app does, without any screens. The app calls methods, and
 //! shows the events it receives.
 
+use crate::lan::{Lan, is_private, parse_address};
 use crate::{
     ConnectionNews, DeviceInfo, HistoryEntry, Removed, Settings, Store, Unsent, Updates,
     remove_old_transfers, send_until_done, update,
 };
 use sharelink_net::{
     About, Attempt, Connection, Diagnostics, EndpointId, Error, Inbound, IncomingOffer, Invite,
-    Link, Medium, Names, NetworkReport, Node, OnProgress, OpenInvite, PairRequest, PairedDevice,
-    SecretKey, SourceFile, answer_pairing, cancel, pair_by_code, pair_by_link, pause,
-    peer_addresses, receive, refuse_unpaired, tell_removed, temporary_name, watch_link,
+    LAN_PORT, Link, Medium, Names, NetworkReport, Node, OnProgress, OpenInvite, PairRequest,
+    PairedDevice, SecretKey, SourceFile, answer_pairing, answers_at, cancel, pair_by_code,
+    pair_by_link, pause, peer_addresses, receive, refuse_unpaired, tell_removed, temporary_name,
+    watch_link,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -158,6 +160,8 @@ impl Seen {
 
 struct Inner {
     node: Node,
+    /// Why the fixed port is not used, although it should be.
+    lan_problem: Option<String>,
     seen: Mutex<Seen>,
     store: Mutex<Store>,
     settings: Mutex<Settings>,
@@ -186,6 +190,27 @@ pub struct OwnInvite {
     pub name: String,
 }
 
+/// With `lan`, on the fixed port. If that is in use, transfers must still work,
+/// so any other port is used. Then also returns the reason.
+async fn start_node(key: SecretKey, mdns: bool, lan: bool) -> Result<(Node, Option<String>)> {
+    if !lan {
+        return Ok((Node::start(key, mdns).await.map_err(text)?, None));
+    }
+    // On Android, this can be the next core in the same process. What was still
+    // waiting in the one before it ends within milliseconds.
+    let limit = Instant::now() + Duration::from_secs(1);
+    let problem = loop {
+        match Node::start_on(key.clone(), mdns, LAN_PORT).await {
+            Ok(node) => return Ok((node, None)),
+            Err(e) if Instant::now() > limit => break e,
+            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+        }
+    };
+    let node = Node::start(key, mdns).await.map_err(text)?;
+    let problem = format!("UDP port {LAN_PORT} cannot be used ({problem})");
+    Ok((node, Some(problem)))
+}
+
 #[derive(Clone)]
 pub struct Engine(Arc<Inner>);
 
@@ -198,7 +223,7 @@ impl Engine {
         mdns: bool,
     ) -> Result<(Self, UnboundedReceiver<Event>)> {
         let settings = store.settings().map_err(text)?;
-        let node = Node::start(key, mdns).await.map_err(text)?;
+        let (node, lan_problem) = start_node(key, mdns, settings.lan_access).await?;
         node.set_paired(&store.devices().map_err(text)?);
         node.set_name(&settings.name);
         // Numbered at once, so that nothing sent meanwhile replaces them.
@@ -211,6 +236,7 @@ impl Engine {
         let (events, receiver) = unbounded_channel();
         let engine = Self(Arc::new(Inner {
             node,
+            lan_problem,
             seen: Mutex::new(seen),
             store: Mutex::new(store),
             settings: Mutex::new(settings),
@@ -289,9 +315,9 @@ impl Engine {
 
     /// Tells a device that it was removed, if it can be reached now. Otherwise
     /// it finds out when it next tries to connect.
-    async fn tell_removed(self, id: EndpointId) {
-        let addrs = self.known_addresses(id);
+    async fn tell_removed(self, id: EndpointId, typed: Option<SocketAddr>) {
         let tell = async {
+            let addrs = self.addresses_with(id, typed).await;
             let conn = self.0.node.connect(id, &addrs).await?;
             // The user may have paired them again meanwhile.
             match lock(&self.0.store).is_paired(id) {
@@ -313,11 +339,13 @@ impl Engine {
             .about_devices()
             .get(&id)
             .is_some_and(|info| info.removed_us);
+        // Before it is forgotten.
+        let typed = self.typed_address(id);
         lock(&self.0.store).remove(id).map_err(text)?;
         if knows {
             self.0.node.set_paired(&self.devices()?);
         } else {
-            tokio::spawn(self.clone().tell_removed(id));
+            tokio::spawn(self.clone().tell_removed(id, typed));
         }
         // Ends all transfers with the device, in both directions.
         let mut numbers: Vec<u32> = lock(&self.0.accepted)
@@ -340,6 +368,54 @@ impl Engine {
         let list = all.entry(id).or_default();
         if !list.contains(&addr) {
             list.push(addr);
+        }
+    }
+
+    /// How other devices can reach this one by address.
+    pub fn lan(&self) -> Lan {
+        let on_port = |addr: &SocketAddr| addr.port() == LAN_PORT;
+        let active = self.sockets().iter().any(on_port);
+        let mut addresses = self.0.node.addresses();
+        addresses.retain(|a| on_port(a) && is_private(a.ip()) && !a.ip().is_loopback());
+        // IPv4 first, which is easier to type.
+        addresses.sort_unstable();
+        addresses.dedup();
+        Lan {
+            active,
+            problem: self.0.lan_problem.clone(),
+            addresses,
+        }
+    }
+
+    /// The address that the user typed in for a paired device.
+    pub fn saved_address(&self, id: EndpointId) -> Option<SocketAddr> {
+        lock(&self.0.store).addresses().remove(&id)
+    }
+
+    /// Keeps an address for a paired device. An empty text removes it.
+    pub fn set_address(&self, id: EndpointId, address: &str) -> Result<()> {
+        let addr = match address.trim() {
+            "" => None,
+            address => Some(parse_address(address)?),
+        };
+        let store = lock(&self.0.store);
+        if !store.is_paired(id).map_err(text)? {
+            return Err("this device is not paired".into());
+        }
+        store.set_address(id, addr).map_err(text)
+    }
+
+    /// Whether a paired device answers at the address the user typed in, and has
+    /// the right key. Its user does not notice.
+    pub async fn try_address(&self, id: EndpointId) -> Result<()> {
+        if !self.settings().lan_access {
+            return Err("connecting by address is turned off in Settings".into());
+        }
+        let addr = self.saved_address(id).ok_or("there is no address")?;
+        if answers_at(id, addr).await {
+            Ok(())
+        } else {
+            Err("the device does not answer at this address".into())
         }
     }
 
@@ -528,14 +604,13 @@ impl Engine {
             let (to, files) = (send.to, &send.files);
             let sizes = files.iter().map(SourceFile::size).collect();
             let on_progress = engine.progress(transfer, sizes);
-            let addrs = engine.known_addresses(to);
+            let addrs = || engine.addresses_with(to, engine.typed_address(to));
             let news = |news: ConnectionNews| match news {
                 ConnectionNews::Lost(_) => engine.emit(Event::Waiting { transfer }),
                 ConnectionNews::Runs(link) => engine.emit(Event::Link { transfer, link }),
                 ConnectionNews::Met(about) => engine.met(to, &about),
             };
-            let result =
-                send_until_done(&node, to, &addrs, files, on_progress, news, &paused).await;
+            let result = send_until_done(&node, to, addrs, files, on_progress, news, &paused).await;
             if matches!(result, Err(Error::Removed)) {
                 engine.removed_by(to);
             }
@@ -719,11 +794,31 @@ impl Engine {
         self.0.next_number.fetch_add(1, Ordering::Relaxed)
     }
 
+    /// Those where the device was during this run of the app.
     fn known_addresses(&self, id: EndpointId) -> Vec<SocketAddr> {
-        lock(&self.0.addresses)
-            .get(&id)
-            .cloned()
-            .unwrap_or_default()
+        let used = lock(&self.0.addresses).get(&id).cloned();
+        used.unwrap_or_default()
+    }
+
+    /// The address that the user typed in, if it may be used.
+    fn typed_address(&self, id: EndpointId) -> Option<SocketAddr> {
+        let on = self.settings().lan_access;
+        on.then(|| self.saved_address(id)).flatten()
+    }
+
+    /// The known addresses, and the typed one if the device is there now. That
+    /// is not needed while the device is found in the normal way.
+    async fn addresses_with(&self, id: EndpointId, typed: Option<SocketAddr>) -> Vec<SocketAddr> {
+        let mut all = self.known_addresses(id);
+        let found = lock(&self.0.seen).present.contains(&id);
+        if let Some(typed) = typed
+            && !found
+            && !all.contains(&typed)
+            && answers_at(id, typed).await
+        {
+            all.push(typed);
+        }
+        all
     }
 
     fn remember(&self, conn: &Connection) {
