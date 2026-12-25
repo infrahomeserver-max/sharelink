@@ -200,7 +200,8 @@ tap() { # tap <text or ID of a button>, scrolling down to it if needed
 camera_allowed() { grep -q 'permission.CAMERA: granted=true' <<< "$(adb shell dumpsys package "$APP")"; }
 camera_on() { # whether Android lists the app among those that use a camera now
   local users
-  users=$(adb shell dumpsys media.camera | sed -n '/Active Camera Clients/,/^]/p')
+  # The list ends with "]", or is "[]". After it comes a log, which also names the app.
+  users=$(adb shell dumpsys media.camera | sed -n '/Active Camera Clients/,/\]\r*$/p')
   grep -q "$APP" <<< "$users"
 }
 adb shell pm clear "$APP" > /dev/null
