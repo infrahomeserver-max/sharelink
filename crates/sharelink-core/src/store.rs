@@ -80,6 +80,10 @@ impl Store {
         }
     }
 
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     /// The usual place for this user, if the system names one.
     pub fn default_folder() -> Option<PathBuf> {
         let var = |name| {

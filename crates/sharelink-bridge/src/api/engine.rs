@@ -1,9 +1,10 @@
 //! The interface the app uses. Device IDs are passed as text.
 
 use crate::frb_generated::StreamSink;
+use crate::running;
 use crate::sealer::AppSealer;
 use flutter_rust_bridge::{DartFnFuture, frb};
-use sharelink_core::{Engine, Event, HistoryEntry, KeyError, Settings, Store};
+use sharelink_core::{Engine, Event, HistoryEntry, Settings, Store};
 use sharelink_net::Platform;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -188,14 +189,7 @@ impl AppEngine {
 
     #[frb(ignore)]
     async fn start_with(store: Store) -> Result<Self, StartError> {
-        // On a thread of its own, since the app's sealer has to wait.
-        let loading = tokio::task::spawn_blocking(move || (store.key(), store));
-        let (key, store) = loading.await.map_err(|e| StartError::from(e.to_string()))?;
-        let key = key.map_err(|e| StartError {
-            key_unreadable: matches!(e, KeyError::Unreadable(_)),
-            message: e.to_string(),
-        })?;
-        let (engine, events) = Engine::start(store, key, true).await?;
+        let (engine, events) = running::start(store, true).await?;
         let events = Mutex::new(Some(events));
         Ok(Self { engine, events })
     }

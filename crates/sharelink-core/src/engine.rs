@@ -623,6 +623,10 @@ impl Engine {
         self.0.node.close().await;
     }
 
+    pub fn is_stopped(&self) -> bool {
+        self.0.node.is_closed()
+    }
+
     /// Transfers that have ended, newest first.
     pub fn history(&self) -> Result<Vec<HistoryEntry>> {
         let mut entries = lock(&self.0.store).history().map_err(text)?;
