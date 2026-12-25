@@ -52,21 +52,20 @@ jobs:
       - name: Check that a forbidden license fails
         run: bash scripts/license-test.sh
 
-  test:
+  # Linting, tests, the repeated test and the program compile separately anyway, so they run side
+  # by side. "package" needs all of them.
+  lint:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, name: linux, file: sharelink-linux.tar.gz }
-          - { os: windows-2025, name: windows, file: target/release/sharelink.exe }
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       # Pinned to a commit, since a tag can be moved. This is v7.0.1.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      # The tag and commit, which the programs show as their version.
       - name: Set the version
         shell: bash
         run: bash scripts/build-version.sh
@@ -78,6 +77,29 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: linux }
+          - { os: windows-2025, name: windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # The tag and commit, which the programs show as their version.
+      - name: Set the version
+        shell: bash
+        run: bash scripts/build-version.sh
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
       # In the PowerShell that comes with Windows.
@@ -85,10 +107,46 @@ jobs:
         if: ${{ !cancelled() && matrix.name == 'windows' }}
         shell: powershell
         run: .\scripts\install-test.ps1
-      # Link-local IPv6 addresses made about 1 in 3 runs fail here. The sandbox has none.
+
+  # Link-local IPv6 addresses made about 1 in 3 runs fail here. The sandbox has none.
+  discovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set the version
+        run: bash scripts/build-version.sh
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
       - name: Repeat the discovery test
-        if: ${{ !cancelled() && matrix.name == 'linux' }}
         run: bash scripts/discovery-repeat.sh
+
+  program:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: linux, file: sharelink-linux.tar.gz }
+          - { os: windows-2025, name: windows, file: target/release/sharelink.exe }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      # This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set the version
+        shell: bash
+        run: bash scripts/build-version.sh
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
       - name: Build the test program
         run: cargo build --release --locked -p sharelink-cli
       - name: Check that it has its version
@@ -112,6 +170,37 @@ jobs:
           path: ${{ matrix.file }}
           if-no-files-found: error
           retention-days: 30
+
+  app-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    env:
+      FLUTTER_VERSION: 3.50.3
+      FLUTTER_COMMIT: 493b58a7f990b9f69491a0116208c713946ece77
+    steps:
+      # This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+      - name: Set the version
+        run: bash ../scripts/build-version.sh
+      - name: Get packages
+        run: flutter pub get --enforce-lockfile
+      - name: Format
+        run: dart format --output=none --set-exit-if-changed lib/*.dart test hook
+      - name: Lint
+        run: flutter analyze --no-pub
+      - name: Test
+        run: flutter test --no-pub
 
   android:
     runs-on: ubuntu-24.04
@@ -157,12 +246,6 @@ jobs:
           "$sdk" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null
       - name: Get packages
         run: flutter pub get --enforce-lockfile
-      - name: Format
-        run: dart format --output=none --set-exit-if-changed lib/*.dart test hook
-      - name: Lint
-        run: flutter analyze --no-pub
-      - name: Test
-        run: flutter test --no-pub
       # Only a pushed tag gets our own key. Other builds have a debug key.
       - name: Get the signing key
         if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -210,10 +293,52 @@ jobs:
           path: ${{ runner.temp }}/sharelink-android.apk
           if-no-files-found: error
           retention-days: 30
-      # The emulator needs a build for its own processor type.
+
+  # The emulator needs a build for its own processor type, so this shares no work with the job above.
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    env:
+      FLUTTER_VERSION: 3.50.3
+      FLUTTER_COMMIT: 493b58a7f990b9f69491a0116208c713946ece77
+    steps:
+      # This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+      - name: Set the version
+        run: bash ../scripts/build-version.sh
+      # The same as in the job above.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Use Java 21
+        run: |
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Install the Android tools
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdk" --licenses > /dev/null
+          "$sdk" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null
+      - name: Get packages
+        run: flutter pub get --enforce-lockfile
+      - name: Build
+        run: flutter build apk --release --no-pub --target-platform android-x64
       - name: Start the app in an emulator
         run: |
-          flutter build apk --release --no-pub --target-platform android-x64
           sudo chmod 666 /dev/kvm
           bash ../scripts/android-smoke.sh build/app/outputs/flutter-apk/app-release.apk
 
@@ -359,7 +484,7 @@ jobs:
   # For a tag or a manual run, and only if everything above passed. Publishes nothing.
   package:
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
-    needs: [dependencies, test, android, desktop, macos]
+    needs: [dependencies, lint, test, discovery, program, app-test, android, emulator, desktop, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
