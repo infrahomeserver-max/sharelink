@@ -61,6 +61,15 @@ class FakeEngine implements AppEngine {
   @override
   Future<void> refresh() async => calls.add('refresh');
 
+  Diagnostics found = const Diagnostics(
+    problem: '',
+    interfaces: [],
+    records: 0,
+  );
+
+  @override
+  Future<Diagnostics> diagnostics() async => found;
+
   @override
   Future<void> unpair({required String id}) async {
     calls.add('unpair $id');
@@ -750,6 +759,46 @@ void main() {
     back.forEach(tester.binding.handleAppLifecycleStateChanged);
     await tester.pump();
     expect(engine.calls, ['refresh']);
+  });
+
+  testWidgets('shows how it looks for devices', (tester) async {
+    final day = DateTime(2026, 12, 25, 14, 30);
+    final engine = await open(tester, now: () => day);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Diagnostics'));
+    await tester.tap(find.text('Diagnostics'));
+    await tester.pumpAndSettle();
+    expect(find.text('This device is on no network.'), findsOneWidget);
+    expect(find.text('Not yet'), findsNWidgets(2));
+
+    final time = DateTime(2026, 12, 25, 14, 5, 9);
+    engine.found = Diagnostics(
+      problem: '',
+      interfaces: const [
+        NetworkInterface(
+          name: 'wlan0',
+          addresses: ['192.168.1.20'],
+          problem: '',
+        ),
+        NetworkInterface(
+          name: 'docker0',
+          addresses: ['172.17.0.1'],
+          problem: 'no such device',
+        ),
+      ],
+      records: 3,
+      lastAnnouncement: time.millisecondsSinceEpoch ~/ 1000,
+    );
+    // It keeps itself up to date.
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('192.168.1.20'), findsOneWidget);
+    expect(find.textContaining('Cannot listen here: no such'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('14:05:09'), findsOneWidget);
+    expect(find.text('Not yet'), findsOneWidget);
+    expect(find.text('Phone'), findsOneWidget);
   });
 
   testWidgets('shows which devices are nearby', (tester) async {

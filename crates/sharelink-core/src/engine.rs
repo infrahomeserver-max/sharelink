@@ -6,10 +6,10 @@ use crate::{
     remove_old_transfers, send_until_done,
 };
 use sharelink_net::{
-    About, Attempt, Connection, EndpointId, Error, Inbound, IncomingOffer, Invite, Link, Medium,
-    Names, NetworkReport, Node, OnProgress, OpenInvite, PairRequest, PairedDevice, SecretKey,
-    SourceFile, answer_pairing, cancel, pair_by_code, pair_by_link, pause, peer_addresses, receive,
-    refuse_unpaired, tell_removed, temporary_name, watch_link,
+    About, Attempt, Connection, Diagnostics, EndpointId, Error, Inbound, IncomingOffer, Invite,
+    Link, Medium, Names, NetworkReport, Node, OnProgress, OpenInvite, PairRequest, PairedDevice,
+    SecretKey, SourceFile, answer_pairing, cancel, pair_by_code, pair_by_link, pause,
+    peer_addresses, receive, refuse_unpaired, tell_removed, temporary_name, watch_link,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -614,6 +614,11 @@ impl Engine {
     /// able to listen for a while, as on a phone that showed another app.
     pub fn refresh(&self) {
         self.0.node.refresh();
+    }
+
+    /// To find out why a device is not seen. Only for the screen.
+    pub async fn diagnostics(&self) -> Diagnostics {
+        self.0.node.diagnostics().await
     }
 
     /// Closes all connections. Unfinished transfers can be resumed later.

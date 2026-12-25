@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'about.dart';
 import 'app_state.dart';
+import 'diagnostics_screen.dart';
 import 'src/rust/api/engine.dart';
 
 class SettingsDialog extends StatefulWidget {
@@ -90,6 +91,17 @@ class _SettingsDialogState extends State<SettingsDialog> {
               ),
               value: _reduceAnimations,
               onChanged: (on) => setState(() => _reduceAnimations = on),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Diagnostics'),
+              subtitle: const Text('How this device looks for others'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => DiagnosticsScreen(state: widget.state),
+                ),
+              ),
             ),
             if (_error != null) ...[
               const SizedBox(height: 12),

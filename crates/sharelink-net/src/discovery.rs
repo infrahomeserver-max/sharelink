@@ -12,7 +12,10 @@ use crate::pair::{clean_name, random};
 use crate::{EndpointId, Error, Medium, PairedDevice, Result};
 use iroh::address_lookup::{self, AddressLookup, Item};
 use iroh::endpoint_info::EndpointInfo;
-use mdns_sd::{Receiver, ResolvedService, ScopedIp, ServiceDaemon, ServiceEvent, ServiceInfo};
+use mdns_sd::{
+    DaemonEvent, DaemonStatus, EnabledIntf, Membership, Receiver, ResolvedService, ScopedIp,
+    ServiceDaemon, ServiceEvent, ServiceInfo,
+};
 use n0_future::boxed::BoxStream;
 use n0_future::stream;
 use std::collections::{BTreeMap, BTreeSet};
@@ -101,6 +104,10 @@ struct Shared {
     announce_again: Notify,
     ask_again: Notify,
     seen: watch::Sender<BTreeMap<String, Record>>,
+    /// The name of this device's own record, which it hears too.
+    own: Mutex<String>,
+    last_record: Mutex<Option<SystemTime>>,
+    last_announcement: Mutex<Option<SystemTime>>,
 }
 
 /// Announces this device and listens for others, until dropped.
@@ -110,7 +117,7 @@ pub struct Discovery {
     _tasks: Arc<Tasks>,
 }
 
-struct Tasks(ServiceDaemon, [AbortHandle; 2]);
+struct Tasks(ServiceDaemon, [AbortHandle; 3]);
 
 impl Drop for Tasks {
     fn drop(&mut self) {
@@ -119,6 +126,54 @@ impl Drop for Tasks {
         }
         let _ = self.0.shutdown();
     }
+}
+
+/// What discovery does at the moment, to find out why a device is not seen.
+/// Only for the screen, since it has this device's addresses.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Diagnostics {
+    /// Why nothing can be sent or received at all.
+    pub problem: Option<String>,
+    pub interfaces: Vec<NetworkInterface>,
+    /// How many records of other devices are known, also of strangers. One that
+    /// is not heard again is forgotten after 2 minutes.
+    pub records: usize,
+    /// When a new or changed record was last heard.
+    pub last_record: Option<SystemTime>,
+    /// When this device last announced itself without being asked.
+    pub last_announcement: Option<SystemTime>,
+}
+
+/// A network interface that is used to find devices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetworkInterface {
+    pub name: String,
+    pub addresses: Vec<IpAddr>,
+    /// Why this device cannot listen there.
+    pub problem: Option<String>,
+}
+
+/// All interfaces but the one inside this computer, and the reason if there
+/// are no sockets.
+fn describe(status: DaemonStatus) -> (Vec<NetworkInterface>, Option<String>) {
+    let DaemonStatus::Running(state) = status else {
+        return (Vec::new(), Some("discovery has stopped".into()));
+    };
+    let interface = |intf: &EnabledIntf| {
+        let sides: Vec<&Membership> = [intf.ipv4(), intf.ipv6()].into_iter().flatten().collect();
+        let addresses = sides.iter().flat_map(|m| m.addrs()).copied().collect();
+        let problem = sides.iter().find_map(|m| m.join_error());
+        NetworkInterface {
+            name: intf.name().into(),
+            addresses,
+            problem: problem.map(str::to_owned),
+        }
+    };
+    let used = state.enabled_intfs().iter().map(interface);
+    let used = used.filter(|i| !i.addresses.iter().all(IpAddr::is_loopback));
+    // IPv6 is often turned off, and IPv4 is enough.
+    let problem = state.ipv4_socket().bind_error().map(str::to_owned);
+    (used.collect(), problem)
 }
 
 /// How often things happen again without a reason.
@@ -168,6 +223,7 @@ impl Discovery {
         daemon: ServiceDaemon,
         pace: Pace,
     ) -> Result<Self> {
+        let news = daemon.monitor().map_err(Error::connection)?;
         let events = daemon.browse(SERVICE).map_err(Error::connection)?;
         let shared = Arc::new(Shared {
             me,
@@ -178,14 +234,46 @@ impl Discovery {
             announce_again: Notify::new(),
             ask_again: Notify::new(),
             seen: watch::Sender::default(),
+            own: Mutex::default(),
+            last_record: Mutex::default(),
+            last_announcement: Mutex::default(),
         });
         let listen = tokio::spawn(listen(shared.clone(), events, pace));
         let announce = tokio::spawn(announce(shared.clone(), pace));
-        let tasks = Tasks(daemon, [listen.abort_handle(), announce.abort_handle()]);
+        // The library tells when it has really announced something. It does
+        // nothing without a network.
+        let note = tokio::spawn({
+            let shared = shared.clone();
+            async move {
+                while let Ok(event) = news.recv_async().await {
+                    if let DaemonEvent::Announce(..) = event {
+                        *lock(&shared.last_announcement) = Some(SystemTime::now());
+                    }
+                }
+            }
+        });
+        let tasks = [&listen, &announce, &note].map(|task| task.abort_handle());
         Ok(Self {
             shared,
-            _tasks: Arc::new(tasks),
+            _tasks: Arc::new(Tasks(daemon, tasks)),
         })
+    }
+
+    pub async fn diagnostics(&self) -> Diagnostics {
+        let status = async {
+            let status = self.shared.daemon.status().ok()?;
+            status.recv_async().await.ok()
+        };
+        let status = tokio::time::timeout(Duration::from_secs(5), status).await;
+        let status = status.ok().flatten().unwrap_or(DaemonStatus::Shutdown);
+        let (interfaces, problem) = describe(status);
+        Diagnostics {
+            problem,
+            interfaces,
+            records: self.shared.seen.borrow().len(),
+            last_record: *lock(&self.shared.last_record),
+            last_announcement: *lock(&self.shared.last_announcement),
+        }
     }
 
     pub fn lookup(&self) -> impl AddressLookup + use<> {
@@ -297,10 +385,11 @@ async fn announce(shared: Arc<Shared>, pace: Pace) {
         }
         let window = window_now();
         let info = record(&lock(&shared.announced), shared.me, &shared.sockets, window);
-        if let Ok(Some(info)) = info
-            && shared.daemon.register(info.clone()).is_ok()
-        {
-            current = Some(info);
+        if let Ok(Some(info)) = info {
+            *lock(&shared.own) = info.get_fullname().into();
+            if shared.daemon.register(info.clone()).is_ok() {
+                current = Some(info);
+            }
         }
         let mut last = SystemTime::now();
         while window_now() == window {
@@ -468,13 +557,19 @@ impl Shared {
                     return;
                 };
                 let name = service.get_fullname().to_owned();
-                self.seen.send_if_modified(|seen| {
+                if name == *lock(&self.own) {
+                    return;
+                }
+                let changed = self.seen.send_if_modified(|seen| {
                     if seen.len() >= MAX_RECORDS && !seen.contains_key(&name) {
                         return false;
                     }
                     let old = seen.insert(name, record.clone());
                     old != Some(record)
                 });
+                if changed {
+                    *lock(&self.last_record) = Some(SystemTime::now());
+                }
             }
             ServiceEvent::ServiceRemoved(_, name) => {
                 self.seen
@@ -779,6 +874,43 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(500)).await;
         // On its own, it would ask again only in 6 seconds.
         assert!(asked().await > before, "did not ask");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs multicast")]
+    async fn diagnostics_tell_what_was_heard_and_announced() {
+        let start = || {
+            let daemon = ServiceDaemon::new_with_port(5404).unwrap();
+            let sockets = vec!["0.0.0.0:4000".parse().unwrap()];
+            Discovery::start_with(id(), sockets, daemon, Pace::default()).unwrap()
+        };
+        let (a, b) = (start(), start());
+        let before = a.diagnostics().await;
+        assert_eq!(before.problem, None);
+        assert_eq!((before.records, before.last_record), (0, None));
+        assert_eq!(before.last_announcement, None);
+
+        // It hears its own record too, which does not count.
+        a.show(Some("A"));
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let alone = a.diagnostics().await;
+        assert!(alone.last_announcement.is_some());
+        assert_eq!((alone.records, alone.last_record), (0, None));
+
+        b.show(Some("B"));
+        let mut seen = a.shared.seen.subscribe();
+        let heard = seen.wait_for(|seen| seen.len() == 1);
+        let heard = tokio::time::timeout(Duration::from_secs(10), heard).await;
+        drop(heard.expect("not heard").unwrap());
+        let both = a.diagnostics().await;
+        assert_eq!(both.records, 1);
+        assert!(both.last_record >= alone.last_announcement);
+        let own = |i: &NetworkInterface| i.addresses.iter().all(IpAddr::is_loopback);
+        assert!(!both.interfaces.iter().any(own));
+
+        a.stop();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(a.diagnostics().await.problem.is_some());
     }
 
     #[test]

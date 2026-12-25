@@ -11,7 +11,7 @@ mod send;
 mod version;
 
 pub use about::{About, Platform, clean_name};
-pub use discovery::DiscoveryKey;
+pub use discovery::{Diagnostics, DiscoveryKey, NetworkInterface};
 pub use iroh::endpoint::Connection;
 pub use iroh::{EndpointId, SecretKey};
 pub use link::{Link, Medium, watch_link};
@@ -196,6 +196,17 @@ impl Node {
     pub fn refresh(&self) {
         if let Some(discovery) = &self.discovery {
             discovery.refresh();
+        }
+    }
+
+    /// What the search for devices does at the moment.
+    pub async fn diagnostics(&self) -> Diagnostics {
+        match &self.discovery {
+            Some(discovery) => discovery.diagnostics().await,
+            None => Diagnostics {
+                problem: Some("discovery could not start".into()),
+                ..Diagnostics::default()
+            },
         }
     }
 

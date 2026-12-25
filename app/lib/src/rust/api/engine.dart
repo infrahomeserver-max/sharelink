@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `convert`, `device`, `medium`, `open_store`, `parse`, `start_with`, `system`
+// These functions are ignored because they are not marked as `pub`: `convert`, `device`, `medium`, `open_store`, `parse`, `seconds`, `start_with`, `system`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AppEngine>>
@@ -21,6 +21,8 @@ abstract class AppEngine implements RustOpaqueInterface {
   Future<void> clearHistory();
 
   Future<List<Device>> devices();
+
+  Future<Diagnostics> diagnostics();
 
   Future<void> endPairing();
 
@@ -239,6 +241,50 @@ class Device {
 /// The system a device runs. Dart has a `Platform` of its own.
 enum DeviceSystem { linux, windows, macOs, android }
 
+/// What the search for devices does at the moment. Only for the screen: the
+/// addresses must not be logged.
+class Diagnostics {
+  /// Why nothing can be found at all. Empty if there is no reason.
+  final String problem;
+  final List<NetworkInterface> interfaces;
+
+  /// Records of other devices that are known now, also of strangers.
+  final int records;
+
+  /// When a new or changed record was last heard, in seconds since 1970.
+  final PlatformInt64? lastRecord;
+
+  /// When this device last announced itself, in seconds since 1970.
+  final PlatformInt64? lastAnnouncement;
+
+  const Diagnostics({
+    required this.problem,
+    required this.interfaces,
+    required this.records,
+    this.lastRecord,
+    this.lastAnnouncement,
+  });
+
+  @override
+  int get hashCode =>
+      problem.hashCode ^
+      interfaces.hashCode ^
+      records.hashCode ^
+      lastRecord.hashCode ^
+      lastAnnouncement.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Diagnostics &&
+          runtimeType == other.runtimeType &&
+          problem == other.problem &&
+          interfaces == other.interfaces &&
+          records == other.records &&
+          lastRecord == other.lastRecord &&
+          lastAnnouncement == other.lastAnnouncement;
+}
+
 enum EventKind {
   nearby,
 
@@ -388,6 +434,33 @@ enum Medium {
 
   /// Something else, or not certain.
   unknown,
+}
+
+/// A network interface that is used to find devices.
+class NetworkInterface {
+  final String name;
+  final List<String> addresses;
+
+  /// Why this device cannot listen there. Empty if it can.
+  final String problem;
+
+  const NetworkInterface({
+    required this.name,
+    required this.addresses,
+    required this.problem,
+  });
+
+  @override
+  int get hashCode => name.hashCode ^ addresses.hashCode ^ problem.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NetworkInterface &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          addresses == other.addresses &&
+          problem == other.problem;
 }
 
 /// What the pairing screen shows about this device.

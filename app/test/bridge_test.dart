@@ -60,6 +60,10 @@ void main() {
       throwsA(contains('does not exist')),
     );
 
+    // Not every build machine has a network, so only that the answer arrives.
+    final found = await engine.diagnostics();
+    expect(found.records, greaterThanOrEqualTo(0));
+
     final own = await engine.beginPairing();
     expect(own.name, isNot(contains('Büro')));
     expect(own.link, startsWith('sharelink://pair/1/${engine.id()}/'));

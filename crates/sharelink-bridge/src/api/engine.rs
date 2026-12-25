@@ -8,6 +8,7 @@ use sharelink_core::{Engine, Event, HistoryEntry, Settings, Store};
 use sharelink_net::Platform;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -36,6 +37,28 @@ pub struct LastSeen {
     pub id: String,
     /// In seconds since 1970.
     pub time: i64,
+}
+
+/// A network interface that is used to find devices.
+pub struct NetworkInterface {
+    pub name: String,
+    pub addresses: Vec<String>,
+    /// Why this device cannot listen there. Empty if it can.
+    pub problem: String,
+}
+
+/// What the search for devices does at the moment. Only for the screen: the
+/// addresses must not be logged.
+pub struct Diagnostics {
+    /// Why nothing can be found at all. Empty if there is no reason.
+    pub problem: String,
+    pub interfaces: Vec<NetworkInterface>,
+    /// Records of other devices that are known now, also of strangers.
+    pub records: u32,
+    /// When a new or changed record was last heard, in seconds since 1970.
+    pub last_record: Option<i64>,
+    /// When this device last announced itself, in seconds since 1970.
+    pub last_announcement: Option<i64>,
 }
 
 /// What the pairing screen shows about this device.
@@ -255,6 +278,22 @@ impl AppEngine {
         self.engine.refresh();
     }
 
+    pub async fn diagnostics(&self) -> Diagnostics {
+        let found = self.engine.diagnostics().await;
+        let interface = |i: sharelink_net::NetworkInterface| NetworkInterface {
+            name: i.name,
+            addresses: i.addresses.iter().map(ToString::to_string).collect(),
+            problem: i.problem.unwrap_or_default(),
+        };
+        Diagnostics {
+            problem: found.problem.unwrap_or_default(),
+            interfaces: found.interfaces.into_iter().map(interface).collect(),
+            records: u32::try_from(found.records).unwrap_or(u32::MAX),
+            last_record: found.last_record.map(seconds),
+            last_announcement: found.last_announcement.map(seconds),
+        }
+    }
+
     pub async fn unpair(&self, id: String) -> Result<(), String> {
         self.engine.unpair(parse(&id)?)
     }
@@ -364,6 +403,11 @@ fn open_store(data_folder: Option<String>) -> Result<Store, StartError> {
         .or_else(Store::default_folder);
     let folder = folder.ok_or_else(|| "no place to keep data was found".to_string())?;
     Ok(Store::open(&folder).map_err(|e| e.to_string())?)
+}
+
+fn seconds(time: SystemTime) -> i64 {
+    let time = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(time.as_secs()).unwrap_or(0)
 }
 
 fn parse(id: &str) -> Result<sharelink_net::EndpointId, String> {
