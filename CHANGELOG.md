@@ -5,6 +5,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 ## Unreleased
 
 - Devices see each other again soon after a phone returns to Sharelink. Before, the phone could show a computer as nearby while the computer showed "Not seen nearby", for up to 15 minutes.
+- You can look for devices again: with a button on computers, and by pulling the list down on Android.
 - Settings has a "Diagnostics" view, which helps to find out why a device is not seen.
 - Android: when the system replaces the app's screen, for example after a change of the theme, files sent to the phone no longer end up waiting for an answer that no screen asks for.
 

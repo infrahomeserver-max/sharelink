@@ -18,7 +18,7 @@ use mdns_sd::{
 };
 use n0_future::boxed::BoxStream;
 use n0_future::stream;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -35,6 +35,9 @@ const TTL_SECS: u32 = 120;
 /// How long a connection attempt waits for the device to be found.
 const LOOKUP_TIME: Duration = Duration::from_secs(10);
 const RECHECK_TIME: Duration = Duration::from_secs(5);
+/// How long a known device has to answer when the user looks again. Asked
+/// twice, and long enough for a phone that saves power.
+const VERIFY_TIME: Duration = Duration::from_secs(10);
 /// Records are filled up to a multiple of this with random tags, which hides
 /// how many devices are paired.
 const TAGS_PER_ENTRY: usize = 7;
@@ -43,6 +46,7 @@ const MAX_ENTRIES: usize = 16;
 const MAX_RECORDS: usize = 256;
 const MAX_ADDRS: usize = 16;
 const MAX_NAME_LEN: usize = 200;
+const OWN_NAMES: usize = 16;
 
 type Tag = [u8; 16];
 
@@ -104,8 +108,9 @@ struct Shared {
     announce_again: Notify,
     ask_again: Notify,
     seen: watch::Sender<BTreeMap<String, Record>>,
-    /// The name of this device's own record, which it hears too.
-    own: Mutex<String>,
+    /// The names of this device's own latest records, which it hears too. An
+    /// old one can still arrive after it was replaced.
+    own: Mutex<VecDeque<String>>,
     last_record: Mutex<Option<SystemTime>>,
     last_announcement: Mutex<Option<SystemTime>>,
 }
@@ -210,11 +215,16 @@ impl Discovery {
         Self::start_with(me, sockets, daemon, Pace::default())
     }
 
-    /// Announces this device and asks for others at once. For when the user
-    /// asks, or when the app was not able to listen for a while.
+    /// Announces this device and asks for others at once. Known devices that do
+    /// not answer are forgotten. For when the user asks, or when the app was
+    /// not able to listen for a while.
     pub fn refresh(&self) {
         self.shared.announce_again.notify_one();
         self.shared.ask_again.notify_one();
+        for name in self.shared.known() {
+            // One that is not checked now is forgotten later on its own.
+            let _ = self.shared.daemon.verify(name, VERIFY_TIME);
+        }
     }
 
     fn start_with(
@@ -386,7 +396,10 @@ async fn announce(shared: Arc<Shared>, pace: Pace) {
         let window = window_now();
         let info = record(&lock(&shared.announced), shared.me, &shared.sockets, window);
         if let Ok(Some(info)) = info {
-            *lock(&shared.own) = info.get_fullname().into();
+            let mut own = lock(&shared.own);
+            own.push_front(info.get_fullname().into());
+            own.truncate(OWN_NAMES);
+            drop(own);
             if shared.daemon.register(info.clone()).is_ok() {
                 current = Some(info);
             }
@@ -557,7 +570,7 @@ impl Shared {
                     return;
                 };
                 let name = service.get_fullname().to_owned();
-                if name == *lock(&self.own) {
+                if lock(&self.own).contains(&name) {
                     return;
                 }
                 let changed = self.seen.send_if_modified(|seen| {
@@ -588,8 +601,29 @@ impl Shared {
         found.filter(|(_, addrs)| !addrs.is_empty()).collect()
     }
 
+    /// The names of the records that the screen shows: those of paired devices,
+    /// and some that are ready to pair. Strangers cannot make it many more.
+    fn known(&self) -> Vec<String> {
+        let seen = self.seen.borrow();
+        let peers: Vec<EndpointId> = lock(&self.announced).peers.iter().map(|p| p.0).collect();
+        let paired = peers.into_iter().flat_map(|id| self.records_of(&seen, id));
+        let mut names: BTreeSet<&String> = paired.map(|(name, _)| name).collect();
+        let pairing = seen.iter().filter(|(_, r)| r.pairing.is_some());
+        names.extend(pairing.map(|(name, _)| name).take(20));
+        names.into_iter().cloned().collect()
+    }
+
     /// Where a device is, if one of the records is from it.
     fn addresses(&self, seen: &BTreeMap<String, Record>, id: EndpointId) -> BTreeSet<SocketAddr> {
+        let records = self.records_of(seen, id).into_iter();
+        records.flat_map(|(_, r)| r.addrs.iter().copied()).collect()
+    }
+
+    fn records_of<'a>(
+        &self,
+        seen: &'a BTreeMap<String, Record>,
+        id: EndpointId,
+    ) -> Vec<(&'a String, &'a Record)> {
         let announced = lock(&self.announced);
         let key = announced.peers.iter().find(|(peer, _)| *peer == id);
         let now = window_now();
@@ -598,12 +632,11 @@ impl Shared {
             let windows = now.saturating_sub(1)..=now.saturating_add(1);
             windows.map(|w| key.tag(id, w)).collect()
         });
-        let from_it = |r: &&Record| {
+        let from_it = |(_, r): &(&String, &Record)| {
             let shown = r.pairing.as_ref().is_some_and(|(shown, _)| *shown == id);
             shown || r.tags.iter().any(|t| expected.contains(t))
         };
-        let records = seen.values().filter(from_it);
-        records.flat_map(|r| r.addrs.iter().copied()).collect()
+        seen.iter().filter(from_it).collect()
     }
 }
 
@@ -878,6 +911,42 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     #[cfg_attr(not(target_os = "linux"), ignore = "needs multicast")]
+    async fn looking_again_forgets_only_devices_that_are_gone() {
+        let key = DiscoveryKey::from_bytes(random().unwrap());
+        let ids = [id(), id(), id()];
+        let [laptop, here, gone] = ids.map(|me| {
+            let daemon = ServiceDaemon::new_with_port(5405).unwrap();
+            let sockets = vec!["0.0.0.0:4000".parse().unwrap()];
+            Discovery::start_with(me, sockets, daemon, Pace::default()).unwrap()
+        });
+        let device = |id| PairedDevice {
+            id,
+            name: "peer".into(),
+            key: Some(key.clone()),
+        };
+        laptop.set_paired(&[device(ids[1]), device(ids[2])]);
+        here.set_paired(&[device(ids[0])]);
+        gone.set_paired(&[device(ids[0])]);
+        let reachable = || {
+            let seen = laptop.shared.seen.borrow();
+            let found = laptop.shared.reachable(&seen);
+            found.into_iter().map(|(id, _)| id).collect::<Vec<_>>()
+        };
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(reachable(), [ids[1], ids[2]]);
+
+        // It leaves the network without a word.
+        let everywhere = mdns_sd::IfKind::All;
+        gone.shared.daemon.disable_interface(everywhere).unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(reachable(), [ids[1], ids[2]]);
+        laptop.refresh();
+        tokio::time::sleep(VERIFY_TIME + Duration::from_secs(3)).await;
+        assert_eq!(reachable(), [ids[1]]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs multicast")]
     async fn diagnostics_tell_what_was_heard_and_announced() {
         let start = || {
             let daemon = ServiceDaemon::new_with_port(5404).unwrap();
@@ -890,9 +959,21 @@ mod tests {
         assert_eq!((before.records, before.last_record), (0, None));
         assert_eq!(before.last_announcement, None);
 
-        // It hears its own record too, which does not count.
+        // It hears its own records too, which do not count.
         a.show(Some("A"));
         tokio::time::sleep(Duration::from_secs(3)).await;
+        // Also not one that arrives after it was replaced.
+        let old = lock(&a.shared.own).front().unwrap().clone();
+        a.show(Some("A again"));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_ne!(lock(&a.shared.own).front(), Some(&old));
+        let text = [("v", VERSION)];
+        let name = old.split('.').next().unwrap();
+        let ip = "192.168.1.20";
+        let late = ServiceInfo::new(SERVICE, name, "x.local.", ip, 4000, &text[..]).unwrap();
+        let late = Box::new(late.as_resolved_service());
+        assert_eq!(late.get_fullname(), old);
+        a.shared.saw(ServiceEvent::ServiceResolved(late));
         let alone = a.diagnostics().await;
         assert!(alone.last_announcement.is_some());
         assert_eq!((alone.records, alone.last_record), (0, None));

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 
 import 'app_state.dart';
+import 'refresh.dart';
 import 'src/rust/api/engine.dart';
 
 /// Other devices can ask to pair only while this screen is open.
@@ -83,7 +84,12 @@ class _PairScreenState extends State<PairScreen> {
   List<Widget> _nearby(TextStyle? heading) {
     final engine = widget.state.engine;
     return [
-      Text('Nearby devices', style: heading),
+      Row(
+        children: [
+          Expanded(child: Text('Nearby devices', style: heading)),
+          RefreshButton(state: widget.state),
+        ],
+      ),
       const Text('Open this screen on the other device too.'),
       FutureBuilder(
         future: _ownInvite,
@@ -154,41 +160,46 @@ class _PairScreenState extends State<PairScreen> {
           return Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (_busy) const LinearProgressIndicator(),
-                  if (error.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        'Pairing did not work: $error',
-                        style: TextStyle(color: theme.colorScheme.error),
+              child: PullToRefresh(
+                state: widget.state,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (_busy) const LinearProgressIndicator(),
+                    if (error.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          'Pairing did not work: $error',
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
                       ),
+                    _Section(children: _nearby(heading)),
+                    _Section(children: _otherLink(heading)),
+                    _Section(
+                      children: [
+                        Text(
+                          'Or let the other device use this one',
+                          style: heading,
+                        ),
+                        const SizedBox(height: 8),
+                        FutureBuilder(
+                          future: _ownInvite,
+                          builder: (context, snapshot) {
+                            final link = snapshot.data?.link;
+                            if (snapshot.hasError) {
+                              return Text('${snapshot.error}');
+                            }
+                            return link == null
+                                ? const SizedBox(height: 260)
+                                : _OwnLink(link: link);
+                          },
+                        ),
+                      ],
                     ),
-                  _Section(children: _nearby(heading)),
-                  _Section(children: _otherLink(heading)),
-                  _Section(
-                    children: [
-                      Text(
-                        'Or let the other device use this one',
-                        style: heading,
-                      ),
-                      const SizedBox(height: 8),
-                      FutureBuilder(
-                        future: _ownInvite,
-                        builder: (context, snapshot) {
-                          final link = snapshot.data?.link;
-                          if (snapshot.hasError) {
-                            return Text('${snapshot.error}');
-                          }
-                          if (link == null) return const SizedBox(height: 260);
-                          return _OwnLink(link: link);
-                        },
-                      ),
-                    ],
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );

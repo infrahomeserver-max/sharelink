@@ -5,6 +5,7 @@ import 'connection_info.dart';
 import 'device_info.dart';
 import 'history_screen.dart';
 import 'pair_screen.dart';
+import 'refresh.dart';
 import 'send_sheet.dart';
 import 'settings_dialog.dart';
 import 'src/rust/api/engine.dart';
@@ -87,15 +88,19 @@ class HomeScreen extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, size) {
         if (size.maxWidth < _wide) {
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            children: [
-              ...devices,
-              if (state.transfers.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                ..._transfers(context),
+          return PullToRefresh(
+            state: state,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              children: [
+                ...devices,
+                if (state.transfers.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  ..._transfers(context),
+                ],
               ],
-            ],
+            ),
           );
         }
         return Row(
@@ -103,9 +108,13 @@ class HomeScreen extends StatelessWidget {
           children: [
             SizedBox(
               width: 420,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(24, 8, 12, 24),
-                children: devices,
+              child: PullToRefresh(
+                state: state,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(24, 8, 12, 24),
+                  children: devices,
+                ),
               ),
             ),
             Expanded(
@@ -123,10 +132,18 @@ class HomeScreen extends StatelessWidget {
   List<Widget> _devices(BuildContext context) => [
     _Heading(
       'Devices',
-      action: TextButton.icon(
-        icon: const Icon(Icons.add),
-        label: const Text('Pair a device'),
-        onPressed: () => _pair(context),
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          RefreshButton(state: state),
+          Flexible(
+            child: TextButton.icon(
+              icon: const Icon(Icons.add),
+              label: const Text('Pair a device'),
+              onPressed: () => _pair(context),
+            ),
+          ),
+        ],
       ),
     ),
     for (final device in state.devices)

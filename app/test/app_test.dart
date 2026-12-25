@@ -761,6 +761,43 @@ void main() {
     expect(engine.calls, ['refresh']);
   });
 
+  testWidgets('on a computer, a button looks for devices again', (
+    tester,
+  ) async {
+    final engine = await open(tester);
+    final button = find.byTooltip('Look for devices again');
+    await tester.tap(button);
+    await tester.pump();
+    expect(engine.calls, ['refresh']);
+    await tester.tap(button);
+    await tester.pump();
+    expect(engine.calls, ['refresh'], reason: 'it is still looking');
+    await tester.pump(const Duration(seconds: 2));
+    await tester.tap(button);
+    await tester.pump();
+    expect(engine.calls, ['refresh', 'refresh']);
+    await tester.pump(const Duration(seconds: 2));
+
+    await openPairing(tester);
+    expect(find.byTooltip('Look for devices again'), findsOneWidget);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('on Android, pulling the list looks for devices again', (
+    tester,
+  ) async {
+    final engine = await open(tester);
+    expect(find.byTooltip('Look for devices again'), findsNothing);
+    await tester.fling(find.text('Phone'), const Offset(0, 300), 1000);
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['refresh']);
+
+    await openPairing(tester);
+    engine.calls.clear();
+    await tester.fling(find.text('Nearby devices'), const Offset(0, 300), 1000);
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['refresh']);
+  });
+
   testWidgets('shows how it looks for devices', (tester) async {
     final day = DateTime(2026, 12, 25, 14, 30);
     final engine = await open(tester, now: () => day);

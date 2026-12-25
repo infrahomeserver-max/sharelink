@@ -282,6 +282,13 @@ class AppState extends ChangeNotifier {
     unawaited(showTransferring?.call(text).catchError((_) {}));
   }
 
+  /// Looks for devices at once. Ends when most of them have had the time to
+  /// answer. Those that are gone lose their green dot within 10 seconds.
+  Future<void> refreshNearby() async {
+    await engine.refresh();
+    await Future<void>.delayed(const Duration(seconds: 2));
+  }
+
   List<Device> devices = const [];
   List<Device> nearby = const [];
 

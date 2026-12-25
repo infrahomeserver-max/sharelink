@@ -104,6 +104,7 @@ Acceptance:
 - [ ] auto: a used or expired QR secret is refused.
 - [ ] device: captured mDNS records contain no fixed identifier across two time windows.
 - [ ] device **[HW]**: a phone and a Linux laptop on one Wi-Fi both show a green dot. The phone shows another app for 5 minutes, and the laptop loses it. Within seconds of returning to Sharelink on the phone, both show it again.
+- [ ] device **[HW]**: with a green dot on both, the phone's Wi-Fi is turned off. After the refresh button on the laptop, the dot is gone within about 10 seconds. With Wi-Fi on again, pulling the list down on the phone brings both dots back within seconds. A device that is still there never loses its dot.
 - [ ] The pairing code gets a separate security review before Phase 3.
 
 ## Phase 3: resume
