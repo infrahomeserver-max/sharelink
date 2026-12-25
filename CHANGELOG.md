@@ -4,6 +4,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+## 0.1.1 (2026-12-25)
+
 - Transfers show speed, time left and how the devices are connected. The history can be searched, and a received file can be shown in its folder.
 - Device cards show who is online, when a device was last seen, and its system and version.
 - Paired devices see a new name after the next connection, and are told when they are removed.
