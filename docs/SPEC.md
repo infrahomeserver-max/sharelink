@@ -433,6 +433,15 @@ The app remembers what it is sending, so that the user does not have to choose t
 - We found no permissively licensed Rust crate that clearly covers advertising on all four platforms. btleplug only scans and connects. Expect separate platform code.
 - BLE needs an application-level encrypted session, as iroh's custom transport interface is unstable. The design is decided in Phase 6.
 
+### 9.6 Update check
+
+- **What it does:** it asks GitHub for the newest release and compares plain `MAJOR.MINOR.PATCH` numbers. Drafts, pre-releases, other tags and unclear answers are never offered. It never downloads or installs anything: "Download" opens the page of that release in the browser, where the user checks the file against `SHA256SUMS`.
+- **When:** when the app starts, at most once in 24 hours, also counting checks that failed. The user can turn this off, and is told about it at the first start. Before the user has answered that notice, and while it is off, nothing is asked. "Check now" in Settings always asks. There is no check in the background.
+- **Request:** one `GET` over HTTPS to `api.github.com/repos/infrahomeserver-max/sharelink/releases/latest`, with the name `Sharelink` and nothing about the device, its version or its user. GitHub sees the IP address and the time. Redirects are not followed, so no other host is contacted. The answer may have 1 MiB and take 20 seconds.
+- **Encryption:** rustls with the same algorithms as transfers, and the root certificates of `webpki-roots`, which come with the app.
+- **File `updates`** in the data folder, one setting per line, with a tab after its name: `automatic` and `told` (`yes` or `no`), `checked` (when the last check began, in seconds since 1970) and `found` (the newest release known). A missing file means on, but not told yet. In a damaged file, whatever is unclear counts as off. Older versions ignore the file.
+- **Shown to the user:** a banner on the main screen, which "Later" hides until the next start, and a dot at Settings. Both go once that version is installed. A failed check is shown only after "Check now".
+
 ## 10. Open questions
 
 1. **What is Sharelink's license?** AGPL would allow the existing BLE transport. MIT or Apache would not. The answer also sets the CI license check.

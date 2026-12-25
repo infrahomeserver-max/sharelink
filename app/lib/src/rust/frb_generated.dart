@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -151161139;
+  int get rustContentHash => 2064799762;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -92,6 +92,11 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiEngineAppEngineCancel({
     required AppEngine that,
     required int transfer,
+  });
+
+  Future<Updates> crateApiEngineAppEngineCheckForUpdate({
+    required AppEngine that,
+    required bool automatic,
   });
 
   Future<void> crateApiEngineAppEngineClearHistory({required AppEngine that});
@@ -149,6 +154,11 @@ abstract class RustLibApi extends BaseApi {
     required List<String> paths,
   });
 
+  Future<void> crateApiEngineAppEngineSetAutomaticUpdates({
+    required AppEngine that,
+    required bool enabled,
+  });
+
   Future<void> crateApiEngineAppEngineSetSettings({
     required AppEngine that,
     required AppSettings settings,
@@ -183,6 +193,8 @@ abstract class RustLibApi extends BaseApi {
   Future<List<String>> crateApiEngineAppEngineUnsentPaths({
     required AppEngine that,
   });
+
+  Updates crateApiEngineAppEngineUpdates({required AppEngine that});
 
   String crateApiEngineAppEngineVersion({required AppEngine that});
 
@@ -318,6 +330,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<Updates> crateApiEngineAppEngineCheckForUpdate({
+    required AppEngine that,
+    required bool automatic,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppEngine(
+            that,
+            serializer,
+          );
+          sse_encode_bool(automatic, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_updates,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiEngineAppEngineCheckForUpdateConstMeta,
+        argValues: [that, automatic],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineAppEngineCheckForUpdateConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppEngine_check_for_update",
+        argNames: ["that", "automatic"],
+      );
+
+  @override
   Future<void> crateApiEngineAppEngineClearHistory({required AppEngine that}) {
     return handler.executeNormal(
       NormalTask(
@@ -330,7 +380,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 5,
             port: port_,
           );
         },
@@ -366,7 +416,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 6,
             port: port_,
           );
         },
@@ -399,7 +449,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 7,
             port: port_,
           );
         },
@@ -433,7 +483,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 8,
             port: port_,
           );
         },
@@ -470,7 +520,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 8,
+              funcId: 9,
               port: port_,
             );
           },
@@ -508,7 +558,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 10,
             port: port_,
           );
         },
@@ -536,7 +586,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -562,7 +612,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_last_seen,
@@ -595,7 +645,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 13,
             port: port_,
           );
         },
@@ -633,7 +683,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 14,
             port: port_,
           );
         },
@@ -671,7 +721,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 15,
             port: port_,
           );
         },
@@ -709,7 +759,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 16,
             port: port_,
           );
         },
@@ -743,7 +793,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 17,
             port: port_,
           );
         },
@@ -778,7 +828,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 18,
             port: port_,
           );
         },
@@ -818,7 +868,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 19,
             port: port_,
           );
         },
@@ -840,6 +890,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiEngineAppEngineSetAutomaticUpdates({
+    required AppEngine that,
+    required bool enabled,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppEngine(
+            that,
+            serializer,
+          );
+          sse_encode_bool(enabled, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiEngineAppEngineSetAutomaticUpdatesConstMeta,
+        argValues: [that, enabled],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineAppEngineSetAutomaticUpdatesConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppEngine_set_automatic_updates",
+        argNames: ["that", "enabled"],
+      );
+
+  @override
   Future<void> crateApiEngineAppEngineSetSettings({
     required AppEngine that,
     required AppSettings settings,
@@ -856,7 +944,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 21,
             port: port_,
           );
         },
@@ -887,7 +975,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_app_settings,
@@ -920,7 +1008,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 23,
             port: port_,
           );
         },
@@ -951,7 +1039,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 24)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -980,7 +1068,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1012,7 +1100,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1055,7 +1143,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1090,7 +1178,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1125,7 +1213,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1161,7 +1249,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1183,6 +1271,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Updates crateApiEngineAppEngineUpdates({required AppEngine that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppEngine(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_updates,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiEngineAppEngineUpdatesConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEngineAppEngineUpdatesConstMeta =>
+      const TaskConstMeta(debugName: "AppEngine_updates", argNames: ["that"]);
+
+  @override
   String crateApiEngineAppEngineVersion({required AppEngine that}) {
     return handler.executeSync(
       SyncTask(
@@ -1192,7 +1306,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1597,6 +1711,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void dco_decode_unit(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return;
+  }
+
+  @protected
+  Updates dco_decode_updates(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return Updates(
+      automatic: dco_decode_bool(arr[0]),
+      told: dco_decode_bool(arr[1]),
+      newer: dco_decode_String(arr[2]),
+      page: dco_decode_String(arr[3]),
+    );
   }
 
   @protected
@@ -2026,6 +2154,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Updates sse_decode_updates(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_automatic = sse_decode_bool(deserializer);
+    var var_told = sse_decode_bool(deserializer);
+    var var_newer = sse_decode_String(deserializer);
+    var var_page = sse_decode_String(deserializer);
+    return Updates(
+      automatic: var_automatic,
+      told: var_told,
+      newer: var_newer,
+      page: var_page,
+    );
+  }
+
+  @protected
   BigInt sse_decode_usize(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getBigUint64();
@@ -2431,6 +2574,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_updates(Updates self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.automatic, serializer);
+    sse_encode_bool(self.told, serializer);
+    sse_encode_String(self.newer, serializer);
+    sse_encode_String(self.page, serializer);
+  }
+
+  @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putBigUint64(self);
@@ -2466,6 +2618,13 @@ class AppEngineImpl extends RustOpaque implements AppEngine {
 
   Future<void> cancel({required int transfer}) => RustLib.instance.api
       .crateApiEngineAppEngineCancel(that: this, transfer: transfer);
+
+  /// Asks GitHub for the newest version. An automatic check does so only if
+  /// it is on, and at most once a day.
+  Future<Updates> checkForUpdate({required bool automatic}) => RustLib
+      .instance
+      .api
+      .crateApiEngineAppEngineCheckForUpdate(that: this, automatic: automatic);
 
   Future<void> clearHistory() =>
       RustLib.instance.api.crateApiEngineAppEngineClearHistory(that: this);
@@ -2519,6 +2678,12 @@ class AppEngineImpl extends RustOpaque implements AppEngine {
       .api
       .crateApiEngineAppEngineSend(that: this, to: to, paths: paths);
 
+  /// Turns the automatic check on or off. The user has then been told.
+  Future<void> setAutomaticUpdates({required bool enabled}) => RustLib
+      .instance
+      .api
+      .crateApiEngineAppEngineSetAutomaticUpdates(that: this, enabled: enabled);
+
   Future<void> setSettings({required AppSettings settings}) => RustLib
       .instance
       .api
@@ -2544,6 +2709,10 @@ class AppEngineImpl extends RustOpaque implements AppEngine {
   /// The files still needed for sending, also after a restart.
   Future<List<String>> unsentPaths() =>
       RustLib.instance.api.crateApiEngineAppEngineUnsentPaths(that: this);
+
+  /// Asks nobody.
+  Updates updates() =>
+      RustLib.instance.api.crateApiEngineAppEngineUpdates(that: this);
 
   /// For example `0.1.1 (build 1234567)`.
   String version() =>

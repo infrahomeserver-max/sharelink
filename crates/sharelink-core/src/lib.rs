@@ -7,6 +7,7 @@ mod key;
 mod show;
 mod store;
 mod unsent;
+mod update;
 
 pub use engine::{Engine, Event, OwnInvite};
 pub use history::HistoryEntry;
@@ -16,6 +17,7 @@ pub use sharelink_transfer::cleanup::Removed;
 pub use show::{SOURCE_URL, open_page, show_in_folder};
 pub use store::{DeviceInfo, Settings, Store, device_name};
 pub use unsent::Unsent;
+pub use update::{Updates, release_page};
 
 use sharelink_net::{
     About, EndpointId, Error, Link, NetworkReport, Node, OnProgress, Result, SourceFile, send,

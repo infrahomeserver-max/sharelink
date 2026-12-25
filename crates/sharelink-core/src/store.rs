@@ -3,6 +3,7 @@
 use crate::history::{self, HistoryEntry};
 use crate::key::{self, KeyError};
 use crate::unsent::{self, Unsent};
+use crate::update::{UpdateState, Version};
 use sharelink_net::{
     About, DiscoveryKey, EndpointId, PairedDevice, Platform, SecretKey, clean_name,
 };
@@ -358,6 +359,39 @@ impl Store {
         let line = |d: &PairedDevice| Some(format!("{}\t{}\n", d.id, seen.get(&d.id)?));
         let text: String = devices.iter().filter_map(line).collect();
         self.replace("seen", &text)
+    }
+
+    /// What is known about updates. Anything unclear about the user's choice
+    /// counts as off.
+    pub(crate) fn update_state(&self) -> Result<UpdateState> {
+        let text = match fs::read(self.folder.join("updates")) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(UpdateState::default()),
+            Err(e) => return Err(e),
+        };
+        let get = |key: &str| {
+            let mut fields = text.lines().filter_map(|line| line.split_once('\t'));
+            fields.find(|(k, _)| *k == key).map(|(_, value)| value)
+        };
+        Ok(UpdateState {
+            automatic: get("automatic") == Some("yes"),
+            told: get("told") == Some("yes"),
+            checked: get("checked").and_then(|time| time.parse().ok()),
+            found: get("found").and_then(Version::parse),
+        })
+    }
+
+    pub(crate) fn save_update_state(&self, state: &UpdateState) -> Result<()> {
+        let word = |on| if on { "yes" } else { "no" };
+        let (automatic, told) = (word(state.automatic), word(state.told));
+        let mut text = format!("automatic\t{automatic}\ntold\t{told}\n");
+        if let Some(time) = state.checked {
+            text += &format!("checked\t{time}\n");
+        }
+        if let Some(version) = state.found {
+            text += &format!("found\t{version}\n");
+        }
+        self.replace("updates", &text)
     }
 
     fn devices_path(&self) -> PathBuf {

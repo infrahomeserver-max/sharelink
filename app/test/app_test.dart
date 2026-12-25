@@ -12,6 +12,14 @@ import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/start_attempt.dart';
 import 'package:sharelink_app/start_problem.dart';
 
+const noUpdate = Updates(automatic: true, told: true, newer: '', page: '');
+const newVersion = Updates(
+  automatic: true,
+  told: true,
+  newer: '0.1.4',
+  page: 'https://example.com/v0.1.4',
+);
+
 /// Stands in for the Rust core, and records what the app asks of it.
 class FakeEngine implements AppEngine {
   final sink = StreamController<AppEvent>();
@@ -69,6 +77,38 @@ class FakeEngine implements AppEngine {
 
   @override
   Future<Diagnostics> diagnostics() async => found;
+
+  Updates known = noUpdate;
+
+  /// What GitHub would answer. A text is an error.
+  Object onGitHub = noUpdate;
+
+  @override
+  Updates updates() => known;
+
+  @override
+  Future<void> setAutomaticUpdates({required bool enabled}) async {
+    calls.add('automatic updates $enabled');
+    known = Updates(
+      automatic: enabled,
+      told: true,
+      newer: known.newer,
+      page: known.page,
+    );
+  }
+
+  /// Like the core, an automatic check asks only if it may.
+  @override
+  Future<Updates> checkForUpdate({required bool automatic}) async {
+    if (automatic && !(known.told && known.automatic)) return known;
+    asked++;
+    final answer = onGitHub;
+    if (answer is! Updates) throw answer;
+    return known = answer;
+  }
+
+  /// How often GitHub was asked.
+  int asked = 0;
 
   @override
   Future<void> unpair({required String id}) async {
@@ -198,8 +238,13 @@ Future<FakeEngine> open(
   Future<List<String>> Function()? pickFiles,
   Future<List<String>> Function()? takeShared,
   void Function(AppState)? onState,
+  Updates known = noUpdate,
+  Object onGitHub = noUpdate,
 }) async {
-  final engine = FakeEngine()..paired = paired;
+  final engine = FakeEngine()
+    ..paired = paired
+    ..known = known
+    ..onGitHub = onGitHub;
   final state = AppState(
     engine,
     cleanCopies: cleanCopies,
@@ -796,6 +841,113 @@ void main() {
     await tester.fling(find.text('Nearby devices'), const Offset(0, 300), 1000);
     await tester.pumpAndSettle();
     expect(engine.calls, ['refresh']);
+  });
+
+  const notTold = Updates(automatic: true, told: false, newer: '', page: '');
+
+  testWidgets('asks nobody about updates before the user was told', (
+    tester,
+  ) async {
+    final engine = await open(tester, known: notTold, onGitHub: newVersion);
+    expect(find.textContaining('asks GitHub once a day'), findsOneWidget);
+    expect(find.textContaining('your IP address'), findsOneWidget);
+    expect(engine.asked, 0);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['automatic updates true']);
+    expect(engine.asked, 1);
+    expect(find.textContaining('once a day'), findsNothing);
+    expect(find.textContaining('Version 0.1.4 is available'), findsOneWidget);
+  });
+
+  testWidgets('the automatic update check can be refused', (tester) async {
+    final engine = await open(tester, known: notTold, onGitHub: newVersion);
+    await tester.tap(find.text('Turn off'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['automatic updates false']);
+    expect(engine.asked, 0);
+    expect(find.byType(MaterialBanner), findsNothing);
+  });
+
+  testWidgets('the notice about updates fits a small screen with large text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final engine = await open(tester, known: notTold);
+    await tester.ensureVisible(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['automatic updates true']);
+  });
+
+  testWidgets('tells about a new version until the user hides it', (
+    tester,
+  ) async {
+    final engine = await open(tester, onGitHub: newVersion);
+    await tester.pump();
+    final settings = find.byTooltip('Settings, new version available');
+    expect(settings, findsOneWidget);
+    expect(find.textContaining('Check the SHA256SUMS'), findsOneWidget);
+    await tester.tap(find.text('Download'));
+    await tester.pump();
+    expect(engine.calls, ['open https://example.com/v0.1.4']);
+    await tester.tap(find.text('Later'));
+    await tester.pump();
+    expect(find.byType(MaterialBanner), findsNothing);
+    expect(settings, findsOneWidget, reason: 'the dot stays');
+  });
+
+  testWidgets('a failed automatic update check is not shown', (tester) async {
+    final engine = await open(tester, onGitHub: 'GitHub cannot be reached');
+    await tester.pumpAndSettle();
+    expect(engine.asked, 1);
+    expect(find.byType(MaterialBanner), findsNothing);
+    expect(find.textContaining('GitHub'), findsNothing);
+  });
+
+  testWidgets('checks for updates in Settings', (tester) async {
+    final engine = await open(tester);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Installed: 0.1.1 (build 1234567)'), findsOneWidget);
+
+    Future<void> check(Object answer) async {
+      engine.onGitHub = answer;
+      await tester.ensureVisible(find.text('Check now'));
+      await tester.tap(find.text('Check now'));
+      await tester.pumpAndSettle();
+    }
+
+    await check(noUpdate);
+    expect(find.text("You're up to date"), findsOneWidget);
+    await check('GitHub cannot be reached');
+    expect(
+      find.text("Couldn't check: GitHub cannot be reached"),
+      findsOneWidget,
+    );
+    expect(find.text("You're up to date"), findsNothing);
+    await check(newVersion);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('Version 0.1.4 is available'),
+      ),
+      findsOneWidget,
+    );
+
+    final automatic = find.text('Check for updates automatically');
+    await tester.ensureVisible(automatic);
+    await tester.tap(automatic);
+    await tester.pump();
+    expect(engine.calls, isEmpty, reason: 'not saved yet');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(engine.calls.last, 'automatic updates false');
   });
 
   testWidgets('shows how it looks for devices', (tester) async {

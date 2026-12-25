@@ -14,7 +14,7 @@ Sharelink runs on **Linux, Windows, macOS and Android**. There is an app for all
 - **Several devices at once.** Each one gets its own transfer, with speed and time left.
 - **Asks before receiving,** and never overwrites your files. A second `photo.jpg` becomes `photo (1).jpg`.
 - **Refuses strangers.** Only devices you have paired can offer you files.
-- **Private by design.** It works only on your local network and contacts no server on the internet.
+- **Private by design.** Your files never leave your local network. The only server Sharelink contacts is GitHub, to ask for new versions, and you can turn that off.
 
 ## Contents
 
@@ -220,7 +220,9 @@ cd ~\Downloads
 
 ### Update
 
-Sharelink does not check for new versions. If you used the one-line command, close Sharelink and run the command again. By hand, close it, download the new file, and then:
+From version 0.1.3 on, the app tells you when there is a new version. It asks GitHub at most once a day, when it starts, after a notice about it. GitHub sees your IP address and the time, but nothing about your device. You can turn this off in Settings. Sharelink never installs anything itself.
+
+If you used the one-line command, close Sharelink and run the command again. By hand, close it, download the new file, and then:
 
 | System | What to do |
 |---|---|

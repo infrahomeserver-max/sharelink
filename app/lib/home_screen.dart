@@ -10,6 +10,7 @@ import 'send_sheet.dart';
 import 'settings_dialog.dart';
 import 'src/rust/api/engine.dart';
 import 'transfer_tile.dart';
+import 'updates.dart';
 
 /// Runs an action, and shows the error if it fails.
 Future<void> attempt(
@@ -210,13 +211,22 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) => SettingsDialog(state: state),
-            ),
+          ListenableBuilder(
+            listenable: state,
+            builder: (context, _) {
+              final newer = state.newVersion.isNotEmpty;
+              return IconButton(
+                tooltip: newer ? 'Settings, new version available' : 'Settings',
+                icon: Badge(
+                  isLabelVisible: newer,
+                  child: const Icon(Icons.settings_outlined),
+                ),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => SettingsDialog(state: state),
+                ),
+              );
+            },
           ),
           const SizedBox(width: 8),
         ],
@@ -226,6 +236,10 @@ class HomeScreen extends StatelessWidget {
           listenable: state,
           builder: (context, _) => Column(
             children: [
+              UpdateBanner(
+                state: state,
+                onError: (action) => attempt(context, action),
+              ),
               if (state.notice.isNotEmpty)
                 MaterialBanner(
                   leading: const Icon(Icons.info_outline),

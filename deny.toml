@@ -17,6 +17,12 @@ allow = [
 
 [bans]
 multiple-versions = "allow"
+# Encryption for connections comes from rustls only (owner, 2026-12-25).
+deny = [
+    { crate = "openssl" },
+    { crate = "openssl-sys" },
+    { crate = "native-tls" },
+]
 wildcards = "deny"
 allow-wildcard-paths = true
 

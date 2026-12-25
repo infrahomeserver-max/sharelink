@@ -60,6 +60,14 @@ void main() {
       throwsA(contains('does not exist')),
     );
 
+    // Nothing was agreed to yet, so this asks nobody.
+    final updates = await engine.checkForUpdate(automatic: true);
+    expect(updates, engine.updates());
+    expect((updates.automatic, updates.told), (true, false));
+    await engine.setAutomaticUpdates(enabled: false);
+    expect(engine.updates().automatic, false);
+    expect(engine.updates().told, true);
+
     // Not every build machine has a network, so only that the answer arrives.
     final found = await engine.diagnostics();
     expect(found.records, greaterThanOrEqualTo(0));

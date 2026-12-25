@@ -125,6 +125,7 @@ class AppState extends ChangeNotifier {
     unawaited(publish?.call(const []).catchError((_) {}));
     // Another app may have started this one to share files.
     unawaited(loadShared());
+    unawaited(_checkQuietly());
   }
 
   final AppEngine engine;
@@ -168,10 +169,73 @@ class AppState extends ChangeNotifier {
   /// Opens a page in the browser. Null where the core can do that.
   final Future<void> Function(String url)? openPage;
 
-  Future<void> showSource() {
-    final url = engine.sourceUrl();
-    return openPage?.call(url) ?? engine.openPage(url: url);
+  Future<void> showSource() => _open(engine.sourceUrl());
+
+  Future<void> _open(String url) =>
+      openPage?.call(url) ?? engine.openPage(url: url);
+
+  /// What is known about newer versions. Null if that cannot be read.
+  late Updates? updates = _readUpdates();
+  String _later = '';
+
+  Updates? _readUpdates() {
+    try {
+      return engine.updates();
+    } catch (_) {
+      return null;
+    }
   }
+
+  /// A version newer than this one. Empty if none is known.
+  String get newVersion => updates?.newer ?? '';
+
+  /// Whether the main screen tells about [newVersion].
+  bool get showsNewVersion => newVersion.isNotEmpty && newVersion != _later;
+
+  /// Whether the user still has to be told about the automatic check.
+  bool get asksAboutUpdates => !(updates?.told ?? true);
+
+  /// Hides the new version on the main screen until the next start.
+  void hideNewVersion() {
+    _later = newVersion;
+    notifyListeners();
+  }
+
+  /// Asks GitHub now, also if the automatic check is off.
+  Future<void> checkForUpdate() async {
+    final found = await engine.checkForUpdate(automatic: false);
+    if (_disposed) return;
+    updates = found;
+    notifyListeners();
+  }
+
+  /// The core decides whether a check is due and allowed.
+  Future<void> _checkQuietly() async {
+    try {
+      final found = await engine.checkForUpdate(automatic: true);
+      if (_disposed) return;
+      updates = found;
+      notifyListeners();
+    } catch (_) {
+      // Without a network, for example. The next one is a day later.
+    }
+  }
+
+  Future<void> setAutomaticUpdates(bool on) async {
+    await engine.setAutomaticUpdates(enabled: on);
+    if (_disposed) return;
+    updates = _readUpdates();
+    notifyListeners();
+  }
+
+  /// The answer to the notice about the automatic check.
+  Future<void> answerAboutUpdates(bool on) async {
+    await setAutomaticUpdates(on);
+    if (on) await _checkQuietly();
+  }
+
+  /// Opens the page of [newVersion] in the browser. The user downloads it.
+  Future<void> showNewVersion() => _open(updates?.page ?? '');
 
   /// For example "Sharelink 0.1.1 (build 1234567)".
   late final String version = 'Sharelink ${engine.version()}';

@@ -15,6 +15,8 @@ The owner approved these, in this order. A batch starts once CI is green for the
 3. Devices and settings: renaming, removing for real, more settings, the option for local network connections, update check, and an icon for the other device's system (optional platform field in `Hello`). The update check compares version numbers with GitHub's "latest" release, which is never a draft or a pre-release (changed 2026-12-25).
 4. Android file picker, and an app icon of our own.
 
+- [ ] device **[HW]**: on Windows, macOS and Android, "Check now" in Settings gets an answer. Once there is a newer release, "Download" opens its page in the browser. (Asking GitHub was tried by hand on Linux on 2026-12-25, with `cargo test -p sharelink-core --lib -- --ignored github`.)
+
 New dependencies, new network hosts, and changes to the messages or to pairing still need a yes each. iOS is not approved.
 
 ## Progress (2026-12-24)

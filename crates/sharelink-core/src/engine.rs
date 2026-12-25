@@ -2,8 +2,8 @@
 //! shows the events it receives.
 
 use crate::{
-    ConnectionNews, DeviceInfo, HistoryEntry, Removed, Settings, Store, Unsent,
-    remove_old_transfers, send_until_done,
+    ConnectionNews, DeviceInfo, HistoryEntry, Removed, Settings, Store, Unsent, Updates,
+    remove_old_transfers, send_until_done, update,
 };
 use sharelink_net::{
     About, Attempt, Connection, Diagnostics, EndpointId, Error, Inbound, IncomingOffer, Invite,
@@ -359,6 +359,27 @@ impl Engine {
         self.0.node.set_name(&settings.name);
         *lock(&self.0.settings) = settings;
         Ok(())
+    }
+
+    /// What is known about newer versions, without asking anyone.
+    pub fn updates(&self) -> Result<Updates> {
+        let state = lock(&self.0.store).update_state().map_err(text)?;
+        Ok(state.shown())
+    }
+
+    /// Turns the automatic check on or off. The user has then been told.
+    pub fn set_automatic_updates(&self, on: bool) -> Result<()> {
+        let store = lock(&self.0.store);
+        let mut state = store.update_state().map_err(text)?;
+        state.automatic = on;
+        state.told = true;
+        store.save_update_state(&state).map_err(text)
+    }
+
+    /// Asks GitHub for the newest version. An automatic check does so only if
+    /// it is on, and at most once a day.
+    pub async fn check_for_update(&self, automatic: bool) -> Result<Updates> {
+        update::check(&self.0.store, unix_now(), automatic, update::ask_github()).await
     }
 
     /// Answers a question. A question that is gone is ignored.

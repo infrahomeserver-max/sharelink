@@ -1,6 +1,6 @@
 # Approved dependencies
 
-What the owner has approved, and when. Dependencies from before 2026-12-21 are in [SPEC.md](SPEC.md), section 3.3. `cargo deny` checks licenses and advisories, with the rules in `deny.toml`.
+What the owner has approved, and when. Dependencies from before 2026-12-21 are in [SPEC.md](SPEC.md), section 3.3. `cargo deny` checks licenses and advisories, with the rules in `deny.toml`. It also refuses `openssl`, `openssl-sys` and `native-tls` on every platform. `openssl-probe`, which iroh brings, only looks for certificate folders and has no OpenSSL in it.
 
 | Dependency | License | Purpose | Brings or contacts | Approved | State |
 |---|---|---|---|---|---|
@@ -9,5 +9,9 @@ What the owner has approved, and when. Dependencies from before 2026-12-21 are i
 | mdns-sd 0.23.1 | Apache-2.0 OR MIT | Discovery records without a fixed device ID | flume, if-addrs, socket-pktinfo, spin (all MIT, or MIT with a choice). Local multicast only. Replaces iroh-mdns-address-lookup and swarm-discovery | 2026-12-21 | In use |
 | windows-sys 0.61.2 | MIT OR Apache-2.0 | Encrypts the device key on Windows (DPAPI). Used only by `sharelink-seal` | windows-link. Both were already in the build. Contacts nothing | 2026-12-24 | In use |
 | netdev 0.48.1 | MIT | Tells Wi-Fi from cable on this device's own network interfaces. Used only by `sharelink-net` | Nothing new: it was already in the build through iroh's `netwatch`. Contacts nothing | 2026-12-24 | In use |
-| Host `api.github.com` | - | Update check: asks for the newest release | Shows GitHub the IP address, the time, and that it is Sharelink. Off by default, at most once a day, or when the user taps "Check now" | 2026-12-24 | Approved, not built yet |
+| Host `api.github.com` | - | Update check: asks for the newest release | Shows GitHub the IP address, the time, and that it is Sharelink. On by default after a notice at the first start, at most once a day, or when the user taps "Check now". For this feature only | 2026-12-24, changed 2026-12-25 | In use |
+| reqwest 0.13.5 | MIT OR Apache-2.0 | HTTPS request of the update check. Used only by `sharelink-core` | Nothing new: it was already in the build through iroh, with the same features. Contacts only `api.github.com` | 2026-12-25 | In use |
+| webpki-roots 1.0.12 | CDLA-Permissive-2.0 | Root certificates for that request | Nothing new: it was already in the build through iroh. Data only | 2026-12-25 | In use |
+| serde_json 1.0.157 | MIT OR Apache-2.0 | Reads GitHub's answer | New: serde_json and zmij 1.0.23 (MIT). itoa, memchr, serde and serde_core were already in the build | 2026-12-25 | In use |
+| rustls 0.23.49 | Apache-2.0 OR ISC OR MIT | Gives reqwest its encryption and certificates, as the owner asked for rustls only | Nothing new: it was already in the build through iroh and reqwest, with the same features | 2026-12-25, as part of the update check | In use |
 | keyring 4.2.0 | MIT OR Apache-2.0 | Private key in the system's credential store | - | 2026-12-21, withdrawn 2026-12-24 | Never added. See [ADR 0001](adr/0001-device-key-storage.md) |

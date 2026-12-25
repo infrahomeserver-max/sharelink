@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `convert`, `device`, `medium`, `open_store`, `parse`, `seconds`, `start_with`, `system`
+// These functions are ignored because they are not marked as `pub`: `convert`, `device`, `medium`, `open_store`, `parse`, `seconds`, `start_with`, `system`, `updates`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AppEngine>>
@@ -17,6 +17,10 @@ abstract class AppEngine implements RustOpaqueInterface {
   Future<OwnInvite> beginPairing();
 
   Future<void> cancel({required int transfer});
+
+  /// Asks GitHub for the newest version. An automatic check does so only if
+  /// it is on, and at most once a day.
+  Future<Updates> checkForUpdate({required bool automatic});
 
   Future<void> clearHistory();
 
@@ -53,6 +57,9 @@ abstract class AppEngine implements RustOpaqueInterface {
   Future<void> resume({required int transfer});
 
   Future<int> send({required String to, required List<String> paths});
+
+  /// Turns the automatic check on or off. The user has then been told.
+  Future<void> setAutomaticUpdates({required bool enabled});
 
   Future<void> setSettings({required AppSettings settings});
 
@@ -93,6 +100,9 @@ abstract class AppEngine implements RustOpaqueInterface {
 
   /// The files still needed for sending, also after a restart.
   Future<List<String>> unsentPaths();
+
+  /// Asks nobody.
+  Updates updates();
 
   /// For example `0.1.1 (build 1234567)`.
   String version();
@@ -504,4 +514,42 @@ class StartError implements FrbException {
           runtimeType == other.runtimeType &&
           message == other.message &&
           keyUnreadable == other.keyUnreadable;
+}
+
+/// What is known about newer versions.
+class Updates {
+  /// Check once a day, when the app starts.
+  final bool automatic;
+
+  /// The user has answered the notice about the automatic check. Nothing is
+  /// checked automatically before that.
+  final bool told;
+
+  /// A version that is newer than this one, such as `0.1.4`. Empty if none
+  /// is known.
+  final String newer;
+
+  /// Where the user can download it. Empty if none is known.
+  final String page;
+
+  const Updates({
+    required this.automatic,
+    required this.told,
+    required this.newer,
+    required this.page,
+  });
+
+  @override
+  int get hashCode =>
+      automatic.hashCode ^ told.hashCode ^ newer.hashCode ^ page.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Updates &&
+          runtimeType == other.runtimeType &&
+          automatic == other.automatic &&
+          told == other.told &&
+          newer == other.newer &&
+          page == other.page;
 }

@@ -4,6 +4,7 @@ import 'about.dart';
 import 'app_state.dart';
 import 'diagnostics_screen.dart';
 import 'src/rust/api/engine.dart';
+import 'updates.dart';
 
 class SettingsDialog extends StatefulWidget {
   const SettingsDialog({required this.state, super.key});
@@ -19,6 +20,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late final _name = TextEditingController(text: _saved.name);
   late String _folder = _saved.folder;
   late bool _reduceAnimations = _saved.reduceAnimations;
+  late final bool _savedUpdates = widget.state.updates?.automatic ?? false;
+  late bool _automaticUpdates = _savedUpdates;
   String? _error;
 
   @override
@@ -40,6 +43,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
     );
     try {
       await widget.state.saveSettings(settings);
+      if (_automaticUpdates != _savedUpdates) {
+        await widget.state.setAutomaticUpdates(_automaticUpdates);
+      }
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -59,6 +65,12 @@ class _SettingsDialogState extends State<SettingsDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             About(state: widget.state),
+            const Divider(height: 24),
+            UpdateSettings(
+              state: widget.state,
+              automatic: _automaticUpdates,
+              onAutomatic: (on) => setState(() => _automaticUpdates = on),
+            ),
             const Divider(height: 24),
             TextField(
               controller: _name,

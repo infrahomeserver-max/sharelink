@@ -13,6 +13,9 @@ mod version;
 pub use about::{About, Platform, clean_name};
 pub use discovery::{Diagnostics, DiscoveryKey, NetworkInterface};
 pub use iroh::endpoint::Connection;
+/// The encryption that connections use, for other connections too. It includes
+/// a key exchange that is safe from quantum computers.
+pub use iroh::tls::default_provider as encryption;
 pub use iroh::{EndpointId, SecretKey};
 pub use link::{Link, Medium, watch_link};
 pub use pair::{

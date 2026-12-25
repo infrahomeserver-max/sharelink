@@ -70,4 +70,7 @@ Small decisions made without asking, one line each.
 - 2026-12-25: Devices announce themselves every 45 seconds and ask about once a minute, instead of only at changes. Otherwise a phone that comes back to the app stays unseen for up to 15 minutes, although it sees the others. This costs a few small packets a minute.
 - 2026-12-25: A start of the app stops a core that still runs in the same process on the same data, as on Android after the screen was replaced. Moving the running core to the new screen would keep transfers going, but needs the whole state to be sent again. Look at it again if interrupted transfers turn out to be common.
 - 2026-12-25: Looking again gives known devices 10 seconds to answer before their green dot goes. Removing all dots at once would be faster, but would make devices that are there flicker.
+- 2026-12-25 (owner): The update check is on by default, instead of off as decided on 2026-12-24. A notice at the first start says so, also for people who update, and nothing is asked before they answer it. There is no desktop notification.
+- 2026-12-25: A failed update check counts for the day too, so that a computer without internet does not ask at every start. "Check now" is not limited.
+- 2026-12-25: The update check uses the encryption setup of iroh, since the plain one of `ring` lacks a key exchange that is safe from quantum computers, and rustls advises against it.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.

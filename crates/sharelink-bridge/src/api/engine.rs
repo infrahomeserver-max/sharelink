@@ -76,6 +76,20 @@ pub struct AppSettings {
     pub reduce_animations: bool,
 }
 
+/// What is known about newer versions.
+pub struct Updates {
+    /// Check once a day, when the app starts.
+    pub automatic: bool,
+    /// The user has answered the notice about the automatic check. Nothing is
+    /// checked automatically before that.
+    pub told: bool,
+    /// A version that is newer than this one, such as `0.1.4`. Empty if none
+    /// is known.
+    pub newer: String,
+    /// Where the user can download it. Empty if none is known.
+    pub page: String,
+}
+
 /// A transfer that has ended.
 pub struct HistoryItem {
     /// When it ended, in seconds since 1970.
@@ -249,6 +263,23 @@ impl AppEngine {
         sharelink_core::open_page(&url).map_err(|e| e.to_string())
     }
 
+    /// Asks nobody.
+    #[frb(sync)]
+    pub fn updates(&self) -> Result<Updates, String> {
+        self.engine.updates().map(updates)
+    }
+
+    /// Turns the automatic check on or off. The user has then been told.
+    pub async fn set_automatic_updates(&self, enabled: bool) -> Result<(), String> {
+        self.engine.set_automatic_updates(enabled)
+    }
+
+    /// Asks GitHub for the newest version. An automatic check does so only if
+    /// it is on, and at most once a day.
+    pub async fn check_for_update(&self, automatic: bool) -> Result<Updates, String> {
+        self.engine.check_for_update(automatic).await.map(updates)
+    }
+
     pub async fn devices(&self) -> Result<Vec<Device>, String> {
         let mut about = self.engine.about_devices();
         let known = |d: sharelink_net::PairedDevice| {
@@ -403,6 +434,16 @@ fn open_store(data_folder: Option<String>) -> Result<Store, StartError> {
         .or_else(Store::default_folder);
     let folder = folder.ok_or_else(|| "no place to keep data was found".to_string())?;
     Ok(Store::open(&folder).map_err(|e| e.to_string())?)
+}
+
+fn updates(known: sharelink_core::Updates) -> Updates {
+    let page = known.newer.as_deref().map(sharelink_core::release_page);
+    Updates {
+        automatic: known.automatic,
+        told: known.told,
+        newer: known.newer.unwrap_or_default(),
+        page: page.unwrap_or_default(),
+    }
 }
 
 fn seconds(time: SystemTime) -> i64 {
