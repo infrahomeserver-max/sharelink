@@ -573,16 +573,18 @@ impl Shared {
                 if lock(&self.own).contains(&name) {
                     return;
                 }
-                let changed = self.seen.send_if_modified(|seen| {
+                self.seen.send_if_modified(|seen| {
                     if seen.len() >= MAX_RECORDS && !seen.contains_key(&name) {
                         return false;
                     }
                     let old = seen.insert(name, record.clone());
-                    old != Some(record)
+                    let changed = old != Some(record);
+                    if changed {
+                        // Before anyone can see the record.
+                        *lock(&self.last_record) = Some(SystemTime::now());
+                    }
+                    changed
                 });
-                if changed {
-                    *lock(&self.last_record) = Some(SystemTime::now());
-                }
             }
             ServiceEvent::ServiceRemoved(_, name) => {
                 self.seen
