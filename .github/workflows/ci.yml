@@ -224,11 +224,13 @@ jobs:
           "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
       - name: Set the version
         run: bash ../scripts/build-version.sh
-      # Two builds and the emulator do not fit next to everything that GitHub installs.
-      # These are for .NET, Haskell, Swift and CodeQL, which this job does not use.
-      - name: Free disk space
+      # A build and the emulator used about 15 GB. GitHub's machines have not always had that much
+      # free. These are for .NET, Haskell, Swift and CodeQL, which this job does not use.
+      - name: Free disk space if there is too little
         run: |
           df -h /
+          free=$(df --output=avail -BG / | tail -n 1 | tr -dc 0-9)
+          if [ "$free" -ge 40 ]; then exit 0; fi
           sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /opt/hostedtoolcache/CodeQL
           df -h /
       # Android's lint crashes on Java 17, the default here, since it calls List.removeLast().
@@ -318,9 +320,11 @@ jobs:
       - name: Set the version
         run: bash ../scripts/build-version.sh
       # The same as in the job above.
-      - name: Free disk space
+      - name: Free disk space if there is too little
         run: |
           df -h /
+          free=$(df --output=avail -BG / | tail -n 1 | tr -dc 0-9)
+          if [ "$free" -ge 40 ]; then exit 0; fi
           sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /opt/hostedtoolcache/CodeQL
           df -h /
       - name: Use Java 21
