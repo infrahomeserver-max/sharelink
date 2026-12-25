@@ -153,14 +153,17 @@ for run in 1 2 3 4 5; do
 done
 
 # Android can close the screen and open a new one during the first start, for example when the theme
-# changes. In 0.1.1, the new one then waited forever for the key. A new font weight does the same,
-# at the moment when the app begins to encrypt its first key.
-for run in 1 2 3; do
+# changes. In 0.1.1, the new one then waited forever for the key. A new font weight does the same.
+# It takes effect 0.1 to 0.3 seconds after the step it waits for, so it waits for different ones, to
+# also hit the moment when the app encrypts its first key.
+run=0
+for step in "Asking Android for" "Starting the core" "begins to encrypt"; do
+  run=$((run + 1))
   adb shell pm clear "$APP" > /dev/null
   adb logcat -c
   adb shell am start -n "$APP/.MainActivity" > /dev/null
   # In one command on the phone, since each adb call takes longer than the encryption.
-  adb shell "timeout 60 sh -c 'until logcat -d -s flutter:I | grep -q \"begins to encrypt\"; do sleep 0.02; done'
+  adb shell "timeout 60 sh -c 'until logcat -d -s flutter:I | grep -q \"$step\"; do sleep 0.02; done'
     settings put secure font_weight_adjustment $((run * 100))"
   expect "Pair your first device" "first start $run of 3 with a new screen in the middle"
   steps
