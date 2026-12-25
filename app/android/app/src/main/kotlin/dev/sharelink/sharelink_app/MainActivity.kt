@@ -91,8 +91,8 @@ class MainActivity : FlutterActivity() {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "folders" -> inBackground(result) { folders() }
-                "sealKey" -> inBackground(result) { KeySealer.seal(call.arguments<ByteArray>()!!) }
-                "openKey" -> inBackground(result) { KeySealer.open(call.arguments<ByteArray>()!!) }
+                "sealKey" -> inBackground(result) { withKey { KeySealer.seal(call.arguments<ByteArray>()!!) } }
+                "openKey" -> inBackground(result) { withKey { KeySealer.open(call.arguments<ByteArray>()!!) } }
                 "pick" -> pickFiles(result)
                 "pickFolder" -> pick(result, Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER)
                 "takeShared" -> takeShared(result)
@@ -128,6 +128,16 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         worker.shutdown()
         super.onDestroy()
+    }
+
+    /**
+     * Sealing replaces the key in Android's key store. If Android has closed this screen and opened
+     * a new one, work that still waits here must not replace the key that the new one uses. Work
+     * that has begun ends first, since the new screen waits for it.
+     */
+    private fun withKey(work: () -> ByteArray): ByteArray = synchronized(KeySealer) {
+        if (worker.isShutdown) throw IOException("this screen is closed")
+        work()
     }
 
     private fun inBackground(result: MethodChannel.Result, work: () -> Any?) {

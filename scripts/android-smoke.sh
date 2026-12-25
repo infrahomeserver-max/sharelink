@@ -151,3 +151,27 @@ for run in 1 2 3 4 5; do
   adb shell am start -W -n "$APP/.MainActivity" > /dev/null
   expect "Pair your first device" "new start $run of 5"
 done
+
+# Android can close the screen and open a new one during the first start, for example when the theme
+# changes. In 0.1.1, the new one then waited forever for the key. A new font weight does the same,
+# at the moment when the app begins to encrypt its first key.
+for run in 1 2 3; do
+  adb shell pm clear "$APP" > /dev/null
+  adb logcat -c
+  adb shell am start -n "$APP/.MainActivity" > /dev/null
+  # In one command on the phone, since each adb call takes longer than the encryption.
+  adb shell "timeout 60 sh -c 'until logcat -d -s flutter:I | grep -q \"begins to encrypt\"; do sleep 0.02; done'
+    settings put secure font_weight_adjustment $((run * 100))"
+  expect "Pair your first device" "first start $run of 3 with a new screen in the middle"
+  steps
+  # Otherwise, this has tested nothing.
+  if [ "$(steps | grep -c 'Loading the core')" -lt 2 ]; then
+    echo "FAIL  Android did not open a new screen"
+    exit 1
+  fi
+  key_is_sealed "and its key is encrypted"
+  # The key must also fit the one in Android's key store.
+  adb shell am force-stop "$APP"
+  adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+  expect "Pair your first device" "and can be used at the next start"
+done

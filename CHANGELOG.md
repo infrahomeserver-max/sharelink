@@ -4,6 +4,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+- Android: 0.1.1 can hang on the first start on some Android devices. This is fixed in 0.1.2.
+
 ## 0.1.1 (2026-12-25)
 
 - Transfers show speed, time left and how the devices are connected. The history can be searched, and a received file can be shown in its folder.

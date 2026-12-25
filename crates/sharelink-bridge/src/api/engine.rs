@@ -1,8 +1,9 @@
 //! The interface the app uses. Device IDs are passed as text.
 
 use crate::frb_generated::StreamSink;
+use crate::sealer::AppSealer;
 use flutter_rust_bridge::{DartFnFuture, frb};
-use sharelink_core::{Engine, Event, HistoryEntry, KeyError, Sealer, Settings, Store};
+use sharelink_core::{Engine, Event, HistoryEntry, KeyError, Settings, Store};
 use sharelink_net::Platform;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -173,11 +174,7 @@ impl AppEngine {
         seal: impl Fn(Vec<u8>) -> DartFnFuture<Vec<u8>> + Send + Sync + 'static,
         open: impl Fn(Vec<u8>) -> DartFnFuture<Vec<u8>> + Send + Sync + 'static,
     ) -> Result<AppEngine, StartError> {
-        let sealer = AppSealer {
-            runtime: Handle::current(),
-            seal: Box::new(seal),
-            open: Box::new(open),
-        };
+        let sealer = AppSealer::new(Handle::current(), Box::new(seal), Box::new(open));
         let store = open_store(Some(data_folder))?.with_sealer(Arc::new(sealer));
         Self::start_with(store).await
     }
@@ -368,41 +365,6 @@ fn open_store(data_folder: Option<String>) -> Result<Store, StartError> {
         .or_else(Store::default_folder);
     let folder = folder.ok_or_else(|| "no place to keep data was found".to_string())?;
     Ok(Store::open(&folder).map_err(|e| e.to_string())?)
-}
-
-type AppFunction = Box<dyn Fn(Vec<u8>) -> DartFnFuture<Vec<u8>> + Send + Sync>;
-
-/// Passes the key to the app and back. Must not be used on an async thread.
-struct AppSealer {
-    runtime: Handle,
-    seal: AppFunction,
-    open: AppFunction,
-}
-
-impl AppSealer {
-    fn call(&self, function: &AppFunction, data: &[u8]) -> std::io::Result<Vec<u8>> {
-        let result = self.runtime.block_on(function(data.to_vec()));
-        if result.is_empty() {
-            return Err(std::io::Error::other("Android's key store refused"));
-        }
-        Ok(result)
-    }
-}
-
-impl Sealer for AppSealer {
-    fn seal(&self, secret: &[u8]) -> std::io::Result<Vec<u8>> {
-        self.call(&self.seal, secret)
-    }
-
-    fn open(&self, sealed: &[u8]) -> std::io::Result<Vec<u8>> {
-        self.call(&self.open, sealed)
-    }
-}
-
-impl std::fmt::Debug for AppSealer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("AppSealer")
-    }
 }
 
 fn parse(id: &str) -> Result<sharelink_net::EndpointId, String> {

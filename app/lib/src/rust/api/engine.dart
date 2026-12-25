@@ -7,9 +7,8 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `call`, `convert`, `device`, `medium`, `open_store`, `parse`, `start_with`, `system`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AppSealer`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `from`, `open`, `seal`
+// These functions are ignored because they are not marked as `pub`: `convert`, `device`, `medium`, `open_store`, `parse`, `start_with`, `system`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AppEngine>>
 abstract class AppEngine implements RustOpaqueInterface {

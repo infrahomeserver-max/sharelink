@@ -140,6 +140,7 @@ The private key is in the file `device.key` in the data folder. The reasons are 
 | Linux, macOS | The 32 bytes of the key | File mode 0600, in a folder with mode 0700. macOS is decided again in Phase 7 |
 
 - **Creating:** the file is written under a temporary name, read back and checked, and then renamed. A lock file keeps two programs from creating a key at the same time.
+- **Android can replace the app's screen** in the same process while the key is loaded. The new start then ends the old one, which releases the lock without changing the key file. The old screen can no longer replace the key in Keystore.
 - **Older versions** wrote the plain 32 bytes on every system. On Android and Windows, such a key is sealed at the next start, and the plain file is replaced in the same step. If sealing fails, the app does not start, says why, and leaves the file as it is.
 - **Permissions** are checked at every load on Linux and macOS. A key or folder that group or others can access is refused, not repaired, since the key may no longer be secret. The one exception is the folder, which is set to 0700 when the program starts, because older versions left it open. A folder with other files and no key is left alone and refused.
 - **An unreadable key is never replaced without asking.** The app says that this device must be paired again, and offers to try again or to start over. Starting over deletes the key, the paired devices and the list of unfinished sending, and creates a new identity. In the command-line tool this is `sharelink start-over`.

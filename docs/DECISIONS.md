@@ -66,4 +66,5 @@ Small decisions made without asking, one line each.
 - 2026-12-25 (owner): The install scripts take GitHub's "latest" release from right after v0.1.1 on. Earlier, they would find nothing, since all releases before it are pre-releases.
 - 2026-12-25: `ci.yml` stays the only workflow, so a release runs the same jobs as every push. A manual run also packs the files, which tests all of a release except signing and publishing.
 - 2026-12-25: `scripts/bump-version.sh` does not commit, so that the diff is read first. It changes `Cargo.lock` too, and takes only the next patch, or the current version if the changelog does not list it yet.
+- 2026-12-25 (approved by the owner): On Android, a new start of the app ends an unfinished one in the same process, which otherwise keeps the lock on the device key forever. There is no time limit instead, since it could fail on slow phones.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.
