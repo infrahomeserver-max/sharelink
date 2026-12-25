@@ -8,6 +8,7 @@ import 'package:sharelink_app/device_info.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/pair_screen.dart';
 import 'package:sharelink_app/progress.dart';
+import 'package:sharelink_app/scan_screen.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/start_attempt.dart';
 import 'package:sharelink_app/start_problem.dart';
@@ -19,6 +20,40 @@ const newVersion = Updates(
   newer: '0.1.4',
   page: 'https://example.com/v0.1.4',
 );
+
+class FakeCamera implements QrCamera {
+  final calls = <String>[];
+  final pictures = StreamController<CameraPicture?>();
+  late final _next = StreamIterator(pictures.stream);
+
+  /// Why it does not open.
+  String? problem;
+
+  @override
+  Future<void> open() async {
+    calls.add('open');
+    if (problem case final problem?) throw problem;
+  }
+
+  @override
+  Future<CameraPicture?> next() async {
+    await _next.moveNext();
+    return _next.current;
+  }
+
+  @override
+  Future<void> close() async => calls.add('close');
+
+  /// See [FakeEngine.codes].
+  void see(int width) => pictures.add(
+    CameraPicture(
+      grey: Uint8List(width * 2),
+      width: width,
+      height: 2,
+      quarterTurns: 1,
+    ),
+  );
+}
 
 /// Stands in for the Rust core, and records what the app asks of it.
 class FakeEngine implements AppEngine {
@@ -117,8 +152,24 @@ class FakeEngine implements AppEngine {
   }
 
   @override
-  Future<String> pairWithLink({required String link}) async =>
-      throw 'this is not a valid pairing link';
+  Future<String> pairWithLink({required String link}) async {
+    calls.add('link $link');
+    throw 'this is not a valid pairing link';
+  }
+
+  /// What the core finds in pictures, by their width.
+  static const codes = {
+    2: ScannedCode(found: false, link: ''),
+    4: ScannedCode(found: true, link: ''),
+    6: ScannedCode(found: true, link: 'sharelink://scanned'),
+  };
+
+  @override
+  Future<ScannedCode> readCode({
+    required List<int> grey,
+    required int width,
+    required int height,
+  }) async => codes[width]!;
 
   @override
   Future<String> pairNearby({required String id}) async {
@@ -240,6 +291,7 @@ Future<FakeEngine> open(
   void Function(AppState)? onState,
   Updates known = noUpdate,
   Object onGitHub = noUpdate,
+  QrCamera? camera,
 }) async {
   final engine = FakeEngine()
     ..paired = paired
@@ -256,6 +308,7 @@ Future<FakeEngine> open(
     publish: publish,
     showTransferring: showTransferring,
     takeShared: takeShared,
+    camera: camera,
   );
   onState?.call(state);
   addTearDown(state.dispose);
@@ -461,6 +514,98 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.textContaining('not a valid pairing link'), findsOneWidget);
+  });
+
+  testWidgets('computers have no scanner', (tester) async {
+    await open(tester, paired: []);
+    await openPairing(tester);
+    expect(find.text('Scan QR'), findsNothing);
+  });
+
+  /// The scanner shows a moving circle until the first picture is drawn, so
+  /// this cannot wait until nothing moves.
+  Future<void> openScanner(WidgetTester tester) async {
+    await tester.tap(find.text('Scan QR'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  testWidgets('uses the camera only from "Scan QR" until it has a link', (
+    tester,
+  ) async {
+    final camera = FakeCamera();
+    final engine = await open(tester, paired: [], camera: camera);
+    await openPairing(tester);
+    expect(camera.calls, isEmpty);
+
+    await openScanner(tester);
+    expect(camera.calls, ['open']);
+    camera.see(2);
+    await tester.pump();
+    expect(find.textContaining('Point the camera'), findsOneWidget);
+    camera.see(4);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('not a pairing code'), findsOneWidget);
+    expect(engine.calls, ['begin']);
+
+    camera.see(6);
+    await tester.pumpAndSettle();
+    expect(find.byType(ScanScreen), findsNothing);
+    expect(camera.calls, ['open', 'close']);
+    expect(engine.calls, ['begin', 'link sharelink://scanned']);
+    // What the core says about the link is shown like for a typed one.
+    expect(find.textContaining('not a valid pairing link'), findsOneWidget);
+  });
+
+  testWidgets('leaving the scanner turns the camera off', (tester) async {
+    final camera = FakeCamera();
+    final engine = await open(tester, paired: [], camera: camera);
+    await openPairing(tester);
+    await openScanner(tester);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(camera.calls, ['open', 'close']);
+    // A picture that was on its way.
+    camera.see(6);
+    await tester.pumpAndSettle();
+    expect(find.byType(PairScreen), findsOneWidget);
+    expect(engine.calls, ['begin']);
+  });
+
+  testWidgets('the scanner closes when the camera does', (tester) async {
+    final camera = FakeCamera();
+    await open(tester, paired: [], camera: camera);
+    await openPairing(tester);
+    await openScanner(tester);
+    camera.pictures.add(null);
+    await tester.pumpAndSettle();
+    expect(find.byType(ScanScreen), findsNothing);
+    expect(find.byType(PairScreen), findsOneWidget);
+  });
+
+  testWidgets('says why the camera cannot be used', (tester) async {
+    final camera = FakeCamera()..problem = 'Sharelink may not use the camera';
+    await open(tester, paired: [], camera: camera);
+    await openPairing(tester);
+    await openScanner(tester);
+    expect(find.text('Sharelink may not use the camera'), findsOneWidget);
+  });
+
+  testWidgets('pairing from the other side closes the scanner too', (
+    tester,
+  ) async {
+    final camera = FakeCamera();
+    final engine = await open(tester, paired: [], camera: camera);
+    await openPairing(tester);
+    await openScanner(tester);
+    engine.paired = [phone];
+    await emit(tester, engine, event(EventKind.paired, peer: 'Phone'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ScanScreen), findsNothing);
+    expect(find.byType(PairScreen), findsNothing);
+    expect(find.text('Send files'), findsOneWidget);
+    expect(camera.calls, ['open', 'close']);
   });
 
   testWidgets('removes a device only after asking', (tester) async {

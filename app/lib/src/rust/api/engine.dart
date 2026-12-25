@@ -50,6 +50,14 @@ abstract class AppEngine implements RustOpaqueInterface {
 
   Future<void> pause({required int transfer});
 
+  /// Looks for a pairing code in a picture, and keeps nothing of it. `grey`
+  /// has one byte for each pixel, row by row.
+  Future<ScannedCode> readCode({
+    required List<int> grey,
+    required int width,
+    required int height,
+  });
+
   /// Looks for devices on this network at once, and shows this one to them.
   Future<void> refresh();
 
@@ -492,6 +500,28 @@ class OwnInvite {
           runtimeType == other.runtimeType &&
           link == other.link &&
           name == other.name;
+}
+
+/// What a picture from the camera shows.
+class ScannedCode {
+  /// There is a QR code in it, maybe not one of Sharelink.
+  final bool found;
+
+  /// For `pair_with_link`. Empty if there is none.
+  final String link;
+
+  const ScannedCode({required this.found, required this.link});
+
+  @override
+  int get hashCode => found.hashCode ^ link.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScannedCode &&
+          runtimeType == other.runtimeType &&
+          found == other.found &&
+          link == other.link;
 }
 
 /// Why the app could not start.

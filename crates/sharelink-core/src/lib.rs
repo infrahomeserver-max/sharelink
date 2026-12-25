@@ -4,6 +4,7 @@
 mod engine;
 mod history;
 mod key;
+mod scan;
 mod show;
 mod store;
 mod unsent;
@@ -12,6 +13,7 @@ mod update;
 pub use engine::{Engine, Event, OwnInvite};
 pub use history::HistoryEntry;
 pub use key::KeyError;
+pub use scan::{Scanned, read_code};
 pub use sharelink_seal::Sealer;
 pub use sharelink_transfer::cleanup::Removed;
 pub use show::{SOURCE_URL, open_page, show_in_folder};

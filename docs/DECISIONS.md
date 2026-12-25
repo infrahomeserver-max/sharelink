@@ -73,4 +73,6 @@ Small decisions made without asking, one line each.
 - 2026-12-25 (owner): The update check is on by default, instead of off as decided on 2026-12-24. A notice at the first start says so, also for people who update, and nothing is asked before they answer it. There is no desktop notification.
 - 2026-12-25: A failed update check counts for the day too, so that a computer without internet does not ask at every start. "Check now" is not limited.
 - 2026-12-25: The update check uses the encryption setup of iroh, since the plain one of `ring` lacks a key exchange that is safe from quantum computers, and rustls advises against it.
+- 2026-12-25 (owner): The app asks for the camera only after a tap on "Scan QR", never at the start, and nothing from the camera is stored or sent.
+- 2026-12-25: The scanner uses Android's own Camera2 instead of CameraX, which would add several libraries for functions that are not needed. Its preview is grey, since only the brightness is passed on.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.

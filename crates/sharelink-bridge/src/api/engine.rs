@@ -4,7 +4,7 @@ use crate::frb_generated::StreamSink;
 use crate::running;
 use crate::sealer::AppSealer;
 use flutter_rust_bridge::{DartFnFuture, frb};
-use sharelink_core::{Engine, Event, HistoryEntry, Settings, Store};
+use sharelink_core::{Engine, Event, HistoryEntry, Scanned, Settings, Store};
 use sharelink_net::Platform;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -88,6 +88,14 @@ pub struct Updates {
     pub newer: String,
     /// Where the user can download it. Empty if none is known.
     pub page: String,
+}
+
+/// What a picture from the camera shows.
+pub struct ScannedCode {
+    /// There is a QR code in it, maybe not one of Sharelink.
+    pub found: bool,
+    /// For `pair_with_link`. Empty if there is none.
+    pub link: String,
 }
 
 /// A transfer that has ended.
@@ -343,6 +351,19 @@ impl AppEngine {
 
     pub async fn pair_with_link(&self, link: String) -> Result<String, String> {
         self.engine.pair_with_link(&link).await
+    }
+
+    /// Looks for a pairing code in a picture, and keeps nothing of it. `grey`
+    /// has one byte for each pixel, row by row.
+    pub fn read_code(&self, grey: Vec<u8>, width: u32, height: u32) -> ScannedCode {
+        let code = sharelink_core::read_code(&grey, width as usize, height as usize);
+        ScannedCode {
+            found: code != Scanned::Nothing,
+            link: match code {
+                Scanned::Link(link) => link,
+                Scanned::Nothing | Scanned::OtherCode => String::new(),
+            },
+        }
     }
 
     pub async fn pair_nearby(&self, id: String) -> Result<String, String> {

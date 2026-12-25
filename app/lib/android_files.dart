@@ -1,5 +1,39 @@
 import 'package:flutter/services.dart';
 
+import 'scan_screen.dart';
+
+/// The camera, through QrCamera.kt.
+class AndroidCamera implements QrCamera {
+  const AndroidCamera();
+
+  @override
+  Future<void> open() async {
+    try {
+      await AndroidFiles._channel.invokeMethod<void>('openCamera');
+    } on PlatformException catch (e) {
+      throw e.message ?? 'the camera could not be opened';
+    }
+  }
+
+  @override
+  Future<CameraPicture?> next() async {
+    final picture = await AndroidFiles._channel.invokeMapMethod<String, Object>(
+      'nextPicture',
+    );
+    if (picture == null) return null;
+    return CameraPicture(
+      grey: picture['grey']! as Uint8List,
+      width: picture['width']! as int,
+      height: picture['height']! as int,
+      quarterTurns: picture['turns']! as int,
+    );
+  }
+
+  @override
+  Future<void> close() =>
+      AndroidFiles._channel.invokeMethod<void>('closeCamera');
+}
+
 /// Files on Android, where apps get no paths to shared files.
 /// The other side is MainActivity.kt.
 class AndroidFiles {

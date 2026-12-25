@@ -6,6 +6,7 @@ import 'package:qr/qr.dart';
 
 import 'app_state.dart';
 import 'refresh.dart';
+import 'scan_screen.dart';
 import 'src/rust/api/engine.dart';
 
 /// Other devices can ask to pair only while this screen is open.
@@ -58,7 +59,22 @@ class _PairScreenState extends State<PairScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Paired with ${widget.state.lastPaired}')),
     );
-    Navigator.of(context).pop();
+    // The scanner may be on top.
+    final route = ModalRoute.of(context);
+    Navigator.of(context)
+      ..popUntil((r) => r == route || r.isFirst)
+      ..pop();
+  }
+
+  Future<void> _scan(QrCamera camera) async {
+    final engine = widget.state.engine;
+    final link = await Navigator.of(context).push(
+      MaterialPageRoute<String>(
+        builder: (_) => ScanScreen(engine: engine, camera: camera),
+      ),
+    );
+    if (link == null || !mounted) return;
+    await _pair(() => engine.pairWithLink(link: link));
   }
 
   Future<void> _pair(Future<String> Function() action) async {
@@ -119,9 +135,23 @@ class _PairScreenState extends State<PairScreen> {
 
   List<Widget> _otherLink(TextStyle? heading) {
     final engine = widget.state.engine;
+    final camera = widget.state.camera;
     return [
-      Text('Use a link from the other device', style: heading),
+      Text(
+        camera == null
+            ? 'Use a link from the other device'
+            : 'Use the code or link from the other device',
+        style: heading,
+      ),
       const SizedBox(height: 8),
+      if (camera != null) ...[
+        OutlinedButton.icon(
+          icon: const Icon(Icons.qr_code_scanner),
+          label: const Text('Scan QR'),
+          onPressed: _busy ? null : () => _scan(camera),
+        ),
+        const SizedBox(height: 16),
+      ],
       TextField(
         controller: _link,
         decoration: InputDecoration(
@@ -276,13 +306,13 @@ class QrView extends StatelessWidget {
     return Semantics(
       label: 'QR code with the pairing link',
       image: true,
-      child: CustomPaint(size: Size.square(size), painter: _QrPainter(image)),
+      child: CustomPaint(size: Size.square(size), painter: QrPainter(image)),
     );
   }
 }
 
-class _QrPainter extends CustomPainter {
-  _QrPainter(this.image);
+class QrPainter extends CustomPainter {
+  QrPainter(this.image);
 
   final QrImage image;
 
@@ -308,5 +338,5 @@ class _QrPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_QrPainter old) => old.image != image;
+  bool shouldRepaint(QrPainter old) => old.image != image;
 }

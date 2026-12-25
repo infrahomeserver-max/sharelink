@@ -30,7 +30,7 @@ trap 'if [ -n "$EMULATOR" ]; then kill "$EMULATOR" 2>/dev/null || true; fi' EXIT
 # Starts the emulator like a new phone, without anything from an earlier start.
 boot() {
   # All of GitHub's 4 processors, since drawing the screen without a graphics card is slow.
-  emulator -avd smoke -wipe-data -no-window -no-audio -no-boot-anim -no-snapshot \
+  emulator -avd smoke -camera-back emulated -wipe-data -no-window -no-audio -no-boot-anim -no-snapshot \
     -gpu swiftshader_indirect -cores 4 -memory 4096 > emulator.log 2>&1 &
   EMULATOR=$!
   if ! timeout 400 bash -c 'adb wait-for-device
@@ -175,3 +175,53 @@ for run in 1 2 3; do
   adb shell am start -W -n "$APP/.MainActivity" > /dev/null
   expect "Pair your first device" "and can be used at the next start"
 done
+
+# The camera for pairing codes. The emulator has one that shows a moving test picture.
+tap() { # tap <text or ID of a button>, scrolling down to it if needed
+  local node=
+  for _ in $(seq 20); do
+    screen=$(adb exec-out uiautomator dump /dev/tty 2>&1 || true)
+    node=$(grep -o "<node [^>]*$1[^>]*>" <<< "$screen" | grep 'clickable="true"' | head -1 || true)
+    if [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]]; then
+      adb shell input tap $(((BASH_REMATCH[1] + BASH_REMATCH[3]) / 2)) \
+        $(((BASH_REMATCH[2] + BASH_REMATCH[4]) / 2))
+      return
+    fi
+    if grep -q "Nearby devices" <<< "$screen"; then adb shell input swipe 150 400 150 250 500; fi
+    sleep 2
+  done
+  echo "FAIL  there is no \"$1\" to tap"
+  explain || true
+  exit 1
+}
+camera_allowed() { grep -q 'permission.CAMERA: granted=true' <<< "$(adb shell dumpsys package "$APP")"; }
+camera_on() { # whether Android lists the app among those that use a camera now
+  local users
+  users=$(adb shell dumpsys media.camera | sed -n '/Active Camera Clients/,/^]/p')
+  grep -q "$APP" <<< "$users"
+}
+adb shell pm clear "$APP" > /dev/null
+adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+# A question from Android would cover this.
+expect "Pair your first device" "the start does not ask for the camera"
+tap "Pair a device"
+expect "Nearby devices" "nor does the pairing screen"
+if camera_allowed; then echo "FAIL  the camera is allowed without a question"; exit 1; fi
+tap "Scan QR"
+tap "permission_deny_button"
+expect "may not use the camera" "refusing the camera is explained"
+adb shell input keyevent BACK
+tap "Scan QR"
+tap "permission_allow_foreground_only_button"
+expect "Camera picture" "the scanner shows what the camera sees"
+# Otherwise, the checks that both are off would prove nothing.
+if ! camera_allowed; then echo "FAIL  the check for the permission does not work"; exit 1; fi
+if ! camera_on; then
+  echo "FAIL  the check for a running camera does not work"
+  adb shell dumpsys media.camera | head -60
+  exit 1
+fi
+adb shell input keyevent BACK
+expect "Nearby devices" "and can be left"
+if camera_on; then echo "FAIL  the camera stays on"; exit 1; fi
+echo "PASS  the camera is off afterwards"

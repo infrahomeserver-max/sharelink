@@ -165,6 +165,8 @@ The displayed code contains a format version, the device ID, address hints, rela
 
 The same content as a link supports remote pairing. Anyone who obtains the link within its lifetime can pair, so the UI must say to send it over a trusted channel, and the confirmation in step 3 is required.
 
+**Scanning.** The Android app scans the code with the phone's camera; computers use the link. The camera runs only while the scanner is open. The core gets each picture as grey pixels, looks for a code (`crates/sharelink-core/src/scan.rs`) and accepts only a text that is a valid pairing link. From there on, it is the same as a typed link. Pictures stay in memory and are neither stored nor sent. Everything in front of the camera counts as hostile: sizes are checked, and a failure inside the QR library counts as "no code".
+
 ### 5.4 Pairing by 6-digit code
 
 **Why a typed code would need a PAKE.** Six digits is about 20 bits. If the code were hashed or used directly as a key, an attacker who saw the exchange could try all million values offline. A PAKE (password-authenticated key exchange) allows only one guess per live attempt.
@@ -423,6 +425,7 @@ The app remembers what it is sending, so that the user does not have to choose t
 - **16 KB pages.** Native libraries must support 16 KB memory pages. NDK r28 does this by default. Google Play stops releasing updates without it from 2027-02-01.
 - Shared storage goes through system pickers, not paths. For now the app copies chosen files and folders into its own cache before sending, and moves received files to Downloads/Sharelink when they are complete. Both need free space for a second copy. File descriptors in the core would avoid that. If any part of a folder cannot be read, nothing is sent and the app says why. Android does not let apps choose some folders, such as Downloads itself. **[HW]** Sending folders is untested on real phones.
 - **Share sheet.** Other apps can share files with Sharelink. The user then chooses the devices, so nothing is sent without a choice. Only `content:` addresses are accepted: a `file:` address could name the app's own private files, such as the device key. Text without a file is refused. **[HW]** Untested on real phones.
+- **Camera.** For scanning pairing codes (section 5.3), through Android's own Camera2. The permission is asked for only after a tap on "Scan QR". Without it, or without a camera, pairing works by link or nearby. The camera is turned off when the scanner closes or the app leaves the screen. **[HW]** Untested on real phones.
 - **Device key.** Encrypted with a Keystore key (section 5.1). That key works while the screen is locked, because transfers must. Some phones are reported to lose Keystore keys after updates; the app then asks to pair again. **[HW]** Untested on real phones.
 - The app holds a multicast lock while it is visible, since Android otherwise drops mDNS packets.
 

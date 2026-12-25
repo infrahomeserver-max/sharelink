@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/widgets.dart';
 
+import 'scan_screen.dart';
 import 'src/rust/api/engine.dart';
 
 enum TransferStatus {
@@ -113,6 +114,7 @@ class AppState extends ChangeNotifier {
     this.showDownloads,
     this.openPage,
     this.takeShared,
+    this.camera,
     this.now = DateTime.now,
   }) {
     if (showTransferring != null) addListener(_updateBackground);
@@ -243,6 +245,9 @@ class AppState extends ChangeNotifier {
   /// Copies the files that another app shared with this one, and returns the
   /// paths of the copies. Null where apps cannot do that.
   final Future<List<String>> Function()? takeShared;
+
+  /// Scans pairing codes. Null on computers, which use the code or the link.
+  final QrCamera? camera;
   final DateTime Function() now;
 
   /// Files from another app, until the user chooses devices for them.

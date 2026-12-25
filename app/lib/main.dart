@@ -94,6 +94,7 @@ Future<AppState> _startOnAndroid(StartAttempt attempt) async {
       showDownloads: files.showDownloads,
       openPage: files.openPage,
       takeShared: files.takeShared,
+      camera: const AndroidCamera(),
     );
     files.onShared(state.loadShared);
     return state;

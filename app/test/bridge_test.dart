@@ -1,8 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:ui' as ui;
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qr/qr.dart';
+import 'package:sharelink_app/pair_screen.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/src/rust/frb_generated.dart';
 
@@ -14,6 +19,31 @@ String libraryPath() {
   final systems = json['native-assets'] as Map<String, dynamic>;
   final assets = systems.values.single as Map<String, dynamic>;
   return (assets.values.single as List<dynamic>).last as String;
+}
+
+/// A grey picture, 960 by 720, of the app's QR code on a grey table: turned,
+/// and a little out of focus.
+Future<Uint8List> photo(String data, double angle) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder)
+    ..drawColor(const Color(0xFF808080), BlendMode.src)
+    ..saveLayer(
+      null,
+      Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: 1.5, sigmaY: 1.5),
+    )
+    ..translate(480, 360)
+    ..rotate(angle)
+    ..translate(-240, -240);
+  final code = QrImage(QrCode(payload: QrPayload.fromString(data)));
+  QrPainter(code).paint(canvas, const Size.square(480));
+  canvas.restore();
+  final image = await recorder.endRecording().toImage(960, 720);
+  final bytes = (await image.toByteData())!;
+  image.dispose();
+  // Red, green, blue and opacity. It is grey, so any color will do.
+  return Uint8List.fromList([
+    for (var i = 0; i < bytes.lengthInBytes; i += 4) bytes.getUint8(i),
+  ]);
 }
 
 /// Uses the real Rust core, to prove that both sides of the bridge fit.
@@ -79,6 +109,31 @@ void main() {
       engine.pairWithLink(link: 'nonsense'),
       throwsA(contains('not a valid pairing link')),
     );
+
+    // The scanner reads the codes that the app draws. A single picture of a
+    // code with many addresses is read about every second time, depending on
+    // the exact angle. So this holds the code like a hand does, for less than
+    // a second of pictures. The links are fixed, so that each run is the same.
+    const host = '192.168.1.20:50000,[fd00::1234:5678:9abc:def0]:50000';
+    final link = 'sharelink://pair/1/58${'66' * 31}/${'0a' * 16}';
+    for (final link in [link, '$link/$host', '$link/$host,$host,$host']) {
+      for (final angle in [0.0, 0.2, pi / 2, pi, 4.0]) {
+        var read = '';
+        for (var i = 0; i < 8 && read.isEmpty; i++) {
+          final seen = await photo(link, angle + i * 0.02);
+          final code = await engine.readCode(
+            grey: seen,
+            width: 960,
+            height: 720,
+          );
+          read = code.link;
+        }
+        expect(read, link, reason: 'turned by $angle');
+      }
+    }
+    final other = await photo('https://example.com', 0);
+    final code = await engine.readCode(grey: other, width: 960, height: 720);
+    expect((code.found, code.link), (true, ''));
     await engine.stop();
   });
 }

@@ -254,7 +254,10 @@ Both devices must be on the same Wi-Fi or network, with Sharelink open on both.
 2. Each screen says what the device is called for now, such as "Blue Falcon 42". On one device, tap the other's name under **Nearby devices**.
 3. Both show a 6-digit code. If it is the same, choose **It matches** on both.
 
-If the other device does not appear, choose **Copy link** on one device and send the link to the other privately. Paste it there under **Pairing link** and choose **Pair**, then confirm on the first device. The QR code contains the same link, but Sharelink cannot scan it yet.
+If the other device does not appear, there are two more ways. Confirm on the first device afterwards.
+
+- **With an Android phone:** choose **Scan QR** on the phone, and point it at the QR code on the other device. The phone asks for the camera then, and not before. Sharelink neither stores nor sends what the camera sees.
+- **With a link:** choose **Copy link** on one device and send the link to the other privately. Paste it there under **Pairing link** and choose **Pair**.
 
 **2. Send**
 

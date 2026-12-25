@@ -36,6 +36,10 @@ class MainActivity : FlutterActivity() {
     private var multicast: WifiManager.MulticastLock? = null
     private var channel: MethodChannel? = null
 
+    /** Null unless the user is scanning a code. */
+    private var camera: QrCamera? = null
+    private var askingForCamera: MethodChannel.Result? = null
+
     /** What another app shared, until the app takes it. Empty if it held no files. */
     private var shared: List<Uri>? = null
 
@@ -99,6 +103,12 @@ class MainActivity : FlutterActivity() {
                 "clean" -> inBackground(result) { clean(call.arguments<List<String>>().orEmpty()) }
                 "showDownloads" -> showDownloads(result)
                 "openPage" -> openPage(call.arguments<String>().orEmpty(), result)
+                "openCamera" -> openCamera(result)
+                "nextPicture" -> camera?.next(result) ?: result.success(null)
+                "closeCamera" -> {
+                    closeCamera()
+                    result.success(null)
+                }
                 "publish" -> inBackground(result) { publish(call.arguments<List<String>>().orEmpty()) }
                 "transferring" -> {
                     transferring(call.arguments<String>())
@@ -119,7 +129,40 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** Only called when the user taps "Scan QR", which is also the only time the permission is asked for. */
+    private fun openCamera(result: MethodChannel.Result) {
+        closeCamera()
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            camera = QrCamera(this).also { it.open(result) }
+        } else {
+            askingForCamera = result
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA)
+        }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, answers: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, answers)
+        if (code != CAMERA) return
+        // Null if the user has left the scanner meanwhile. The camera then stays off.
+        val result = askingForCamera ?: return
+        askingForCamera = null
+        if (answers.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            openCamera(result)
+        } else {
+            val why = "Sharelink may not use the camera. You can allow it in Android's settings, or use the link"
+            result.error("camera", why, null)
+        }
+    }
+
+    private fun closeCamera() {
+        camera?.close()
+        camera = null
+        askingForCamera?.error("camera", "the camera was closed", null)
+        askingForCamera = null
+    }
+
     override fun onStop() {
+        closeCamera()
         multicast?.release()
         multicast = null
         super.onStop()
@@ -425,6 +468,7 @@ class MainActivity : FlutterActivity() {
         const val PICK = 1
         const val NOTIFY = 2
         const val PICK_FOLDER = 3
+        const val CAMERA = 4
 
         /** Receivers refuse more files than this. */
         const val MAX_ENTRIES = 200_000
