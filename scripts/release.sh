@@ -1,8 +1,9 @@
 #!/bin/bash
-# Puts builds on GitHub's Releases page, always as a pre-release. The owner marks a real release on
-# that page. Runs in CI, for tags such as v0.1.1 only.
+# Checks, packs and publishes a release. CI runs it. The order of a release is in docs/RELEASING.md.
 # Usage: release.sh check <tag>              checks that the tag fits the version numbers
-#        release.sh publish <tag> <folder>   publishes the builds found in the folder
+#        release.sh notes <tag>              prints what CHANGELOG.md says about that version
+#        release.sh pack <builds> <files>    collects the builds, writes and verifies SHA256SUMS
+#        release.sh publish <tag> <files>    verifies the files again and publishes them
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -28,41 +29,81 @@ check() {
   echo "PASS  the tag fits version $core"
 }
 
-publish() {
-  local tag=$1 folder=$2 out file found
-  out="$folder/files"
+notes() {
+  local text
+  text=$(awk -v version="${1#v}" '/^## / { on = ($2 == version); next } on' CHANGELOG.md)
+  if ! grep -q '[^[:space:]]' <<< "$text"; then
+    echo "FAIL  CHANGELOG.md says nothing about $1" >&2
+    exit 1
+  fi
+  echo "$text"
+}
+
+pack() {
+  local builds=$1 out=$2 file found
   mkdir "$out"
   for file in "${FILES[@]}"; do
     # Each build is in a folder with the name of its artifact.
-    found=$(find "$folder" -mindepth 2 -maxdepth 2 -type f -name "$file" -not -path "$out/*")
+    found=$(find "$builds" -mindepth 2 -maxdepth 2 -type f -name "$file")
     if [ ! -f "$found" ]; then
       echo "FAIL  expected $file once, found: ${found:-nothing}"
       exit 1
     fi
-    mv "$found" "$out/"
+    cp "$found" "$out/"
   done
   (cd "$out" && sha256sum "${FILES[@]}" > SHA256SUMS)
-  cat > "$folder/notes.md" << 'EOF'
+  verify "$out"
+}
+
+# Exactly the expected files, each with the right checksum.
+verify() {
+  local want got
+  want=$(printf '%s\n' "${FILES[@]}" SHA256SUMS | LC_ALL=C sort)
+  got=$(find "$1" -mindepth 1 -printf '%P\n' | LC_ALL=C sort)
+  if [ "$got" != "$want" ]; then
+    echo "FAIL  these are not the expected files:"
+    echo "$got"
+    exit 1
+  fi
+  want=$(printf '%s\n' "${FILES[@]}" | LC_ALL=C sort)
+  got=$(awk '{ print $2 }' "$1/SHA256SUMS" | LC_ALL=C sort)
+  if [ "$got" != "$want" ]; then
+    echo "FAIL  SHA256SUMS does not list exactly the files"
+    exit 1
+  fi
+  (cd "$1" && sha256sum --strict -c SHA256SUMS)
+}
+
+publish() {
+  local tag=$1 files=$2 text
+  verify "$files"
+  text=$(notes "$tag")
+  mkdir -p target
+  cat > target/release-notes.md << EOF
+$text
+
 **Do not use it for sensitive files.** Its security has not been independently reviewed.
 
 | System | App | Command line |
 |---|---|---|
-| Linux | `sharelink-app-linux.tar.gz` | `sharelink-linux.tar.gz` |
-| Windows | `sharelink-app-windows.zip` | `sharelink.exe` |
-| macOS | `sharelink-app-macos.zip` | `sharelink-macos.tar.gz` |
-| Android | `sharelink-android.apk` | |
+| Linux | \`sharelink-app-linux.tar.gz\` | \`sharelink-linux.tar.gz\` |
+| Windows | \`sharelink-app-windows.zip\` | \`sharelink.exe\` |
+| macOS | \`sharelink-app-macos.zip\` | \`sharelink-macos.tar.gz\` |
+| Android | \`sharelink-android.apk\` | |
 
-The builds are not signed, so Windows and macOS show a warning. The README says how to start them. On Android, remove an older version first, then pair again.
+The Windows and macOS builds are not signed, so these systems show a warning. The README says how to start them. On Android, remove a version older than 0.1.1 first, then pair again.
 
-`SHA256SUMS` has the checksum of each file.
+\`SHA256SUMS\` has the checksum of each file.
 EOF
-  # GitHub never calls a pre-release "latest".
-  gh release create "$tag" --verify-tag --prerelease --title "Sharelink $tag" \
-    --notes-file "$folder/notes.md" "$out"/*
+  # A normal release. gh keeps it as a draft until every file is uploaded.
+  gh release create "$tag" --verify-tag --title "Sharelink $tag" \
+    --notes-file target/release-notes.md --generate-notes "$files"/*
 }
 
-case "${1:-}" in
-  check) check "$2" ;;
-  publish) check "$2" && publish "$2" "$3" ;;
-  *) echo "Usage: release.sh check <tag> | publish <tag> <folder>"; exit 2 ;;
+case "${1:-} $#" in
+  'check 2') check "$2" ;;
+  'notes 2') notes "$2" ;;
+  'pack 3') pack "$2" "$3" ;;
+  'publish 3') check "$2" && publish "$2" "$3" ;;
+  *) echo "Usage: release.sh check <tag> | notes <tag> | pack <builds> <files> | publish <tag> <files>"; exit 2 ;;
 esac

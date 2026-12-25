@@ -12,7 +12,7 @@ The owner approved these, in this order. A batch starts once CI is green for the
 
 1. The finished transfer that stays "active" on Android, and transfer speed.
 2. Transfer screen and look: progress, main screen, online status, history, showing files in their folder. Also a "connected via" label on device cards and active transfers, with a sheet that explains it. It follows a change of path without restarting the transfer. Addresses in it are local only and are never logged at the default level.
-3. Devices and settings: renaming, removing for real, more settings, the option for local network connections, update check, and an icon for the other device's system (optional platform field in `Hello`). The update check compares version numbers, and offers pre-releases by the same rule as the install scripts: until 1.0.0, and after that only to those who chose to get them.
+3. Devices and settings: renaming, removing for real, more settings, the option for local network connections, update check, and an icon for the other device's system (optional platform field in `Hello`). The update check compares version numbers with GitHub's "latest" release, which is never a draft or a pre-release (changed 2026-12-25).
 4. Android file picker, and an app icon of our own.
 
 New dependencies, new network hosts, and changes to the messages or to pairing still need a yes each. iOS is not approved.
@@ -23,7 +23,7 @@ CI passed on every platform for the first time at commit `a1f33dc`: tests on Lin
 
 | Phase | Done | Still open |
 |---|---|---|
-| 0 | Workspace, CI file, toolchains, license and advisory check (`deny.toml`, `scripts/license-test.sh`), test release for a version tag (`scripts/release.sh`) | First test release |
+| 0 | Workspace, CI file, toolchains, license and advisory check (`deny.toml`, `scripts/license-test.sh`), release process ([RELEASING.md](RELEASING.md)), with test releases so far | First normal release, v0.1.1, with the Android signing key. The install scripts change to GitHub's "latest" right after it |
 | 1 | Command-line transfer, damaged chunks, hostile paths, parser tests with random and damaged input | Tests on two real machines: mDNS, speed against `iperf3`, packet capture |
 | 2 | Links, 6-digit comparison, device list, unpairing, refusing unpaired devices, private discovery records, temporary name while pairing, device key encrypted on Windows and Android and checked for its permissions on Linux and macOS, starting over with a new key ([ADR 0001](adr/0001-device-key-storage.md)) | Capture of those records on a real network, key encryption on real phones (it passed on Windows and in the Android emulator), QR image (comes with the app), security review |
 | 3 | Resume, crash recovery, automatic reconnecting, folders without receiving finished files again, free space check, clear error when the disk is full (`scripts/disk-full.sh`), removal of transfers unchanged for 7 days with a notice, pause from either side with the sender continuing (close code 5). Small files are flushed to disk in the background, up to 32 at a time: 100,000 took 75 s, before 296 s, with 39 MB of memory for the sender and 56 MB for the receiver (`scripts/many-files.sh`), and 10,000 took 4 s, before 23 s (`scripts/profile-many.sh`) | Full disk test on Windows and macOS (it passed in CI on Linux only), a receiver asking the sender to continue |

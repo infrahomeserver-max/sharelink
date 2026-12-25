@@ -14,7 +14,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A release must not be cut off halfway.
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   dependencies:
@@ -25,13 +26,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Test the release script
+          # All history, to see whether a tag is on main.
+          fetch-depth: 0
+      - name: Test the release scripts
         run: bash scripts/release-test.sh
+      - name: Test the version script
+        run: bash scripts/bump-version-test.sh
       - name: Test the install script
         run: bash scripts/install-test.sh
       - name: Check the version tag
         if: startsWith(github.ref, 'refs/tags/')
-        run: bash scripts/release.sh check "$GITHUB_REF_NAME"
+        run: |
+          bash scripts/release.sh check "$GITHUB_REF_NAME"
+          bash scripts/release.sh notes "$GITHUB_REF_NAME"
+          git merge-base --is-ancestor HEAD origin/main || { echo "FAIL  the tag is not on main"; exit 1; }
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal
@@ -156,12 +164,30 @@ jobs:
         run: flutter analyze --no-pub
       - name: Test
         run: flutter test --no-pub
+      # Only a pushed tag gets our own key. Other builds have a debug key.
+      - name: Get the signing key
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then echo "FAIL  the Android signing secrets are missing"; exit 1; fi
+          base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.jks"
       # The Rust core is built by hook/build.dart, with the version in its rust-toolchain.toml.
       - name: Build
+        env:
+          ANDROID_KEYSTORE: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ github.event_name == 'push' && github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
         run: |
           version=$(cut -f 1 ../build-version)
           flutter build apk --release --no-pub --target-platform android-arm64 --build-name "$version"
           mv build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/sharelink-android.apk"
+      - name: Check the signature
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/sharelink-android.apk" > "$RUNNER_TEMP/certs"
+          cat "$RUNNER_TEMP/certs"
+          if grep -q "Android Debug" "$RUNNER_TEMP/certs"; then echo "FAIL  signed with a debug key"; exit 1; fi
       - name: Check that it supports 16 KB memory pages
         run: |
           apk="$RUNNER_TEMP/sharelink-android.apk"
@@ -268,16 +294,15 @@ jobs:
         if: matrix.name == 'macos'
         run: bash ../scripts/desktop-smoke.sh build/macos/Build/Products/Release/sharelink_app.app/Contents/MacOS/sharelink_app
 
-  # Only for a version tag such as v0.1.1, and only if everything above passed.
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
+  # For a tag or a manual run, and only if everything above passed. Publishes nothing.
+  package:
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     needs: [dependencies, test, android, desktop]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      # Reads this run's builds, and creates the release.
       actions: read
-      contents: write
+      contents: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -288,5 +313,35 @@ jobs:
           persist-credentials: false
       - name: Get the builds
         run: gh run download "$GITHUB_RUN_ID" --dir "$RUNNER_TEMP/builds"
-      - name: Publish as a pre-release
-        run: bash scripts/release.sh publish "$GITHUB_REF_NAME" "$RUNNER_TEMP/builds"
+      - name: Collect the files, write and verify SHA256SUMS
+        run: bash scripts/release.sh pack "$RUNNER_TEMP/builds" "$RUNNER_TEMP/files"
+      # This is v7.0.2.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/files
+          if-no-files-found: error
+          retention-days: 30
+
+  # Only for a pushed version tag. Never for main or a manual run.
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      # Creates the release.
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Get the files
+        run: gh run download "$GITHUB_RUN_ID" --name release-files --dir "$RUNNER_TEMP/files"
+      - name: Verify again and publish
+        run: bash scripts/release.sh publish "$GITHUB_REF_NAME" "$RUNNER_TEMP/files"

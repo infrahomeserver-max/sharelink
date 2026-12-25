@@ -1,0 +1,13 @@
+# Changelog
+
+What changed for users, newest version first. New entries go under "Unreleased", and `scripts/bump-version.sh` gives them their version.
+
+## Unreleased
+
+- Transfers show speed, time left and how the devices are connected. The history can be searched, and a received file can be shown in its folder.
+- Device cards show who is online, when a device was last seen, and its system and version.
+- Paired devices see a new name after the next connection, and are told when they are removed.
+- The app shows its exact version and build.
+- A single lost packet no longer slows a transfer down.
+- A file that has arrived is shown as finished once it is in place, and is not received a second time after a lost connection.
+- Android: this is the first version with a lasting signing key. Remove any older version first, then pair again. Later versions install over this one.

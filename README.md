@@ -380,15 +380,7 @@ cd app && flutter test
 
 ### Publish a version
 
-For maintainers. Set the new version in `Cargo.toml` and `app/pubspec.yaml`, where the number after the `+` must grow too, and run `cargo update --workspace`. Once CI is green for that commit, tag it. A tag is `v` and that version, such as `v0.1.1`, with nothing after it. Use a new version each time, and never move a tag.
-
-```bash
-bash scripts/release.sh check v<version>
-git tag v<version>
-bash scripts/push-tag.sh v<version>
-```
-
-CI then builds and tests everything again, and puts the builds on the Releases page as a pre-release. The owner marks a real release there by hand. The first two versions have older names, `v0.1.0-test1` and `v0.1.0-test2`.
+For maintainers: [docs/RELEASING.md](docs/RELEASING.md) has every step. A pushed tag such as `v0.1.1` builds and tests everything, then publishes it. What changed in each version is in the [changelog](CHANGELOG.md).
 
 ## Plans
 

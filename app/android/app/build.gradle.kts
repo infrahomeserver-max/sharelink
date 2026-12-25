@@ -27,11 +27,24 @@ android {
         versionName = flutter.versionName
     }
 
+    // Our own key, which only a tag's build in CI has. See docs/RELEASING.md.
+    signingConfigs {
+        val password = System.getenv("ANDROID_KEYSTORE_PASSWORD").orEmpty()
+        if (password.isNotEmpty()) {
+            create("release") {
+                storeFile = file(System.getenv("ANDROID_KEYSTORE"))
+                storePassword = password
+                keyAlias = "sharelink"
+                keyPassword = password
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Test builds only. Each GitHub build has a different debug key, so an
-            // update needs the old version removed first. A release needs our own key.
-            signingConfig = signingConfigs.getByName("debug")
+            // Every other build has a debug key, a different one on each computer, so an
+            // update of a test build needs the old version removed first.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 }

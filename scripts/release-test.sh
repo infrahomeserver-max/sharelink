@@ -1,8 +1,9 @@
 #!/bin/bash
-# Tests release.sh with invented builds and a stand-in for gh. Publishes nothing.
+# Tests release.sh, push-tag.sh and release-check.sh with invented builds and stand-ins for gh and
+# git. Publishes nothing. Works on a copy, below target/release-test.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-WORK=target/release-test
+WORK="$PWD/target/release-test"
 FAILED=0
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
 
@@ -18,7 +19,7 @@ expect() {
 }
 
 builds() {
-  rm -rf "$WORK/in"
+  rm -rf "$WORK/in" "$WORK/files"
   local pair
   for pair in app-linux/sharelink-app-linux.tar.gz app-windows/sharelink-app-windows.zip \
     app-macos/sharelink-app-macos.zip android/sharelink-android.apk \
@@ -29,10 +30,15 @@ builds() {
 }
 
 rm -rf "$WORK"
-mkdir -p "$WORK/bin"
-printf '#!/bin/bash\nprintf "%%s\\n" "$@" > %q\n' "$PWD/$WORK/gh-call" > "$WORK/bin/gh"
-chmod +x "$WORK/bin/gh"
-export PATH="$PWD/$WORK/bin:$PATH"
+mkdir -p "$WORK/bin" "$WORK/scripts" "$WORK/app"
+cp scripts/release.sh scripts/push-tag.sh scripts/release-check.sh "$WORK/scripts/"
+cp Cargo.toml "$WORK/"
+cp app/pubspec.yaml "$WORK/app/"
+cd "$WORK" || exit 1
+printf '# Changelog\n\n## Unreleased\n\n- Later\n\n## %s (2026-01-01)\n\n- This one\n\n## 0.0.1\n\n- Older\n' "$VERSION" > CHANGELOG.md
+printf '#!/bin/bash\nprintf "%%s\\n" "$@" > %q\n' "$WORK/gh-call" > bin/gh
+chmod +x bin/gh
+export PATH="$WORK/bin:$PATH"
 
 # Forms that neither script may accept. push-tag.sh does not compare with the version.
 WRONG=("" v "$VERSION" "V$VERSION" "v${VERSION%.*}" "v$VERSION.0" "v0$VERSION" "v$VERSION-rc.1"
@@ -45,27 +51,76 @@ for tag in "${WRONG[@]}" v9.9.9 "v${VERSION}0"; do
   expect 1 "tag ${tag@Q} is refused" bash scripts/release.sh check "$tag"
 done
 
-printf '#!/bin/bash\nprintf "%%s\\n" "$*" > %q\n' "$PWD/$WORK/git-call" > "$WORK/bin/git"
-chmod +x "$WORK/bin/git"
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" > %q\n' "$WORK/git-call" > bin/git
+chmod +x bin/git
 for tag in "${WRONG[@]}"; do
   expect 1 "${tag@Q} is not pushed" bash scripts/push-tag.sh "$tag"
 done
 expect 1 "two tags are not pushed" bash scripts/push-tag.sh v0.1.1 v0.1.2
-expect 1 "and git was never called" test -e "$WORK/git-call"
+expect 1 "and git was never called" test -e git-call
 expect 0 "a right tag is pushed" bash scripts/push-tag.sh "v$VERSION"
-expect 0 "and only that" grep -qx "push origin refs/tags/v$VERSION" "$WORK/git-call"
-rm "$WORK/bin/git"
+expect 0 "and only that" grep -qx "push origin refs/tags/v$VERSION" git-call
+rm bin/git
+
+expect 0 "the notes are the version's own section" test "$(bash scripts/release.sh notes "v$VERSION" | grep .)" = "- This one"
+expect 1 "a version without a section is refused" bash scripts/release.sh notes v9.9.9
 
 builds
-expect 0 "all builds are published" bash scripts/release.sh publish "v$VERSION" "$WORK/in"
-expect 0 "as a pre-release" grep -qx -- --prerelease "$WORK/gh-call"
-expect 1 "not as a draft or as the latest" grep -qE -- "--(draft|latest)" "$WORK/gh-call"
-expect 0 "with 7 builds and the checksums" test "$(grep -c "/files/" "$WORK/gh-call")" = 8
-expect 0 "the checksums are right" bash -c "cd $WORK/in/files && sha256sum -c SHA256SUMS"
+expect 0 "all builds are packed" bash scripts/release.sh pack in files
+expect 0 "the checksums are right" bash -c "cd files && sha256sum -c SHA256SUMS"
+expect 1 "and nothing is published by that" test -e gh-call
+expect 0 "the files are published" bash scripts/release.sh publish "v$VERSION" files
+expect 1 "not as a draft or a pre-release" grep -qE -- "--(draft|prerelease)" gh-call
+expect 0 "only for a tag that exists" grep -qx -- --verify-tag gh-call
+expect 0 "with generated notes" grep -qx -- --generate-notes gh-call
+expect 0 "and the changelog" grep -qx -- "- This one" target/release-notes.md
+expect 0 "with 7 builds and the checksums" test "$(grep -c "^files/" gh-call)" = 8
 
-rm "$WORK/gh-call"
+rm gh-call
+expect 1 "a wrong tag is not published" bash scripts/release.sh publish v9.9.9 files
+echo x >> files/sharelink.exe
+expect 1 "a changed file is not published" bash scripts/release.sh publish "v$VERSION" files
 builds
-rm "$WORK/in/sharelink-android/sharelink-android.apk"
-expect 1 "a missing build stops it" bash scripts/release.sh publish "v$VERSION" "$WORK/in"
-expect 1 "and nothing is published" test -e "$WORK/gh-call"
+bash scripts/release.sh pack in files > log 2>&1
+echo x > files/extra
+expect 1 "nor an unexpected one" bash scripts/release.sh publish "v$VERSION" files
+rm files/extra files/sharelink.exe
+expect 1 "nor an incomplete set" bash scripts/release.sh publish "v$VERSION" files
+builds
+rm in/sharelink-android/sharelink-android.apk
+expect 1 "a missing build stops the packing" bash scripts/release.sh pack in files
+expect 1 "and gh was never called" test -e gh-call
+
+# For release-check.sh: gh answers from files, and "downloads" the folder web.
+cat > bin/gh << 'EOF'
+#!/bin/bash
+case "$*" in
+  "api repos/"*"/releases?per_page=1 "*) cat newest ;;
+  "api repos/"*"/releases/latest "*) cat latest ;;
+  "release download "*) cp web/* target/release-check/ ;;
+  *) echo "$*" >> gh-other; exit 1 ;;
+esac
+EOF
+builds
+bash scripts/release.sh pack in web > log 2>&1
+printf 'v0.1.1\tfalse\tfalse\t2026-01-01T00:00:00Z\n' > newest
+echo v0.1.1 > latest
+expect 0 "release-check accepts a good release" bash scripts/release-check.sh
+expect 0 "and shows its tag" bash -c "bash scripts/release-check.sh | grep -x 'Newest release: v0.1.1'"
+printf 'v0.1.2\ttrue\ttrue\tnever\n' > newest
+rm latest
+expect 0 "it reads a draft" bash scripts/release-check.sh
+expect 0 "and says so" bash -c "bash scripts/release-check.sh | grep -x 'Draft: true'"
+expect 0 "and that it is a pre-release" bash -c "bash scripts/release-check.sh | grep -x 'Pre-release: true'"
+expect 1 "it takes no arguments" bash scripts/release-check.sh v0.1.1
+echo x > web/extra
+expect 1 "a file that is not listed fails" bash scripts/release-check.sh
+rm web/extra
+echo x >> web/sharelink.exe
+expect 1 "a changed file fails" bash scripts/release-check.sh
+rm web/SHA256SUMS
+expect 1 "a missing list fails" bash scripts/release-check.sh
+: > newest
+expect 1 "no release at all fails" bash scripts/release-check.sh
+expect 1 "it asked gh for nothing else" test -e gh-other
 exit $FAILED

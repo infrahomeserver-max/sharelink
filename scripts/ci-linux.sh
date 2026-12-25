@@ -20,6 +20,7 @@ step() { # step <name> <command...>
 }
 
 step release-test bash scripts/release-test.sh
+step bump-version-test bash scripts/bump-version-test.sh
 step deny cargo deny --locked check
 step license-test bash scripts/license-test.sh
 step build-cli cargo build --release --locked -p sharelink-cli

@@ -60,4 +60,10 @@ Small decisions made without asking, one line each.
 - 2026-12-24: From 1.0.0 on, CI still publishes as a pre-release, and the install scripts leave pre-releases out. So a version reaches people only once the owner has marked it. The old `v0.1.0-testN` still install if there is nothing newer.
 - 2026-12-25: A removed device is told once, right after the removal, for at most a few seconds. There are no later tries: it finds out at its next connection anyway. Nothing can be sent to a device marked "removed you" until both pair again.
 - 2026-12-24: `scripts/check-all.sh` runs the Rust and the app checks at the same time, after the code generator, which changes files.
+- 2026-12-25 (owner): Releases follow [RELEASING.md](RELEASING.md). A pushed tag publishes a normal release, not a pre-release, and each release raises the patch number by 1. Test builds are CI artifacts, never tags. This replaces the rules of 2026-12-24 on pre-releases.
+- 2026-12-25 (owner): A bad release is marked as a pre-release or draft by the owner, and fixed in the next patch. A pushed tag is never deleted or moved. "Re-run failed jobs" on a tag run is only for a job that got no machine.
+- 2026-12-25 (owner): A tag run fails without the Android signing key, so that every release can be updated by the next.
+- 2026-12-25 (owner): The install scripts take GitHub's "latest" release from right after v0.1.1 on. Earlier, they would find nothing, since all releases before it are pre-releases.
+- 2026-12-25: `ci.yml` stays the only workflow, so a release runs the same jobs as every push. A manual run also packs the files, which tests all of a release except signing and publishing.
+- 2026-12-25: `scripts/bump-version.sh` does not commit, so that the diff is read first. It changes `Cargo.lock` too, and takes only the next patch, or the current version if the changelog does not list it yet.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.
