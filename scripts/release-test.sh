@@ -30,7 +30,8 @@ builds() {
 }
 
 rm -rf "$WORK"
-mkdir -p "$WORK/bin" "$WORK/scripts" "$WORK/app"
+mkdir -p "$WORK/bin" "$WORK/scripts" "$WORK/app" "$WORK/docs" "$WORK/sdk/build-tools/36.0.0"
+cp docs/android-signing-cert.txt "$WORK/docs/"
 cp scripts/release.sh scripts/push-tag.sh scripts/release-check.sh "$WORK/scripts/"
 cp Cargo.toml "$WORK/"
 cp app/pubspec.yaml "$WORK/app/"
@@ -39,6 +40,17 @@ printf '# Changelog\n\n## Unreleased\n\n- Later\n\n## %s (2026-01-01)\n\n- This 
 printf '#!/bin/bash\nprintf "%%s\\n" "$@" > %q\n' "$WORK/gh-call" > bin/gh
 chmod +x bin/gh
 export PATH="$WORK/bin:$PATH"
+
+# A stand-in for apksigner, which answers from the file certs. signature-test.sh uses the real one.
+export ANDROID_HOME="$WORK/sdk"
+printf '#!/bin/bash\ncat %q\n' "$WORK/certs" > sdk/build-tools/36.0.0/apksigner
+chmod +x sdk/build-tools/36.0.0/apksigner
+CERT=$(grep -v '^#' docs/android-signing-cert.txt)
+WRONG_CERT=$(printf '0%.0s' {1..64})
+signed() {
+  printf 'Signer #1 certificate DN: CN=%s\nSigner #1 certificate SHA-256 digest: %s\n' "$1" "$2" > "$WORK/certs"
+}
+signed Sharelink "$CERT"
 
 # Forms that neither script may accept. push-tag.sh does not compare with the version.
 WRONG=("" v "$VERSION" "V$VERSION" "v${VERSION%.*}" "v$VERSION.0" "v0$VERSION" "v$VERSION-rc.1"
@@ -77,6 +89,24 @@ expect 0 "and the changelog" grep -qx -- "- This one" target/release-notes.md
 expect 0 "with 7 builds and the checksums" test "$(grep -c "^files/" gh-call)" = 8
 
 rm gh-call
+expect 0 "the release key is accepted" bash scripts/release.sh signature files/sharelink-android.apk
+signed Sharelink "$WRONG_CERT"
+expect 1 "a wrong fingerprint is refused" bash scripts/release.sh signature files/sharelink-android.apk
+expect 1 "and not published" bash scripts/release.sh publish "v$VERSION" files
+signed "Android Debug" "$CERT"
+expect 1 "a debug key is not published" bash scripts/release.sh publish "v$VERSION" files
+signed Sharelink "$CERT"
+printf 'Signer #2 certificate SHA-256 digest: %s\n' "$WRONG_CERT" >> certs
+expect 1 "nor a second key next to the right one" bash scripts/release.sh publish "v$VERSION" files
+: > certs
+expect 1 "nor an APK without a certificate" bash scripts/release.sh publish "v$VERSION" files
+rm certs
+expect 1 "nor one that apksigner refuses" bash scripts/release.sh publish "v$VERSION" files
+signed Sharelink "$CERT"
+expect 1 "nor anything without apksigner" env ANDROID_HOME=nowhere bash scripts/release.sh publish "v$VERSION" files
+echo "# nothing" > docs/android-signing-cert.txt
+expect 1 "nor without an expected fingerprint" bash scripts/release.sh publish "v$VERSION" files
+echo "$CERT" > docs/android-signing-cert.txt
 expect 1 "a wrong tag is not published" bash scripts/release.sh publish v9.9.9 files
 echo x >> files/sharelink.exe
 expect 1 "a changed file is not published" bash scripts/release.sh publish "v$VERSION" files
@@ -107,6 +137,17 @@ printf 'v0.1.1\tfalse\tfalse\t2026-01-01T00:00:00Z\n' > newest
 echo v0.1.1 > latest
 expect 0 "release-check accepts a good release" bash scripts/release-check.sh
 expect 0 "and shows its tag" bash -c "bash scripts/release-check.sh | grep -x 'Newest release: v0.1.1'"
+signed Sharelink "$WRONG_CERT"
+expect 1 "release-check refuses a wrong fingerprint" bash scripts/release-check.sh
+signed "Android Debug" "$CERT"
+expect 1 "and a debug key" bash scripts/release-check.sh
+rm certs
+expect 1 "and an APK that apksigner refuses" bash scripts/release-check.sh
+signed Sharelink "$CERT"
+expect 1 "and does not pass without apksigner" env ANDROID_HOME=nowhere bash scripts/release-check.sh
+echo "# nothing" > docs/android-signing-cert.txt
+expect 1 "nor without an expected fingerprint" bash scripts/release-check.sh
+echo "$CERT" > docs/android-signing-cert.txt
 printf 'v0.1.2\ttrue\ttrue\tnever\n' > newest
 rm latest
 expect 0 "it reads a draft" bash scripts/release-check.sh

@@ -266,12 +266,12 @@ jobs:
           version=$(cut -f 1 ../build-version)
           flutter build apk --release --no-pub --target-platform android-arm64 --build-name "$version"
           mv build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/sharelink-android.apk"
+      # Against docs/android-signing-cert.txt. "release" checks it once more before it publishes.
       - name: Check the signature
         if: github.event_name == 'push' && github.ref_type == 'tag'
-        run: |
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/sharelink-android.apk" > "$RUNNER_TEMP/certs"
-          cat "$RUNNER_TEMP/certs"
-          if grep -q "Android Debug" "$RUNNER_TEMP/certs"; then echo "FAIL  signed with a debug key"; exit 1; fi
+        run: bash ../scripts/release.sh signature "$RUNNER_TEMP/sharelink-android.apk"
+      - name: Check that a wrong signature fails
+        run: bash ../scripts/signature-test.sh "$RUNNER_TEMP/sharelink-android.apk"
       - name: Check that it supports 16 KB memory pages
         run: |
           apk="$RUNNER_TEMP/sharelink-android.apk"

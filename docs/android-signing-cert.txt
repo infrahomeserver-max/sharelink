@@ -1,0 +1,3 @@
+# SHA-256 fingerprint of the certificate that signs Sharelink's Android releases. Public, not a secret.
+# A release with any other certificate is refused. Only the owner may approve a change: see docs/RELEASING.md.
+4ad2f4843655060b7ab7511a32ae8dec1839064261ff69d7813535b396b13717

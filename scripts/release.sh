@@ -3,7 +3,8 @@
 # Usage: release.sh check <tag>              checks that the tag fits the version numbers
 #        release.sh notes <tag>              prints what CHANGELOG.md says about that version
 #        release.sh pack <builds> <files>    collects the builds, writes and verifies SHA256SUMS
-#        release.sh publish <tag> <files>    verifies the files again and publishes them
+#        release.sh signature <apk>          checks that the APK is signed with the release key
+#        release.sh publish <tag> <files>    verifies the files and the signature, and publishes them
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -74,9 +75,37 @@ verify() {
   (cd "$1" && sha256sum --strict -c SHA256SUMS)
 }
 
+# The certificate must be the one in docs/android-signing-cert.txt, and the only one.
+# release-check.sh does the same on its own, since it runs outside the sandbox.
+signature() {
+  local want tool certs got
+  want=$(grep -v '^#' docs/android-signing-cert.txt || true)
+  if ! [[ "$want" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "FAIL  docs/android-signing-cert.txt has no valid fingerprint"
+    exit 1
+  fi
+  tool=$(find "${ANDROID_HOME:-/nonexistent}/build-tools" -mindepth 2 -maxdepth 2 -name apksigner 2> /dev/null | sort -V | tail -n 1 || true)
+  if [ -z "$tool" ]; then echo "FAIL  no apksigner in ANDROID_HOME"; exit 1; fi
+  if ! certs=$("$tool" verify --print-certs "$1" 2>&1); then
+    echo "$certs"
+    echo "FAIL  the APK has no valid signature"
+    exit 1
+  fi
+  if grep -q "Android Debug" <<< "$certs"; then echo "FAIL  the APK is signed with a debug key"; exit 1; fi
+  got=$(sed -n 's/^.*certificate SHA-256 digest: *//p' <<< "$certs" | sort -u)
+  if [ "$got" != "$want" ]; then
+    echo "FAIL  the APK is signed with another key"
+    echo "expected: $want"
+    echo "found:    ${got:-nothing}"
+    exit 1
+  fi
+  echo "PASS  the APK is signed with the release key"
+}
+
 publish() {
   local tag=$1 files=$2 text
   verify "$files"
+  signature "$files/sharelink-android.apk"
   text=$(notes "$tag")
   mkdir -p target
   cat > target/release-notes.md << EOF
@@ -104,6 +133,7 @@ case "${1:-} $#" in
   'check 2') check "$2" ;;
   'notes 2') notes "$2" ;;
   'pack 3') pack "$2" "$3" ;;
+  'signature 2') signature "$2" ;;
   'publish 3') check "$2" && publish "$2" "$3" ;;
-  *) echo "Usage: release.sh check <tag> | notes <tag> | pack <builds> <files> | publish <tag> <files>"; exit 2 ;;
+  *) echo "Usage: release.sh check <tag> | notes <tag> | pack <builds> <files> | signature <apk> | publish <tag> <files>"; exit 2 ;;
 esac

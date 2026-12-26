@@ -85,3 +85,4 @@ Small decisions made without asking, one line each.
 - 2026-12-26: Settings have a layout of their own instead of `AlertDialog`, which puts no space or line between scrolling rows and the buttons. The title scrolls too, which leaves small windows more room.
 - 2026-12-26: The first screen keeps "Pair your first device". "No devices yet" is shown where the list of devices would be, once there are transfers.
 - 2026-12-26: "Diagnostics" says only what this device hears. Asking the other one would need a new message, which is not approved.
+- 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

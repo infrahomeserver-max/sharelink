@@ -44,8 +44,8 @@
    bash scripts/push-tag.sh v0.1.2
    ```
 
-7. **The tag run** checks that the tag fits both version numbers, that `CHANGELOG.md` has a section for it, and that the commit is on `main`. It then builds and tests every platform, packs the files, writes `SHA256SUMS`, verifies it, and publishes a normal release. If anything fails, nothing is published.
-8. **Check the release** with `bash scripts/release-check.sh`. It must say `Draft: false`, `Pre-release: false`, name the new version as GitHub's "latest", and end with `PASS`.
+7. **The tag run** checks that the tag fits both version numbers, that `CHANGELOG.md` has a section for it, and that the commit is on `main`. It then builds and tests every platform, packs the files, writes `SHA256SUMS`, verifies it, checks that the APK is signed with the release key, and publishes a normal release. If anything fails, nothing is published.
+8. **Check the release** with `bash scripts/release-check.sh`. It must say `Draft: false`, `Pre-release: false`, name the new version as GitHub's "latest", and show `PASS` for both the checksums and the signing key.
 9. **Test the installers** on real computers with the commands from the README. They must name the new version. On Android, install the APK over the version before, and check that the paired devices are still there.
 
 ## If the tag run fails
@@ -75,4 +75,12 @@ The key is not in this repository, and must never be. It is in two GitHub Action
 | `ANDROID_KEYSTORE_BASE64` | The keystore file, a PKCS12 file with one key called `sharelink`, as base64 |
 | `ANDROID_KEYSTORE_PASSWORD` | Its password |
 
-GitHub never shows a secret again, so these are not a backup. If the key is lost, no installed app can be updated: everyone must remove it, install a new one and pair again. If someone else gets it, they can sign apps that phones accept as updates.
+The SHA-256 fingerprint of its certificate is in `docs/android-signing-cert.txt`. It is public: every released APK contains the certificate. Nobody needs to compare it by hand:
+
+- The tag run compares the APK with it after the build, and again right before publishing. With another key, a debug key or no valid signature, nothing is published.
+- `scripts/release-check.sh` does the same with the published APK. It needs `apksigner` from the Android build tools in `ANDROID_HOME`, and fails without it.
+- `scripts/release-test.sh` and `scripts/signature-test.sh` prove in every CI run that a wrong key is refused.
+
+**Changing the key needs the owner's approval.** Only after that may `docs/android-signing-cert.txt` be changed, in a commit of its own that says so. The owner replaces the two secrets. If the check fails, never change the file to make it pass: find out which key signed the APK. With a new key, installed apps cannot be updated, as described below.
+
+GitHub never shows a secret again, so the two secrets are not a backup. If the key is lost, no installed app can be updated: everyone must remove it, install a new one and pair again. If someone else gets it, they can sign apps that phones accept as updates.
