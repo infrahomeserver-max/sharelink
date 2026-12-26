@@ -58,6 +58,26 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     return '$date, $clock';
   }
 
+  /// Whether this device hears the other one, and if not, what is known about
+  /// the reason. The other direction can only be seen on the other device.
+  String _hearing(Diagnostics found, Device device) {
+    if (device.removedUs) return 'It no longer looks for this device.';
+    if (widget.state.reachable.contains(device.id)) {
+      return 'This device hears it. If this device is not shown as nearby '
+          'there, the other side is the one that does not hear.';
+    }
+    const deaf = 'This device does not hear it';
+    if (found.problem.isNotEmpty || found.interfaces.isEmpty) {
+      return '$deaf, since searching does not work here. See above.';
+    }
+    if (found.records > 0) {
+      return '$deaf, but hears others. Check that Sharelink is open there, on '
+          'the same network.';
+    }
+    return '$deaf, nor any other. If Sharelink is open there, look at the '
+        'firewall of this device and at the Wi-Fi.';
+  }
+
   List<Widget> _details(Diagnostics found) {
     final state = widget.state;
     return [
@@ -81,8 +101,22 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
       const _Title('Other devices'),
       _Line('Known now, also strangers', '${found.records}'),
       _Line('Last new or changed one', _time(found.lastRecord?.toInt())),
+      if (state.devices.isNotEmpty) ...[
+        const _Title('Who hears whom'),
+        const Text(
+          'Each device can only tell what it hears itself. Open this view on '
+          'both, with Sharelink on the screen of the phone. The side that says '
+          '"does not hear" is the one to look at.',
+        ),
+        const SizedBox(height: 4),
+      ],
       for (final device in state.devices)
-        _Line(device.name, presence(context, state, device)),
+        _Line(
+          device.name,
+          '${presence(context, state, device)}\n'
+          '${_hearing(found, device)}',
+          bad: !device.removedUs && !state.reachable.contains(device.id),
+        ),
       const Padding(
         padding: EdgeInsets.only(top: 16),
         child: Text(
