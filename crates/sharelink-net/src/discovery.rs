@@ -947,6 +947,52 @@ mod tests {
         assert_eq!(reachable(), [ids[1]]);
     }
 
+    /// Like a phone whose app is hidden for longer than others remember it, and
+    /// then shown again. Only the phone looks again then, as in the app.
+    #[tokio::test(flavor = "multi_thread")]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs multicast")]
+    async fn both_sides_hear_each_other_after_a_phone_returns() {
+        let key = DiscoveryKey::from_bytes(random().unwrap());
+        let ids = [id(), id()];
+        let [laptop, phone] = ids.map(|me| {
+            let daemon = ServiceDaemon::new_with_port(5406).unwrap();
+            let sockets = vec!["0.0.0.0:4000".parse().unwrap()];
+            Discovery::start_with(me, sockets, daemon, Pace::default()).unwrap()
+        });
+        let device = |id| PairedDevice {
+            id,
+            name: "peer".into(),
+            key: Some(key.clone()),
+        };
+        laptop.set_paired(&[device(ids[1])]);
+        phone.set_paired(&[device(ids[0])]);
+        let hears = |who: &Discovery| {
+            let seen = who.shared.seen.borrow();
+            !who.shared.reachable(&seen).is_empty()
+        };
+        let state = || (hears(&laptop), hears(&phone));
+        let becomes = async |wanted: (bool, bool), limit: Duration| {
+            let start = Instant::now();
+            while state() != wanted && start.elapsed() < limit {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            assert_eq!(state(), wanted, "(laptop hears, phone hears)");
+        };
+        becomes((true, true), Duration::from_secs(5)).await;
+
+        let everywhere = || mdns_sd::IfKind::All;
+        phone.shared.daemon.disable_interface(everywhere()).unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        // Both forget the other one now instead of after 2 minutes.
+        laptop.refresh();
+        phone.refresh();
+        becomes((false, false), VERIFY_TIME + Duration::from_secs(5)).await;
+
+        phone.shared.daemon.enable_interface(everywhere()).unwrap();
+        phone.refresh();
+        becomes((true, true), Duration::from_secs(5)).await;
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     #[cfg_attr(not(target_os = "linux"), ignore = "needs multicast")]
     async fn diagnostics_tell_what_was_heard_and_announced() {
