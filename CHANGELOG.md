@@ -4,6 +4,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+## 0.1.4 (2026-12-26)
+
 - Settings: rows no longer run into "Cancel" and "Save". The buttons stay below a line while the settings scroll, also in small windows, with large text, and on phones held sideways.
 - A new look, the same on all systems: clearer colors in light and dark, cards that stand out, and the accent color on the main actions. A device that is there has a full green dot and a green status, and one that is not has an empty ring.
 - Empty lists say what to do next.
