@@ -5,6 +5,7 @@ import 'connection_info.dart';
 import 'help_screen.dart';
 import 'lan.dart';
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 
 /// Null for a device that has not said what it runs.
 String? systemName(DeviceSystem? system) => switch (system) {
@@ -23,54 +24,64 @@ IconData systemIcon(DeviceSystem? system) => switch (system) {
   null => Icons.devices,
 };
 
-/// Shows the system a device runs, with a green dot while it is on this
-/// network. The text next to it says the same, for those who cannot see the
-/// color.
+/// Shows the system a device runs, with a full green dot while it is on this
+/// network, and an empty grey ring otherwise. The text next to it says the
+/// same, for those who cannot see the difference.
 class DeviceIcon extends StatelessWidget {
   const DeviceIcon({required this.system, required this.reachable, super.key});
 
   final DeviceSystem? system;
   final bool reachable;
 
-  static const online = Color(0xFF2EA855);
+  static const dot = ValueKey('dot');
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Stack(
-      children: [
-        _icon(colors),
-        Positioned(
-          right: 0,
-          bottom: 0,
-          child: Container(
-            width: 13,
-            height: 13,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: reachable ? online : colors.outline,
-              border: Border.all(
-                color:
-                    CardTheme.of(context).color ??
-                    colors.surfaceContainerLowest,
-                width: 2,
+    return SizedBox.square(
+      dimension: 48,
+      child: Stack(
+        children: [
+          _icon(colors),
+          Positioned(
+            right: 0,
+            bottom: 0,
+            // Keeps the dot apart from the icon.
+            child: Container(
+              width: 19,
+              height: 19,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: CardTheme.of(context).color ?? colors.surfaceContainer,
+              ),
+              child: DecoratedBox(
+                key: dot,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: reachable ? onlineColor(colors) : null,
+                  border: reachable
+                      ? null
+                      : Border.all(color: colors.outline, width: 2.5),
+                ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _icon(ColorScheme colors) {
     return CircleAvatar(
+      radius: 22,
       backgroundColor: reachable
           ? colors.primaryContainer
           : colors.surfaceContainerHighest,
       child: Icon(
         systemIcon(system),
         semanticLabel: systemName(system),
-        color: reachable ? colors.onPrimaryContainer : colors.outline,
+        color: reachable ? colors.onPrimaryContainer : colors.onSurfaceVariant,
       ),
     );
   }

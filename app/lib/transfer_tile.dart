@@ -75,8 +75,8 @@ class TransferTile extends StatelessWidget {
       ),
       TransferStatus.running => (
         transfer.incoming ? Icons.arrow_downward : Icons.arrow_upward,
-        colors.secondaryContainer,
-        colors.onSecondaryContainer,
+        colors.primary,
+        colors.onPrimary,
       ),
     };
     return CircleAvatar(
@@ -173,7 +173,10 @@ class TransferTile extends StatelessWidget {
                         RollingPercent(
                           fraction: transfer.fraction,
                           style: theme.textTheme.headlineSmall?.copyWith(
-                            color: running ? colors.primary : colors.outline,
+                            fontWeight: FontWeight.w600,
+                            color: running
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
                           ),
                         ),
                         if (running && _pace.isNotEmpty)

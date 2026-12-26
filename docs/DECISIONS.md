@@ -81,3 +81,7 @@ Small decisions made without asking, one line each.
 - 2026-12-25: The command-line tool does not use the option, since it already has `--addr`.
 - 2026-12-25: A closed node lets go of its endpoint. Before, its port stayed in use as long as anything still referred to the old core, so a new core in the same process could not have used the fixed port.
 - 2026-12-24: `scripts/history-scan.sh` looks for secrets in the git history with git and grep, so it needs no new tool. It finds known kinds only.
+- 2026-12-26: The colors are fixed in `app/lib/theme.dart` instead of all being computed from one color, so that a test can hold them to WCAG AA. They do not follow the colors of the system, so the app looks the same everywhere.
+- 2026-12-26: Settings have a layout of their own instead of `AlertDialog`, which puts no space or line between scrolling rows and the buttons. The title scrolls too, which leaves small windows more room.
+- 2026-12-26: The first screen keeps "Pair your first device". "No devices yet" is shown where the list of devices would be, once there are transfers.
+- 2026-12-26: "Diagnostics" says only what this device hears. Asking the other one would need a new message, which is not approved.

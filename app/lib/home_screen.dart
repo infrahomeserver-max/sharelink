@@ -9,6 +9,7 @@ import 'refresh.dart';
 import 'send_sheet.dart';
 import 'settings_dialog.dart';
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 import 'transfer_tile.dart';
 import 'updates.dart';
 
@@ -96,10 +97,8 @@ class HomeScreen extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
                 ...devices,
-                if (state.transfers.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  ..._transfers(context),
-                ],
+                const SizedBox(height: 16),
+                ..._transfers(context),
               ],
             ),
           );
@@ -108,7 +107,7 @@ class HomeScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 420,
+              width: 440,
               child: PullToRefresh(
                 state: state,
                 child: ListView(
@@ -138,7 +137,7 @@ class HomeScreen extends StatelessWidget {
         children: [
           RefreshButton(state: state),
           Flexible(
-            child: TextButton.icon(
+            child: FilledButton.icon(
               icon: const Icon(Icons.add),
               label: const Text('Pair a device'),
               onPressed: () => _pair(context),
@@ -147,6 +146,7 @@ class HomeScreen extends StatelessWidget {
         ],
       ),
     ),
+    if (state.devices.isEmpty) const EmptyHint.devices(),
     for (final device in state.devices)
       _DeviceTile(state: state, device: device),
     if (state.devices.length > 1)
@@ -188,11 +188,7 @@ class HomeScreen extends StatelessWidget {
           state: state,
           transfer: transfer,
         ),
-      if (transfers.isEmpty)
-        const _Hint(
-          icon: Icons.swap_vert,
-          text: 'Files you send or receive appear here.',
-        ),
+      if (transfers.isEmpty) const EmptyHint.transfers(),
     ];
   }
 
@@ -200,7 +196,7 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Sharelink'),
+        title: const _Title(),
         actions: [
           IconButton(
             tooltip: 'History',
@@ -261,11 +257,14 @@ class HomeScreen extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Text(
-                  state.version,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                // One line, so that large text leaves room for the devices.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    state.version,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
@@ -273,6 +272,37 @@ class HomeScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _Title extends StatelessWidget {
+  const _Title();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Row(
+      spacing: 12,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.primary,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: Icon(Icons.sync_alt, size: 22, color: colors.onPrimary),
+          ),
+        ),
+        const Flexible(
+          child: Text(
+            'Sharelink',
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -302,7 +332,9 @@ class _Welcome extends StatelessWidget {
           ),
           Text(
             'Pair your first device',
-            style: theme.textTheme.headlineSmall,
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
             textAlign: TextAlign.center,
           ),
           const Text(
@@ -338,25 +370,39 @@ class _Welcome extends StatelessWidget {
   }
 }
 
-class _Hint extends StatelessWidget {
-  const _Hint({required this.icon, required this.text});
+/// What an empty list shows.
+class EmptyHint extends StatelessWidget {
+  const EmptyHint.transfers({super.key})
+    : icon = Icons.swap_vert,
+      text = 'No transfers yet. Send a file to get started.';
+
+  const EmptyHint.devices({super.key})
+    : icon = Icons.devices,
+      text = 'No devices yet. Pair a device.';
 
   final IconData icon;
   final String text;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 64, horizontal: 24),
+      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
       child: Column(
-        spacing: 12,
+        spacing: 16,
         children: [
-          Icon(icon, size: 40, color: colors.outline),
+          CircleAvatar(
+            radius: 32,
+            backgroundColor: colors.primaryContainer,
+            child: Icon(icon, size: 32, color: colors.onPrimaryContainer),
+          ),
           Text(
             text,
             textAlign: TextAlign.center,
-            style: TextStyle(color: colors.onSurfaceVariant),
+            style: theme.textTheme.bodyLarge?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -377,7 +423,11 @@ class _Heading extends StatelessWidget {
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Text(text, style: Theme.of(context).textTheme.titleLarge),
+        Text(
+          text,
+          style: Theme.of(context).textTheme.titleLarge
+              ?.copyWith(fontWeight: FontWeight.w600),
+        ),
         action,
       ],
     );
@@ -404,10 +454,35 @@ class _DeviceTile extends StatelessWidget {
     }
   }
 
-  Widget _name(BuildContext context, ThemeData theme) => Row(
+  Widget _status(BuildContext context, ThemeData theme, bool online) {
+    final colors = theme.colorScheme;
+    final system = systemName(device.system);
+    final quiet = theme.textTheme.bodyMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    // The status stays in one piece if there is no room beside the system.
+    return Wrap(
+      spacing: 4,
+      children: [
+        // Not every system has an icon that everyone knows.
+        if (system != null) Text('$system ·', style: quiet),
+        Text(
+          presence(context, state, device),
+          style: online
+              ? quiet?.copyWith(
+                  color: onlineColor(colors),
+                  fontWeight: FontWeight.w600,
+                )
+              : quiet,
+        ),
+      ],
+    );
+  }
+
+  Widget _name(BuildContext context, ThemeData theme, bool online) => Row(
     spacing: 12,
     children: [
-      DeviceIcon(system: device.system, reachable: state.isOnline(device)),
+      DeviceIcon(system: device.system, reachable: online),
       Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -416,23 +491,16 @@ class _DeviceTile extends StatelessWidget {
               device.name,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
             Tooltip(
               message: 'What does this mean?',
               child: InkWell(
                 borderRadius: BorderRadius.circular(4),
                 onTap: () => showConnectionInfo(context),
-                child: Text(
-                  [
-                    // Not every system has an icon that everyone knows.
-                    ?systemName(device.system),
-                    presence(context, state, device),
-                  ].join(' · '),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
+                child: _status(context, theme, online),
               ),
             ),
           ],
@@ -445,7 +513,7 @@ class _DeviceTile extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       Flexible(
-        child: FilledButton.tonal(
+        child: FilledButton(
           onPressed: device.removedUs
               ? null
               : () => attempt(context, () => state.sendFiles([device])),
@@ -483,7 +551,7 @@ class _DeviceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = _name(context, Theme.of(context));
+    final name = _name(context, Theme.of(context), state.isOnline(device));
     final actions = _actions(context);
     return Card(
       child: Padding(
@@ -491,7 +559,7 @@ class _DeviceTile extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, size) {
             // Below each other on very narrow screens and with large text.
-            final needed = MediaQuery.textScalerOf(context).scale(290);
+            final needed = MediaQuery.textScalerOf(context).scale(320);
             if (size.maxWidth >= needed) {
               return Row(
                 spacing: 8,

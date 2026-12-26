@@ -13,9 +13,12 @@ import 'package:sharelink_app/src/rust/api/engine.dart';
 
 import '../test/app_test.dart' show FakeEngine, ended, event, link;
 
-const _out = '../target/screenshots';
+/// Set by scripts/screenshots.sh.
+final _out = Platform.environment['SCREENSHOTS'] ?? '../target/screenshots';
 const _phone = Size(390, 844);
+const _phoneFlat = Size(844, 390);
 const _desktop = Size(1180, 760);
+const _smallWindow = Size(480, 420);
 
 Future<void> _loadFonts() async {
   final fonts =
@@ -42,9 +45,11 @@ void _screen(
     Device(id: 'id3', name: 'Living room tablet'),
   ],
   Brightness brightness = Brightness.light,
+  double textScale = 1,
 }) {
   testWidgets(name, (tester) async {
     debugDisableShadows = false;
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
     tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
     tester.platformDispatcher.platformBrightnessTestValue = brightness;
@@ -200,6 +205,53 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Diagnostics'));
     await tester.pumpAndSettle();
+  });
+  Future<void> settings(WidgetTester tester, FakeEngine engine) async {
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    // Where the buttons are close to a switch.
+    await tester.ensureVisible(find.text('Reduce animations'));
+    await tester.pumpAndSettle();
+  }
+
+  const dark = Brightness.dark;
+  _screen('settings-desktop', _desktop, settings);
+  _screen('settings-desktop-dark', _desktop, settings, brightness: dark);
+  _screen('settings-small-window', _smallWindow, settings);
+  _screen('settings-large-text', _desktop, settings, textScale: 2);
+  _screen('settings-phone', _phone, settings);
+  _screen('settings-phone-landscape', _phoneFlat, settings);
+
+  _screen('diagnostics', _phone, (tester, engine) async {
+    await _transfers(tester, engine);
+    engine.found = Diagnostics(
+      problem: '',
+      interfaces: const [
+        NetworkInterface(
+          name: 'wlan0',
+          addresses: ['192.168.1.20'],
+          problem: '',
+        ),
+      ],
+      records: 2,
+      lastRecord: DateTime(2026, 1, 1, 14, 5, 9).millisecondsSinceEpoch ~/ 1000,
+    );
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Diagnostics'));
+    await tester.tap(find.text('Diagnostics'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, -250));
+    await tester.pumpAndSettle();
+  });
+  _screen('no-transfers', _desktop, (_, _) async {});
+  _screen('no-devices', _desktop, _transfers, paired: []);
+  _screen('welcome-dark', _phone, (_, _) async {}, paired: [], brightness: dark);
+  _screen('pair-dark', _phone, brightness: dark, (tester, engine) async {
+    await tester.pump();
+    await tester.tap(find.text('Pair a device'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
   });
   _screen('details-address', _phone, (tester, engine) async {
     lan(engine);

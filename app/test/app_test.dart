@@ -10,6 +10,7 @@ import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/pair_screen.dart';
 import 'package:sharelink_app/progress.dart';
 import 'package:sharelink_app/scan_screen.dart';
+import 'package:sharelink_app/settings_dialog.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/start_attempt.dart';
 import 'package:sharelink_app/start_problem.dart';
@@ -724,7 +725,8 @@ void main() {
       expect(find.byIcon(icon), findsOneWidget);
     }
     // In words too, since not everyone knows each icon.
-    expect(find.text('Android · Not seen nearby'), findsOneWidget);
+    expect(find.text('Android ·'), findsOneWidget);
+    expect(find.text('Not seen nearby'), findsOneWidget);
     expect(find.text('New'), findsOneWidget);
     await tester.tap(find.byTooltip('More for New'));
     await tester.pumpAndSettle();
@@ -1033,7 +1035,7 @@ void main() {
     await tester.tap(find.text('Clear'));
     await tester.pumpAndSettle();
     expect(engine.calls, ['clear history']);
-    expect(find.text('No transfers yet'), findsOneWidget);
+    expect(find.textContaining('No transfers yet'), findsOneWidget);
     expect(find.byTooltip('Clear history'), findsNothing);
   });
 
@@ -1287,7 +1289,7 @@ void main() {
     await check(newVersion);
     expect(
       find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(SettingsDialog),
         matching: find.textContaining('Version 0.1.4 is available'),
       ),
       findsOneWidget,
@@ -1340,7 +1342,53 @@ void main() {
     expect(find.text('3'), findsOneWidget);
     expect(find.text('14:05:09'), findsOneWidget);
     expect(find.text('Not yet'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Phone'), 100);
     expect(find.text('Phone'), findsOneWidget);
+  });
+
+  testWidgets('says which side does not hear the other', (tester) async {
+    final engine = await open(tester);
+    const wifi = NetworkInterface(
+      name: 'wlan0',
+      addresses: ['192.168.1.20'],
+      problem: '',
+    );
+    Future<void> shows(String text) async {
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      await tester.scrollUntilVisible(find.textContaining(text), 100);
+      expect(find.textContaining(text), findsOneWidget);
+    }
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Diagnostics'));
+    await tester.tap(find.text('Diagnostics'));
+    await tester.pumpAndSettle();
+    await shows('does not hear it, since searching does not work here');
+
+    engine.found = const Diagnostics(
+      problem: '',
+      interfaces: [wifi],
+      records: 0,
+    );
+    await shows('does not hear it, nor any other');
+
+    engine.found = const Diagnostics(
+      problem: '',
+      interfaces: [wifi],
+      records: 2,
+    );
+    await shows('does not hear it, but hears others');
+
+    final seen = event(
+      EventKind.reachable,
+      items: ['id1'],
+      links: [link(Medium.wifi)],
+    );
+    await emit(tester, engine, seen);
+    await shows('the other side is the one that does not hear');
+    expect(find.textContaining('This device does not hear'), findsNothing);
   });
 
   testWidgets('shows which devices are nearby', (tester) async {

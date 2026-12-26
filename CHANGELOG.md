@@ -4,6 +4,11 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+- Settings: rows no longer run into "Cancel" and "Save". The buttons stay below a line while the settings scroll, also in small windows, with large text, and on phones held sideways.
+- A new look, the same on all systems: clearer colors in light and dark, cards that stand out, and the accent color on the main actions. A device that is there has a full green dot and a green status, and one that is not has an empty ring.
+- Empty lists say what to do next.
+- "Diagnostics" says for each paired device whether this device hears it, and what may be the reason if not. Opened on both devices, it shows which side does not hear the other.
+
 ## 0.1.3 (2026-12-25)
 
 - Devices see each other again soon after a phone returns to Sharelink. Before, the phone could show a computer as nearby while the computer showed "Not seen nearby", for up to 15 minutes.

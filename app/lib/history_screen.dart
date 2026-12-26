@@ -172,7 +172,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
       return Text('The history cannot be shown: $_error');
     }
     if (items == null) return const CircularProgressIndicator();
-    if (items.isEmpty) return const Text('No transfers yet');
+    if (items.isEmpty) {
+      return const SingleChildScrollView(child: EmptyHint.transfers());
+    }
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 720),
       child: Column(

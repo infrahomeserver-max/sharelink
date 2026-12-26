@@ -13,6 +13,7 @@ import 'src/rust/api/engine.dart';
 import 'src/rust/frb_generated.dart';
 import 'start_attempt.dart';
 import 'start_problem.dart';
+import 'theme.dart';
 
 void main() => runApp(const StartScreen());
 
@@ -216,34 +217,6 @@ class _StartScreenState extends State<StartScreen> {
       },
     );
   }
-}
-
-ThemeData appTheme(Brightness brightness) {
-  final colors = ColorScheme.fromSeed(
-    seedColor: const Color(0xFF00696E),
-    brightness: brightness,
-  );
-  return ThemeData(
-    colorScheme: colors,
-    scaffoldBackgroundColor: colors.surfaceContainerLow,
-    appBarTheme: AppBarTheme(
-      backgroundColor: colors.surfaceContainerLow,
-      scrolledUnderElevation: 0,
-    ),
-    cardTheme: CardThemeData(
-      elevation: 0,
-      // Lighter than the page in both themes, so that cards stand out.
-      color: brightness == Brightness.dark
-          ? colors.surfaceContainerHigh
-          : colors.surfaceContainerLowest,
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-    ),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
-  );
 }
 
 class SharelinkApp extends StatelessWidget {
