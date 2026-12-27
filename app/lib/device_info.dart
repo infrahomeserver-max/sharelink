@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
@@ -6,6 +8,10 @@ import 'help_screen.dart';
 import 'lan.dart';
 import 'src/rust/api/engine.dart';
 import 'theme.dart';
+
+/// Tells devices with the same name apart. Too short to prove anything.
+String shortId(Device device) =>
+    'ID ${device.id.substring(0, min(8, device.id.length))}';
 
 /// Null for a device that has not said what it runs.
 String? systemName(DeviceSystem? system) => switch (system) {
@@ -106,6 +112,7 @@ Future<void> showDeviceDetails(
           _Detail('System', systemName(device.system) ?? 'Not known yet'),
           _Detail('Sharelink version', device.version ?? 'Not known yet'),
           _Detail('Connection', presence(context, state, device)),
+          _Detail('Device ID', device.id),
           if (device.system == null || device.version == null)
             Text(
               'Devices tell each other this with every transfer. Older '

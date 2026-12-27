@@ -62,7 +62,9 @@ pub enum Event {
     QuestionClosed {
         question: u32,
     },
+    /// Names need not be unique, so the ID says which device is new.
     Paired {
+        id: EndpointId,
         name: String,
     },
     PairingFailed {
@@ -836,8 +838,10 @@ impl Engine {
     }
 
     fn paired(&self, conn: &Connection, device: PairedDevice) -> Result<String> {
+        let id = device.id;
         let name = self.save_paired(conn, device)?;
-        self.emit(Event::Paired { name: name.clone() });
+        let shown = name.clone();
+        self.emit(Event::Paired { id, name: shown });
         Ok(name)
     }
 
@@ -935,12 +939,12 @@ impl Engine {
         let result = answer_pairing(&conn, self.id(), names, Some(&invite), confirm).await;
         let result = result
             .map_err(text)
-            .and_then(|d| self.save_paired(&conn, d));
+            .and_then(|d| Ok((d.id, self.save_paired(&conn, d)?)));
         match result {
-            Ok(name) => {
+            Ok((id, name)) => {
                 // First, since the app may open the next session at once.
                 self.end_pairing();
-                self.emit(Event::Paired { name });
+                self.emit(Event::Paired { id, name });
             }
             Err(message) => self.emit(Event::PairingFailed { message }),
         }

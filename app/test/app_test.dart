@@ -152,7 +152,7 @@ class FakeEngine implements AppEngine {
   @override
   Future<void> unpair({required String id}) async {
     calls.add('unpair $id');
-    paired = [];
+    paired = [...paired.where((d) => d.id != id)];
   }
 
   @override
@@ -665,6 +665,143 @@ void main() {
     expect(find.byType(PairScreen), findsNothing);
     expect(find.text('Send files'), findsOneWidget);
     expect(camera.calls, ['open', 'close']);
+  });
+
+  group('pairing a device with a name that is known', () {
+    const old = Device(id: '0ld0000000ff', name: 'Phone');
+    const fresh = Device(id: 'fre5h00000ff', name: 'Phone');
+    const other = Device(id: '07her00000ff', name: 'Laptop');
+    const question = 'This looks like your old Phone. Replace it?';
+
+    Future<FakeEngine> pair(
+      WidgetTester tester, {
+      List<Device> known = const [old, other],
+      List<String> nearby = const [],
+      DateTime Function() now = DateTime.now,
+    }) async {
+      final engine = await open(tester, paired: known, now: now);
+      final seen = event(
+        EventKind.reachable,
+        items: nearby,
+        links: [for (final _ in nearby) link(Medium.wifi)],
+      );
+      await emit(tester, engine, seen);
+      engine.paired = [...known.where((d) => d.id != fresh.id), fresh];
+      await emit(
+        tester,
+        engine,
+        event(EventKind.paired, peer: 'Phone', items: [fresh.id]),
+      );
+      await tester.pumpAndSettle();
+      return engine;
+    }
+
+    testWidgets('replaces the old one only if the user agrees', (tester) async {
+      final engine = await pair(tester);
+      expect(find.text(question), findsOneWidget);
+      expect(engine.calls, isEmpty);
+      await tester.tap(find.text('Replace'));
+      await tester.pumpAndSettle();
+      expect(engine.calls, ['unpair ${old.id}']);
+      expect(find.text(question), findsNothing);
+      expect(find.text('Phone'), findsOneWidget);
+    });
+
+    testWidgets('keeps both otherwise', (tester) async {
+      final engine = await pair(tester);
+      await tester.tap(find.text('Keep both'));
+      await tester.pumpAndSettle();
+      expect(engine.calls, isEmpty);
+      expect(find.text(question), findsNothing);
+      expect(find.text('Phone'), findsNWidgets(2));
+      // Tells them apart.
+      expect(find.text('ID 0ld00000'), findsOneWidget);
+      expect(find.text('ID fre5h000'), findsOneWidget);
+    });
+
+    testWidgets('does not ask if the other one is there', (tester) async {
+      var now = DateTime(2026);
+      final engine = await pair(tester, nearby: [old.id], now: () => now);
+      expect(find.text(question), findsNothing);
+      // Nor when it leaves much later, since both are in use.
+      now = now.add(const Duration(minutes: 4));
+      await emit(tester, engine, event(EventKind.reachable));
+      await tester.pumpAndSettle();
+      expect(find.text(question), findsNothing);
+    });
+
+    testWidgets('asks once the old one is found to be gone', (tester) async {
+      var now = DateTime(2026);
+      final engine = await pair(tester, nearby: [old.id], now: () => now);
+      expect(find.text(question), findsNothing);
+      now = now.add(const Duration(minutes: 2));
+      await emit(tester, engine, event(EventKind.reachable));
+      expect(find.text(question), findsOneWidget);
+    });
+
+    testWidgets('does not ask about the same device or another name', (
+      tester,
+    ) async {
+      await pair(tester, known: [fresh, other]);
+      expect(find.text(question), findsNothing);
+    });
+
+    testWidgets('stops asking when the old one appears', (tester) async {
+      final engine = await pair(tester);
+      final seen = event(
+        EventKind.reachable,
+        items: [old.id],
+        links: [link(Medium.wifi)],
+      );
+      await emit(tester, engine, seen);
+      expect(find.text(question), findsNothing);
+      await emit(tester, engine, event(EventKind.reachable));
+      expect(find.text(question), findsNothing);
+      expect(engine.calls, isEmpty);
+    });
+  });
+
+  testWidgets('removes all offline devices only after asking', (tester) async {
+    final engine = await open(
+      tester,
+      paired: const [
+        Device(id: 'here', name: 'Here'),
+        Device(id: 'off1', name: 'Old one'),
+        Device(id: 'off2', name: 'Old two'),
+      ],
+    );
+    Future<void> nearby(List<String> ids) async {
+      final links = [for (final _ in ids) link(Medium.wifi)];
+      final seen = event(EventKind.reachable, items: ids, links: links);
+      await emit(tester, engine, seen);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> choose() async {
+      await tester.tap(find.byTooltip('More for Here'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove all offline devices'));
+      await tester.pumpAndSettle();
+    }
+
+    await nearby(['here']);
+    await choose();
+    expect(find.text('Remove 2 offline devices?'), findsOneWidget);
+    expect(find.textContaining('Old one, Old two'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, isEmpty);
+
+    // One comes back while the question is open. It must stay.
+    await choose();
+    await nearby(['here', 'off2']);
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['unpair off1']);
+
+    // Nothing is left to remove.
+    await choose();
+    expect(find.byType(AlertDialog), findsNothing);
   });
 
   testWidgets('removes a device only after asking', (tester) async {
@@ -1647,6 +1784,10 @@ void main() {
   testWidgets('shows how a transfer is connected, also when that changes', (
     tester,
   ) async {
+    // Room for two devices and two transfers, since lists build only what is
+    // visible.
+    tester.view.physicalSize = const Size(800, 1200) * 3;
+    addTearDown(tester.view.reset);
     const twin = Device(id: 'id2', name: 'Phone');
     final engine = await open(tester, paired: [phone, twin]);
     Future<void> connected(int number, Medium medium, String address) => emit(

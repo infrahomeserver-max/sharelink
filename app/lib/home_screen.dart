@@ -467,6 +467,25 @@ class _DeviceTile extends StatelessWidget {
     }
   }
 
+  Future<void> _removeOffline(BuildContext context) async {
+    final offline = state.offline;
+    final count = offline.length;
+    final sure = await confirm(
+      context,
+      title: count == 1
+          ? 'Remove 1 offline device?'
+          : 'Remove $count offline devices?',
+      text:
+          '${offline.map((d) => d.name).join(', ')}\n\nThey are not nearby '
+          'now. They can no longer send you files, transfers with them end, '
+          'and you have to pair them again to use them.',
+      action: 'Remove',
+    );
+    if (sure && context.mounted) {
+      await attempt(context, () => state.removeOffline(offline));
+    }
+  }
+
   Widget _status(BuildContext context, ThemeData theme, bool online) {
     final colors = theme.colorScheme;
     final system = systemName(device.system);
@@ -508,13 +527,26 @@ class _DeviceTile extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            Tooltip(
-              message: 'What does this mean?',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(4),
-                onTap: () => showConnectionInfo(context),
-                child: _status(context, theme, online),
-              ),
+            // The ID gets a line of its own only if there is no room.
+            Wrap(
+              spacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Tooltip(
+                  message: 'What does this mean?',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: () => showConnectionInfo(context),
+                    child: _status(context, theme, online),
+                  ),
+                ),
+                Text(
+                  shortId(device),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -559,6 +591,11 @@ class _DeviceTile extends StatelessWidget {
           PopupMenuItem(
             onTap: () => _unpair(context),
             child: const Text('Remove device'),
+          ),
+          PopupMenuItem(
+            enabled: state.offline.isNotEmpty,
+            onTap: () => _removeOffline(context),
+            child: const Text('Remove all offline devices'),
           ),
         ],
       ),

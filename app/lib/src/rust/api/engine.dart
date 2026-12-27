@@ -143,7 +143,7 @@ class AppEvent {
   final String text;
 
   /// File names of an offer, paths of received files, or device IDs. For a
-  /// transfer that starts, the ID of the other device.
+  /// transfer that starts and a new pairing, the ID of the other device.
   final List<String> items;
   final List<Link> links;
 

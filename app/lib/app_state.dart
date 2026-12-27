@@ -475,6 +475,79 @@ class AppState extends ChangeNotifier {
     await refreshDevices();
   }
 
+  /// IDs of devices that a newly paired one may replace.
+  final Set<String> _twins = {};
+
+  /// Devices that seemed to be here when one with the same name was paired, and
+  /// when that was. One that was just removed counts as nearby for 2 minutes.
+  final Map<String, DateTime> _leaving = {};
+  static const _leavingTime = Duration(minutes: 3);
+
+  /// A device that was not here when one with the same name was paired. It is
+  /// probably the same device after a new installation. Names prove nothing,
+  /// so only the user can say so.
+  Device? get oldTwin =>
+      devices.where((d) => _twins.contains(d.id)).firstOrNull;
+
+  Future<void> _pairedWith(String? id) async {
+    await refreshDevices();
+    final name = devices.where((d) => d.id == id).firstOrNull?.name;
+    if (_disposed || name == null) return;
+    _twins.remove(id);
+    _leaving.remove(id);
+    for (final device in devices) {
+      if (device.id == id || device.name != name) continue;
+      if (isOnline(device)) {
+        _leaving[device.id] = now();
+      } else {
+        _twins.add(device.id);
+      }
+    }
+    notifyListeners();
+  }
+
+  void _updateTwins() {
+    // A device that appears is in use, so nothing replaced it.
+    _twins.removeWhere(reachable.contains);
+    _leaving.removeWhere((id, paired) {
+      if (now().difference(paired) > _leavingTime) return true;
+      final gone = !devices.any((d) => d.id == id && isOnline(d));
+      if (gone) _twins.add(id);
+      return gone;
+    });
+  }
+
+  /// The answer to whether a new device replaces [oldTwin].
+  Future<void> answerAboutTwin(Device old, {required bool replace}) async {
+    _twins.remove(old.id);
+    notifyListeners();
+    if (!replace) return;
+    try {
+      await unpair(old);
+    } catch (e) {
+      notice = '${old.name} could not be removed: $e';
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  List<Device> get offline => [...devices.where((d) => !isOnline(d))];
+
+  /// Removes these devices, except those that have appeared meanwhile.
+  Future<void> removeOffline(List<Device> chosen) async {
+    Object? problem;
+    for (final device in chosen) {
+      if (isOnline(device)) continue;
+      try {
+        await engine.unpair(id: device.id);
+      } catch (e) {
+        // The others are still removed.
+        problem ??= '${device.name}: $e';
+      }
+    }
+    await refreshDevices();
+    if (problem != null) throw problem;
+  }
+
   void answer(AppEvent question, bool yes) {
     questions.remove(question);
     notifyListeners();
@@ -502,6 +575,7 @@ class AppState extends ChangeNotifier {
       case EventKind.reachable:
         reachableBy = Map.fromIterables(event.items, event.links);
         lastSeen = _readLastSeen();
+        _updateTwins();
       case EventKind.link:
         // It can still arrive just after the transfer has stopped.
         if (transfer?.status == TransferStatus.running) {
@@ -518,7 +592,7 @@ class AppState extends ChangeNotifier {
         pairings++;
         lastPaired = event.peer;
         pairingError = '';
-        unawaited(refreshDevices());
+        unawaited(_pairedWith(event.items.firstOrNull));
       case EventKind.pairingFailed:
         pairingError = event.text;
       case EventKind.devicesChanged:

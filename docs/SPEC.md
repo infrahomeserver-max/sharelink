@@ -189,6 +189,8 @@ An attacker in the middle has a different session with each side, and must fix i
 
 Unpairing deletes the peer's key locally and ends all transfers with it, in both directions, including paused ones. There is no central revocation, so a lost device must be removed on each device that paired with it. The UI must say so.
 
+A device that is installed again has a new key, so it is a new device with an old name. Names prove nothing, so entries are never merged or removed because of them. When a device is paired whose name another entry has that is not nearby, the app asks whether it replaces that entry, and unpairs the old one only after a yes. Each entry shows the first 8 characters of its device ID, to tell equal names apart.
+
 **The other device is told,** so that it does not keep an entry that no longer works:
 
 - The removing device connects once and sends `Removed` (7.3). If that does not work within a few seconds, nothing more is tried. Its own entry is already gone by then.

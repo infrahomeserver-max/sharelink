@@ -171,8 +171,12 @@ async fn pair(a: &Device, b: &mut Device) {
     let question = question.await;
     b.engine.answer(question, true);
     assert_eq!(join.await.unwrap().unwrap(), "phone");
-    b.wait(|e| matches!(e, Event::Paired { .. }).then_some(()))
-        .await;
+    let paired = b.wait(|e| match e {
+        Event::Paired { id, name } => Some((*id, name.clone())),
+        _ => None,
+    });
+    // Names need not be unique, so the ID says which one is new.
+    assert_eq!(paired.await, (a.engine.id(), "laptop".to_owned()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
