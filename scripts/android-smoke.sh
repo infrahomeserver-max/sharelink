@@ -287,6 +287,12 @@ SETTINGS="/data/data/$APP/no_backup/sharelink/settings"
 adb shell "sed 's/^\(lan_access.\).*/\1yes/' $SETTINGS > /data/local/tmp/settings"
 adb shell "cat /data/local/tmp/settings > $SETTINGS"
 adb emu redir add udp:29417:29417
+# The app must know only the address in the link, not those that this computer announces. If it tries
+# several at once, the emulator's network probably gives an answer the wrong sender: QEMU, on which
+# it is based, remembers only the last address that a port has sent to. The answer is then lost, and
+# pairing fails now and then with "did not answer". Finding devices is tested in the discovery job.
+adb shell iptables -w -I INPUT -p udp --dport 5353 -j DROP
+adb shell ip6tables -w -I INPUT -p udp --dport 5353 -j DROP
 adb shell am start -W -n "$APP/.MainActivity" > /dev/null
 
 (echo y; sleep 120) | laptop pair --name laptop > pair.log 2>&1 &
