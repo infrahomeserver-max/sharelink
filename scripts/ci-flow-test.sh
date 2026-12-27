@@ -6,7 +6,7 @@
 # that only "expect" calls.
 # shellcheck disable=SC2016,SC2086,SC2317,SC2329
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 ROOT=$PWD
 WORK="$ROOT/target/ci-flow-test"
 SAMPLES="$WORK/samples"
@@ -166,8 +166,10 @@ cp "$ROOT/docs/android-signing-cert.txt" docs/
 printf '# Changelog\n\n## %s (2026-01-01)\n\n- This one\n' "$VERSION" > CHANGELOG.md
 echo 'target/' > .gitignore
 echo 'echo "checked"; exit "$(cat "$WORK/check-code")"' > scripts/check.sh
-# shellcheck disable=SC2016
-echo 'printf "Newest release: %s\nDraft: false\nPre-release: false\n" "$(cat "$WORK/published")"; exit "$(cat "$WORK/release-code")"' > scripts/release-check.sh
+cat > scripts/release-check.sh << 'EOF'
+printf "Newest release: %s\nDraft: false\nPre-release: false\n" "$(cat "$WORK/published")"
+exit "$(cat "$WORK/release-code")"
+EOF
 echo 0 > "$WORK/check-code"
 echo 0 > "$WORK/release-code"
 echo "$TAG" > "$WORK/published"
