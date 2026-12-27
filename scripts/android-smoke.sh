@@ -303,11 +303,26 @@ field() { # field <attribute>: whether the link field has it now
   screen=$(adb exec-out uiautomator dump /dev/tty 2>&1 || true)
   grep -o '<node [^>]*android.widget.EditText[^>]*>' <<< "$screen" | grep -q "$1"
 }
-for _ in $(seq 5); do
+focused=
+for try in 1 2 3 4 5; do
   tap "android.widget.EditText"
   sleep 1
-  if field 'focused="true"'; then break; fi
+  if field 'focused="true"'; then focused=yes; break; fi
+  echo "tap $try did not give the link field the focus. The field is now:"
+  grep -o '<node [^>]*android.widget.EditText[^>]*>' <<< "$screen" || echo "not on the screen"
 done
+if [ -z "$focused" ]; then
+  echo "FAIL  the link field takes the focus"
+  # Whether Android passed the taps on, to which window, and what it knows about a keyboard.
+  echo "--- newest touches"
+  adb shell dumpsys input | grep -A 25 -E 'RecentQueue|TouchStates' | head -120 || true
+  echo "--- keyboard"
+  adb shell dumpsys input_method | grep -E 'mInputShown|mCurMethodId|mCurFocusedWindow|mServedView|mSelectedMethodId' || true
+  echo "--- everything that can be tapped or has the focus"
+  grep -oE '<node [^>]*>' <<< "$screen" | grep -E 'clickable="true"|focused="true"' || true
+  explain || true
+  exit 1
+fi
 adb shell input text "'$link'"
 expect "$link" "the link is typed in"
 if grep -q "mInputShown=true" <<< "$(adb shell dumpsys input_method)"; then adb shell input keyevent BACK; fi
