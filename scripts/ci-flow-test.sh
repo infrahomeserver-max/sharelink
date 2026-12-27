@@ -148,6 +148,9 @@ expect 0 "ANSWER-0" "it waits for the end of a run" wait_for "3 10 10 0"
 expect 0 "" "and asked 4 times" test "$(wc -l < "$WORK/asked")" = 4
 for code in 20 21 30 40; do expect $code "ANSWER-$code" "and passes on the code $code" wait_for "10 $code"; done
 expect 0 "ANSWER-0" "a network problem in between does not stop it" wait_for "10 1 10 0"
+expect 0 "ANSWER-0" "nor does one much later" wait_for "10 10 10 10 10 10 10 1 1 10 1 0"
+expect 1 "ANSWER-1" "but it does not wait for a GitHub that stays away" wait_for "10 1"
+expect 0 "" "and gives up after 5 errors in a row" test "$(wc -l < "$WORK/asked")" = 6
 expect 10 "The 7 minutes are over" "it gives up when the time is over" wait_for 10 abcdef1 7
 expect 0 "" "after asking 8 times" test "$(wc -l < "$WORK/asked")" = 8
 expect 0 "" "about the right commit" grep -qx abcdef1 "$WORK/asked"

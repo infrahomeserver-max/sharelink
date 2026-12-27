@@ -14,7 +14,6 @@ if ! jq -e .id "$DIR/run.json" > /dev/null || ! jq -e 'type == "array"' "$DIR/jo
 fi
 
 run() { jq -r "$1 // \"\"" "$DIR/run.json"; }
-ID=$(run .id)
 URL=$(run .html_url)
 REF=$(run .head_branch)
 SHA=$(run '.head_sha[0:7]')

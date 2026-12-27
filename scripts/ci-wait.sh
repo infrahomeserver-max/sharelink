@@ -13,16 +13,18 @@ fi
 WANT=()
 if [ $# -gt 0 ]; then WANT=("$1"); fi
 
+errors=0
 for ((minute = 0; ; minute++)); do
   code=0
   answer=$(bash scripts/ci-status.sh "${WANT[@]}" 2>&1) || code=$?
+  case $code in 0 | 2 | 3 | 10 | 20 | 21 | 30 | 40) errors=0 ;; *) errors=$((errors + 1)) ;; esac
   case $code in
     10) ;;
     # GitHub needs a moment after a push. Afterwards, there is none.
     3) if [ "$minute" -ge 5 ]; then break; fi ;;
     # A wrong argument stays wrong. A network problem may pass.
     0 | 2 | 20 | 21 | 30 | 40) break ;;
-    *) if [ "$minute" -ge 5 ]; then break; fi ;;
+    *) if [ "$errors" -ge 5 ]; then break; fi ;;
   esac
   if [ "$minute" -ge "$MINUTES" ] || [ $SECONDS -ge $((MINUTES * 60)) ]; then
     answer+=$'\n'"The $MINUTES minutes are over."
@@ -33,4 +35,4 @@ for ((minute = 0; ; minute++)); do
   sleep 60
 done
 echo "$answer"
-exit $code
+exit "$code"
