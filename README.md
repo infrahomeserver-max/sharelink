@@ -65,7 +65,7 @@ Pick the file for each device:
 | **macOS**, Apple silicon (M1 or later) | `sharelink-app-macos.zip` | `sharelink-macos.tar.gz` |
 | **Android 10 or later**, 64-bit ARM (most phones) | `sharelink-android.apk` | |
 
-**From the Releases page.** Open [Releases](https://github.com/infrahomeserver-max/sharelink/releases), choose the newest version and download the file under *Assets*. All versions so far are test versions, marked "Pre-release".
+**From the Releases page.** Open [Releases](https://github.com/infrahomeserver-max/sharelink/releases), choose the newest version and download the file under *Assets*. Every version before 1.0.0 is a test version, also if GitHub does not mark it "Pre-release".
 
 **If there is no release, or you want the newest build:**
 
