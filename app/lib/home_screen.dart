@@ -285,31 +285,27 @@ class _Title extends StatelessWidget {
   const _Title();
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Row(
-      spacing: 12,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.primary,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(6),
-            child: Icon(Icons.sync_alt, size: 22, color: colors.onPrimary),
-          ),
+  Widget build(BuildContext context) => const Row(
+    spacing: 12,
+    children: [
+      // The name next to it says the same.
+      ExcludeSemantics(
+        child: Image(
+          image: AssetImage('assets/icon.png'),
+          width: 36,
+          height: 36,
+          filterQuality: FilterQuality.medium,
         ),
-        const Flexible(
-          child: Text(
-            'Sharelink',
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
+      ),
+      Flexible(
+        child: Text(
+          'Sharelink',
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontWeight: FontWeight.w600),
         ),
-      ],
-    );
-  }
+      ),
+    ],
+  );
 }
 
 class _Welcome extends StatelessWidget {

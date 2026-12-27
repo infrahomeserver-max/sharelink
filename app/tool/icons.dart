@@ -175,5 +175,7 @@ void main() {
       'linux/runner/resources/sharelink.png',
       await rounded.scaled(256).png(),
     );
+    // At the top of the app, where it is 36 dp wide.
+    await _write('assets/icon.png', await rounded.scaled(128).png());
   });
 }

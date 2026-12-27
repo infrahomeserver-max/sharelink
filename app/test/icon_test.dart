@@ -4,7 +4,10 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'app_test.dart' show open;
 
 const _res = 'android/app/src/main/res';
 const _mac = 'macos/Runner/Assets.xcassets/AppIcon.appiconset';
@@ -137,5 +140,11 @@ void main() {
       File('linux/runner/my_application.cc').readAsStringSync(),
       contains('"sharelink.png"'),
     );
+  });
+
+  testWidgets('the app shows its icon at the top', (tester) async {
+    await open(tester);
+    final image = find.image(const AssetImage('assets/icon.png'));
+    expect(tester.getSize(image), const Size.square(36));
   });
 }
