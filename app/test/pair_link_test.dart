@@ -1,10 +1,21 @@
 // Typing a pairing link on a phone, as the test in the emulator does it: it taps in the middle of
 // what the screen reader calls the text field.
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 
-import 'app_test.dart' show emit, event, open, openPairing, phone;
+import 'app_test.dart' show FakeCamera, emit, event, open, openPairing, phone;
+
+/// Where a screen reader sees this.
+Rect placeOf(SemanticsNode node) {
+  var place = node.rect;
+  for (SemanticsNode? n = node; n != null; n = n.parent) {
+    final transform = n.transform;
+    if (transform != null) place = MatrixUtils.transformRect(transform, place);
+  }
+  return place;
+}
 
 void main() {
   testWidgets('the link field takes the focus and keeps it', (tester) async {
@@ -12,7 +23,8 @@ void main() {
     tester.view.physicalSize = const Size(320, 640);
     addTearDown(tester.view.reset);
     final semantics = tester.ensureSemantics();
-    final engine = await open(tester, paired: []);
+    // With a camera, there is a button above the field, as on a phone.
+    final engine = await open(tester, paired: [], camera: FakeCamera());
     await openPairing(tester);
 
     final field = find.byType(EditableText);
@@ -21,16 +33,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(focused(), false);
 
-    var node = tester.getSemantics(field);
+    final node = tester.getSemantics(field);
     expect(node.flagsCollection.isTextField, true);
-    var place = node.rect;
-    for (; node.parent != null; node = node.parent!) {
-      final transform = node.transform;
-      if (transform != null) {
-        place = MatrixUtils.transformRect(transform, place);
-      }
-    }
-    await tester.tapAt(place.center);
+    expect(node.label, 'Pairing link', reason: 'without the heading');
+    final drawn = tester.getRect(find.byType(TextField));
+    expect(
+      drawn.inflate(1).contains(placeOf(node).topLeft) &&
+          drawn.inflate(1).contains(placeOf(node).bottomRight),
+      true,
+      reason: '${placeOf(node)} is not inside the field, $drawn',
+    );
+    await tester.tapAt(placeOf(node).center);
     await tester.pump();
     expect(focused(), true, reason: 'after a tap');
     expect(tester.testTextInput.isVisible, true, reason: 'with a keyboard');
@@ -48,6 +61,21 @@ void main() {
     expect(
       engine.calls,
       contains('link sharelink://pair/1/a/b/192.168.1.20:1'),
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('a screen reader reads a nearby device by itself', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final engine = await open(tester, paired: []);
+    await openPairing(tester);
+    await emit(tester, engine, event(EventKind.nearby, devices: [phone]));
+    expect(tester.getSemantics(find.text('Phone')).label, 'Phone');
+    expect(
+      tester.getSemantics(find.text('Nearby devices')).label,
+      'Nearby devices',
     );
     semantics.dispose();
   });

@@ -88,6 +88,17 @@ void main() {
     expect(find.text('Devices'), findsOneWidget);
   }, variant: _computers);
 
+  testWidgets('a screen reader reads titles and rows by themselves', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await _open(tester);
+    for (final title in ['General', 'Network and LAN', 'Storage']) {
+      expect(tester.getSemantics(find.text(title)).label, title);
+    }
+    semantics.dispose();
+  }, variant: _linux);
+
   testWidgets('Android keeps the dialog', (tester) async {
     await _open(tester);
     expect(find.byType(SettingsDialog), findsOneWidget);

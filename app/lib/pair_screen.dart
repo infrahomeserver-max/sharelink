@@ -255,6 +255,8 @@ class _Section extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 6),
       // Taps on the list inside are drawn on the card.
       clipBehavior: Clip.antiAlias,
+      // Otherwise, a screen reader takes the whole card for the text field or the device in it.
+      semanticContainer: false,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

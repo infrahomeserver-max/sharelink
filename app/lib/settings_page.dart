@@ -206,6 +206,8 @@ class _Group extends StatelessWidget {
     margin: EdgeInsets.zero,
     // Taps on the rows inside are drawn on the card.
     clipBehavior: Clip.antiAlias,
+    // Otherwise, a screen reader takes the title and the rows for one thing.
+    semanticContainer: false,
     child: Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
