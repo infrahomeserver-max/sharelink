@@ -1,0 +1,53 @@
+2026-12-27T04:36:28.3046312Z    Compiling sharelink-seal v0.1.4 (/home/runner/work/sharelink/sharelink/crates/sharelink-seal)
+2026-12-27T04:36:29.6419781Z    Compiling clap v4.6.10
+2026-12-27T04:36:49.5918526Z    Compiling sharelink-core v0.1.4 (/home/runner/work/sharelink/sharelink/crates/sharelink-core)
+2026-12-27T04:36:55.3018582Z    Compiling sharelink-cli v0.1.4 (/home/runner/work/sharelink/sharelink/crates/sharelink-cli)
+2026-12-27T04:37:53.2053011Z     Finished `release` profile [optimized] target(s) in 3m 00s
+2026-12-27T04:37:53.2402260Z ##[group]Run sudo chmod 666 /dev/kvm
+2026-12-27T04:37:53.2402815Z [36;1msudo chmod 666 /dev/kvm[0m
+2026-12-27T04:37:53.2403760Z [36;1mbash ../scripts/android-smoke.sh build/app/outputs/flutter-apk/app-release.apk ../target/release/sharelink[0m
+2026-12-27T04:37:53.2458820Z shell: /usr/bin/bash -e {0}
+2026-12-27T04:37:53.2459076Z env:
+2026-12-27T04:37:53.2459262Z   FLUTTER_VERSION: 3.50.3
+2026-12-27T04:44:20.0022387Z PASS  the start does not ask for notifications
+2026-12-27T04:44:20.1636129Z OK
+2026-12-27T04:44:27.0527115Z PASS  the pairing screen opens
+2026-12-27T04:47:12.5002110Z FAIL  the app pairs with this computer: "laptop" did not appear
+2026-12-27T04:47:12.5002836Z --- last answer of the screen reader
+2026-12-27T04:47:12.5027467Z <?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="dev.shar
+2026-12-27T04:47:12.5041152Z --- steps of the start
+2026-12-27T04:47:12.8590087Z     #02 pc 0000000000079e88  /apex/com.android.runtime/lib64/bionic/libc.so (pthread_cond_wait+56) (BuildId: fcb82240218d1473de1e3d2137c0be35)
+2026-12-27T04:47:12.8591092Z     #03 pc 000000000009c0d1  /system/lib64/libc++.so (std::__1::condition_variable::wait(std::__1::unique_lock<std::__1::mutex>&)+17) (BuildId: 2152edc243cb4e44a53f7f9ded6b2814dd5bb8b2)
+2026-12-27T04:47:12.8592039Z     #04 pc 0000000000102fef  /system/lib64/libgui.so (android::AsyncWorker::run()+143) (BuildId: d041732e11a97a233c984fab20954d74)
+2026-12-27T04:47:12.8593425Z     #05 pc 00000000000c78d4  /system/lib64/libgui.so (void* std::__1::__thread_proxy[abi:nn200000]<std::__1::tuple<std::__1::unique_ptr<std::__1::__thread_struct, std::__1::default_delete<std::__1::__thread_struct>>, void (android::AsyncWorker::*)(), android::AsyncWorker*>>(void*)+68) (BuildId: d041732e11a97a233c984fab20954d74)
+2026-12-27T04:47:12.8594452Z 
+2026-12-27T04:47:12.8594539Z "binder:6786_4" sysTid=6826
+2026-12-27T04:47:12.8595393Z     #00 pc 00000000000dcbc7  /apex/com.android.runtime/lib64/bionic/libc.so (__ioctl+7) (BuildId: fcb82240218d1473de1e3d2137c0be35)
+2026-12-27T04:47:12.8596519Z     #01 pc 0000000000075e65  /apex/com.android.runtime/lib64/bionic/libc.so (ioctl+181) (BuildId: fcb82240218d1473de1e3d2137c0be35)
+2026-12-27T04:47:12.8597433Z     #02 pc 000000000004a270  /system/lib64/libbinder.so (android::IPCThreadState::talkWithDriver(bool)+304) (BuildId: b7589d9934fb8f80f7e724921db0fb7a)
+2026-12-27T04:47:12.8598387Z     #03 pc 000000000004eb00  /system/lib64/libbinder.so (android::IPCThreadState::joinThreadPool(bool)+160) (BuildId: b7589d9934fb8f80f7e724921db0fb7a)
+2026-12-27T04:47:12.8599469Z     #04 pc 000000000007e07c  /system/lib64/libbinder.so (android::PoolThread::threadLoop()+28) (BuildId: b7589d9934fb8f80f7e724921db0fb7a)
+2026-12-27T04:47:12.8600326Z     #05 pc 00000000000196f1  /system/lib64/libutils.so (android::Thread::_threadLoop(void*)+161) (BuildId: 5cc628b071d29c54b7d93955e6a5c990)
+2026-12-27T04:47:12.8600807Z 
+2026-12-27T04:47:12.8600887Z "binder:6786_5" sysTid=6990
+2026-12-27T04:47:12.8601391Z     #00 pc 00000000000dcbc7  /apex/com.android.runtime/lib64/bionic/libc.so (__ioctl+7) (BuildId: fcb82240218d1473de1e3d2137c0be35)
+2026-12-27T04:47:12.8602193Z     #01 pc 0000000000075e65  /apex/com.android.runtime/lib64/bionic/libc.so (ioctl+181) (BuildId: fcb82240218d1473de1e3d2137c0be35)
+2026-12-27T04:47:12.8603074Z     #02 pc 000000000004a270  /system/lib64/libbinder.so (android::IPCThreadState::talkWithDriver(bool)+304) (BuildId: b7589d9934fb8f80f7e724921db0fb7a)
+2026-12-27T04:47:12.8604180Z     #03 pc 000000000004eb00  /system/lib64/libbinder.so (android::IPCThreadState::joinThreadPool(bool)+160) (BuildId: b7589d9934fb8f80f7e724921db0fb7a)
+2026-12-27T04:47:12.8605373Z     #04 pc 000000000007e07c  /system/lib64/libbinder.so (android::PoolThread::threadLoop()+28) (BuildId: b7589d9934fb8f80f7e724921db0fb7a)
+2026-12-27T04:47:12.8606226Z     #05 pc 00000000000196f1  /system/lib64/libutils.so (android::Thread::_threadLoop(void*)+161) (BuildId: 5cc628b071d29c54b7d93955e6a5c990)
+2026-12-27T04:47:12.8606698Z 
+2026-12-27T04:47:12.8606777Z "binder:6786_6" sysTid=7100
+2026-12-27T04:47:12.8607273Z     #00 pc 00000000000dcbc7  /apex/com.android.runtime/lib64/bionic/libc.so (__ioctl+7) (BuildId: fcb82240218d1473de1e3d2137c0be35)
+2026-12-27T04:47:12.8608058Z     #01 pc 0000000000075e65  /apex/com.android.runtime/lib64/bionic/libc.so (ioctl+181) (BuildId: fcb82240218d1473de1e3d2137c0be35)
+2026-12-27T04:47:12.8608920Z     #02 pc 000000000004a270  /system/lib64/libbinder.so (android::IPCThreadState::talkWithDriver(bool)+304) (BuildId: b7589d9934fb8f80f7e724921db0fb7a)
+2026-12-27T04:47:12.8610092Z     #03 pc 000000000004eb00  /system/lib64/libbinder.so (android::IPCThreadState::joinThreadPool(bool)+160) (BuildId: b7589d9934fb8f80f7e724921db0fb7a)
+2026-12-27T04:47:12.8610972Z     #04 pc 000000000007e07c  /system/lib64/libbinder.so (android::PoolThread::threadLoop()+28) (BuildId: b7589d9934fb8f80f7e724921db0fb7a)
+2026-12-27T04:47:12.8612143Z     #05 pc 00000000000196f1  /system/lib64/libutils.so (android::Thread::_threadLoop(void*)+161) (BuildId: 5cc628b071d29c54b7d93955e6a5c990)
+2026-12-27T04:47:12.8612624Z 
+2026-12-27T04:47:12.8612711Z ----- end 6786 -----
+2026-12-27T04:47:13.0395628Z ##[error]Process completed with exit code 1.
+2026-12-27T04:47:13.0565203Z Post job cleanup.
+2026-12-27T04:47:13.1579034Z [command]/usr/bin/git version
+2026-12-27T04:47:13.1649677Z git version 2.56.1
+2026-12-27T04:47:13.1697610Z Temporarily overriding HOME='/home/runner/work/_temp/1f22b73b-dd58-4fa5-87dc-9f053ca509d7' before making global git config changes

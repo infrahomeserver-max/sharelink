@@ -11,58 +11,88 @@
 
 | Who | What |
 |---|---|
-| Claude, only after the owner says "release" | Steps 1 to 6 below, and the checks after them |
-| The owner | Marks, edits, deletes or publishes releases on GitHub, runs failed jobs again, holds the signing key |
+| Claude, at any time | Checks, pushes to `main`, waits for CI |
+| Claude, only after the owner says "release" | The version commit and `ship.sh release` |
+| The owner | Runs failed jobs again, marks, edits, deletes or publishes releases on GitHub, holds the signing key |
+
+Nobody but the owner runs, cancels or deletes a CI run. No script can check that the owner said "release", so that stays a rule.
 
 ## Order
 
-1. **Check.** Everything for the release is committed, and `CHANGELOG.md` lists it under "Unreleased".
+1. **Check.** Everything for the release is committed, and `CHANGELOG.md` lists it under "Unreleased". After a change to the app, also run `bash scripts/app-check.sh`.
 
    ```bash
-   bash scripts/check.sh
-   bash scripts/release-test.sh
-   bash scripts/bump-version-test.sh
+   bash scripts/ship.sh check
    ```
 
-2. **Push `main`** with `bash scripts/push.sh`.
-3. **Wait until CI is green** on every platform for that commit. Read it with `bash scripts/ci-latest.sh`.
-4. **Version commit.** Set the version, read the diff, run `bash scripts/check.sh` again, and commit these four files alone:
+   It refuses files that are not committed, runs `scripts/check.sh`, and lists the commits to be pushed.
+
+2. **Read what will be pushed** for anything private, since the repository is public.
+3. **Push and wait.** This checks again, pushes `main`, waits for CI and prints the verdict:
 
    ```bash
-   bash scripts/bump-version.sh 0.1.2
+   bash scripts/ship.sh push
+   ```
+
+4. **Act on the [verdict](#verdicts).** Go on only after `GREEN`.
+5. **Version commit,** after the owner says "release". Set the version, read the diff, and commit these four files alone. Then push as in step 3, and wait for `GREEN` again:
+
+   ```bash
+   bash scripts/bump-version.sh 0.1.5
    git diff
    git add Cargo.toml Cargo.lock app/pubspec.yaml CHANGELOG.md
-   git commit -m "Release 0.1.2"
+   git commit -m "Release 0.1.5"
+   bash scripts/ship.sh push
    ```
 
-5. **Push `main` again**, and wait until CI is green for the version commit too.
-6. **Tag that commit** and push the tag:
+6. **Tag and publish:**
 
    ```bash
-   bash scripts/release.sh check v0.1.2
-   git tag v0.1.2
-   bash scripts/push-tag.sh v0.1.2
+   bash scripts/ship.sh release v0.1.5
    ```
 
-7. **The tag run** checks that the tag fits both version numbers, that `CHANGELOG.md` has a section for it, and that the commit is on `main`. It then builds and tests every platform, packs the files, writes `SHA256SUMS`, verifies it, checks that the APK is signed with the release key, and publishes a normal release. If anything fails, nothing is published.
-8. **Check the release** with `bash scripts/release-check.sh`. It must say `Draft: false`, `Pre-release: false`, name the new version as GitHub's "latest", and show `PASS` for both the checksums and the signing key.
+   It stops unless the tag is unused, all version numbers and the changelog fit, `main` is the same here and on GitHub, and CI is `GREEN` for exactly this commit. Then it pushes the tag, waits for the tag run, and checks the release with `scripts/release-check.sh`.
+
+7. **What the tag run does.** It checks that the tag fits both version numbers, that `CHANGELOG.md` has a section for it, and that the commit is on `main`. It then builds and tests every platform, packs the files, writes `SHA256SUMS`, verifies it, checks that the APK is signed with the release key, and publishes a normal release. If anything fails, nothing is published.
+8. **The end** is a summary that says `Published: yes`. `scripts/release-check.sh` must have said `Draft: false`, `Pre-release: false`, named the new version as GitHub's "latest", and shown `PASS` for both the checksums and the signing key.
 9. **Test the installers** on real computers with the commands from the README. They must name the new version. On Android, install the APK over the version before, and check that the paired devices are still there.
+
+Each step can also be done alone: `scripts/push.sh`, `scripts/ci-wait.sh`, `scripts/push-tag.sh` and `scripts/release-check.sh` are what `ship.sh` uses.
+
+## Verdicts
+
+`bash scripts/ci-status.sh [commit or tag]` judges the newest CI run at once. `bash scripts/ci-wait.sh [commit or tag] [minutes]` waits for its end first, 45 minutes if not told otherwise and 60 at most. Both only read. They print one word, the state of each job, and the next step. The full logs of failed jobs are in `target/logs/ci/`.
+
+| Verdict | Exit code | Meaning | What to do |
+|---|---|---|---|
+| `GREEN` | 0 | Every job passed, macOS included. For a tag, it is published | Go on |
+| `NO-RUN` | 3 | There is no run, for example for a push of `.md` files only | Look at the commit before |
+| `RUNNING` | 10 | Not finished | `bash scripts/ci-wait.sh` |
+| `NO-MACHINE` | 20 | Nothing failed, but GitHub had no machine for some jobs | The owner runs the failed jobs again |
+| `INFRA-REFUSED` | 21 | Nothing of ours failed, but another server refused a download. The line that proves it is shown | On `main`, the owner runs the failed jobs again. For a tag, the owner first judges that line |
+| `REAL-FAILURE` | 30 | Anything else, also if it is not clear | **Never run it again.** On `main`: fix, test, push. For a tag: see below |
+| `SUPERSEDED` | 40 | A newer push replaced the run | Look at the newer run |
+
+**Running jobs again** is only for failures that are not ours, since anything else could hide a fault that comes and goes. It uses the same commit and the same tag. The owner does it on the page of the run with "Re-run failed jobs", or with `bash scripts/owner-rerun.sh` in their own terminal. That script refuses everything but `NO-MACHINE`, and `INFRA-REFUSED` on `main`.
+
+`bash scripts/ci-flow-test.sh` tests all of this with samples of real runs.
 
 ## If the tag run fails
 
-- **Something of ours failed:** fix it on `main`, and release it as the next patch, from step 1. The failed version never appears on the Releases page, and its number is not used again. Say so in the changelog.
-- **GitHub gave a job no machine** (cancelled, with no steps and no log): the owner may choose "Re-run failed jobs" on that run. It uses the same tag and the same commit.
+- **Something of ours failed** (`REAL-FAILURE`): fix it on `main`, and release it as the next patch, from step 1. The failed version never appears on the Releases page, and its number is not used again. Say so in the changelog.
+- **GitHub gave a job no machine, or a server refused a download:** see above. Afterwards, `bash scripts/ci-wait.sh v0.1.5 60` and `bash scripts/release-check.sh` finish what `ship.sh release` began. That one refuses a tag that exists.
 - **The publishing step failed:** first run `bash scripts/release-check.sh`. If it left a draft, the owner deletes the draft on GitHub. The tag stays. Then release the next patch.
 
 ## If a release is bad
 
-1. The owner opens it on GitHub and marks it as a pre-release, or turns it into a draft. GitHub's "latest" then points to the good release before it, and so do the install scripts.
-2. `bash scripts/release-check.sh` shows the new state.
-3. The fix is released as the next patch.
+The tag is never deleted or moved.
+
+1. The owner opens the release on GitHub and marks it as a pre-release. GitHub's "latest" then points to the good release before it.
+2. **Before 1.0.0, the install scripts take the newest version even if it is a pre-release.** To keep them from installing the bad one, the owner turns the release into a draft instead.
+3. `bash scripts/release-check.sh` shows the new state.
+4. The fix is released as the next patch.
 
 This does not reach people who already installed it. Android also refuses to install an older version over a newer one, so there only the next patch helps.
-
-Until v0.1.1 is published, the install scripts still take the newest version, pre-release or not. They change right after it.
 
 ## Android signing key
 

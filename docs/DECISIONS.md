@@ -85,6 +85,7 @@ Small decisions made without asking, one line each.
 - 2026-12-26: Settings have a layout of their own instead of `AlertDialog`, which puts no space or line between scrolling rows and the buttons. The title scrolls too, which leaves small windows more room.
 - 2026-12-26: The first screen keeps "Pair your first device". "No devices yet" is shown where the list of devices would be, once there are transfers.
 - 2026-12-26: "Diagnostics" says only what this device hears. Asking the other one would need a new message, which is not approved.
+- 2026-12-27: A CI failure counts as ours unless GitHub or the log proves the opposite. If one job got no machine and another one failed, the whole run is a real failure.
 - 2026-12-27: Diagnostics copied as text have the names and addresses of the user's devices, which explain most problems, but no names of files.
 - 2026-12-27: The iOS check is a workflow of its own that starts only by hand, so that it can never hold up a push or a release. Flutter creates the iOS project for each run, since one in the repo would have to be kept up to date without being used.
 - 2026-12-27: The settings page on computers saves each change at once, and a name with Enter or when leaving the field. The dialog on Android keeps Save and Cancel. Every system but Android gets the page, so a later iOS app would too.

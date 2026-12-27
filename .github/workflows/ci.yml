@@ -30,6 +30,8 @@ jobs:
           fetch-depth: 0
       - name: Test the release scripts
         run: bash scripts/release-test.sh
+      - name: Test the scripts that judge CI and release
+        run: bash scripts/ci-flow-test.sh
       - name: Test the version script
         run: bash scripts/bump-version-test.sh
       - name: Test the install script

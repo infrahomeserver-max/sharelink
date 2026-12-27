@@ -1,0 +1,12 @@
+{
+  "id": 52056637712,
+  "html_url": "https://github.com/infrahomeserver-max/sharelink/actions/runs/52056637712",
+  "head_sha": "00b9edc1f79c26f077943c34989aae80e505c609",
+  "head_branch": "main",
+  "event": "push",
+  "status": "completed",
+  "conclusion": "failure",
+  "run_attempt": 1,
+  "created_at": "2026-12-27T04:26:55Z",
+  "updated_at": "2026-12-27T04:49:00Z"
+}

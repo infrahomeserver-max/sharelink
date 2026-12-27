@@ -1,0 +1,10 @@
+2026-12-25T13:21:00.0000000Z ##[group]Run flutter pub get --enforce-lockfile
+2026-12-25T13:21:05.0000000Z Got dependencies!
+2026-12-25T13:22:00.0000000Z ##[group]Run version=$(cut -f 1 ../build-version)
+2026-12-25T13:22:00.0000000Z ##[endgroup]
+2026-12-25T13:27:10.0000000Z FAILURE: Build failed with an exception.
+2026-12-25T13:27:10.0000000Z * What went wrong:
+2026-12-25T13:27:10.0000000Z Could not resolve all files for configuration ':app:releaseRuntimeClasspath'.
+2026-12-25T13:27:10.0000000Z    > Could not GET 'https://repo.maven.apache.org/maven2/org/example/library/1.0/library-1.0.pom'. Received status code 429 from server: Too Many Requests
+2026-12-25T13:27:12.0000000Z ##[error]Process completed with exit code 1.
+2026-12-25T13:27:13.0000000Z Post job cleanup.
