@@ -85,6 +85,7 @@ Small decisions made without asking, one line each.
 - 2026-12-26: Settings have a layout of their own instead of `AlertDialog`, which puts no space or line between scrolling rows and the buttons. The title scrolls too, which leaves small windows more room.
 - 2026-12-26: The first screen keeps "Pair your first device". "No devices yet" is shown where the list of devices would be, once there are transfers.
 - 2026-12-26: "Diagnostics" says only what this device hears. Asking the other one would need a new message, which is not approved.
+- 2026-12-27: The settings page on computers saves each change at once, and a name with Enter or when leaving the field. The dialog on Android keeps Save and Cancel. Every system but Android gets the page, so a later iOS app would too.
 - 2026-12-27: A paused transfer has no notification, since the phone need not stay awake for it. It is continued in the app.
 - 2026-12-27: `scripts/icons.sh` makes all icons from `assets/icon/` with Flutter alone, so no image tool is needed. Android gets the adaptive pictures in one density only, which saves about 150 kB.
 - 2026-12-27: Devices show a short ID instead of the pairing date, since the date is not stored and two devices can be paired on one day.

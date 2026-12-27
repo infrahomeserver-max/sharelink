@@ -230,12 +230,16 @@ class FakeEngine implements AppEngine {
 
   @override
   Future<void> setSettings({required AppSettings settings}) async {
+    if (settingsProblem.isNotEmpty) throw settingsProblem;
     lanAccess = settings.lanAccess;
     calls.add(
       'settings ${settings.name} ${settings.folder} '
       '${settings.reduceAnimations}${lanAccess ? ' lan' : ''}',
     );
   }
+
+  /// Why settings cannot be saved. Empty if they can.
+  String settingsProblem = '';
 
   LanInfo lanInfo = const LanInfo(
     active: false,

@@ -85,10 +85,8 @@ void main() {
           expect(_dialog, findsNothing);
           expect(engine.calls, ['settings Desk /in false']);
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.linux,
-          TargetPlatform.android,
-        }),
+        // Computers have a page instead, see settings_page_test.dart.
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
       );
     }
   }

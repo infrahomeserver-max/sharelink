@@ -8,7 +8,7 @@ import 'history_screen.dart';
 import 'pair_screen.dart';
 import 'refresh.dart';
 import 'send_sheet.dart';
-import 'settings_dialog.dart';
+import 'settings_page.dart';
 import 'src/rust/api/engine.dart';
 import 'theme.dart';
 import 'transfer_tile.dart';
@@ -225,10 +225,7 @@ class HomeScreen extends StatelessWidget {
                   isLabelVisible: newer,
                   child: const Icon(Icons.settings_outlined),
                 ),
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => SettingsDialog(state: state),
-                ),
+                onPressed: () => openSettings(context, state),
               );
             },
           ),

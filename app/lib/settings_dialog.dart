@@ -2,11 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'about.dart';
 import 'app_state.dart';
-import 'diagnostics_screen.dart';
 import 'lan.dart';
+import 'settings_rows.dart';
 import 'src/rust/api/engine.dart';
 import 'updates.dart';
 
+/// The settings on phones. Nothing counts until it is saved.
 class SettingsDialog extends StatefulWidget {
   const SettingsDialog({required this.state, super.key});
 
@@ -68,51 +69,24 @@ class _SettingsDialogState extends State<SettingsDialog> {
       onAutomatic: (on) => setState(() => _automaticUpdates = on),
     ),
     const Divider(height: 24),
-    TextField(
-      controller: _name,
-      maxLength: 64,
-      decoration: const InputDecoration(
-        labelText: 'Name of this device',
-        helperText: 'Paired devices see a new name with the next transfer',
-        helperMaxLines: 2,
-      ),
+    NameSetting(controller: _name),
+    const SizedBox(height: 16),
+    FolderSetting(
+      state: widget.state,
+      folder: _folder,
+      onChoose: _chooseFolder,
     ),
     const SizedBox(height: 16),
-    const Text('Save received files in'),
-    if (!widget.state.canChangeReceiveFolder)
-      Text('Downloads/Sharelink', style: theme.textTheme.bodyLarge)
-    else ...[
-      Text(_folder, style: theme.textTheme.bodyLarge),
-      const SizedBox(height: 8),
-      OutlinedButton(
-        onPressed: _chooseFolder,
-        child: const Text('Choose another folder'),
-      ),
-    ],
-    const SizedBox(height: 16),
-    SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      title: const Text('Reduce animations'),
-      subtitle: const Text('Always on if your system is set to reduce them'),
-      value: _reduceAnimations,
-      onChanged: (on) => setState(() => _reduceAnimations = on),
+    AnimationSetting(
+      reduce: _reduceAnimations,
+      onReduce: (on) => setState(() => _reduceAnimations = on),
     ),
     LanSettings(
       state: widget.state,
       enabled: _lanAccess,
       onEnabled: (on) => setState(() => _lanAccess = on),
     ),
-    ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: const Text('Diagnostics'),
-      subtitle: const Text('How this device looks for others'),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => DiagnosticsScreen(state: widget.state),
-        ),
-      ),
-    ),
+    DiagnosticsRow(state: widget.state),
   ];
 
   /// Always below the rows. Smaller only if they would otherwise take more

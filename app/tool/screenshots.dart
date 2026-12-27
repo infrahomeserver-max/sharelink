@@ -3,6 +3,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +50,9 @@ void _screen(
 }) {
   testWidgets(name, (tester) async {
     debugDisableShadows = false;
+    if (size == _desktop || size == _smallWindow) {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    }
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
@@ -83,6 +87,7 @@ void _screen(
       await File('$_out/$name.png').writeAsBytes(data!.buffer.asUint8List());
     });
     debugDisableShadows = true;
+    debugDefaultTargetPlatformOverride = null;
   });
 }
 
@@ -215,6 +220,10 @@ void main() {
   }
 
   const dark = Brightness.dark;
+  _screen('settings-page', _desktop, (tester, engine) async {
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+  });
   _screen('settings-desktop', _desktop, settings);
   _screen('settings-desktop-dark', _desktop, settings, brightness: dark);
   _screen('settings-small-window', _smallWindow, settings);
