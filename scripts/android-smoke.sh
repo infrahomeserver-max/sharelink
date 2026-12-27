@@ -327,6 +327,15 @@ adb shell input text "'$link'"
 expect "$link" "the link is typed in"
 if grep -q "mInputShown=true" <<< "$(adb shell dumpsys input_method)"; then adb shell input keyevent BACK; fi
 tap 'content-desc="Pair"'
+# Stops at once if the app says why not, instead of waiting for a name that never comes.
+expect "laptop\|did not work" "the app answers"
+if grep -q "did not work" <<< "$screen"; then
+  echo "FAIL  the app pairs with this computer: $(grep -o 'Pairing did not work[^"]*' <<< "$screen" | head -n 1)"
+  echo "--- the other side, without its link, and the port in use: $port"
+  grep -v '^sharelink://' pair.log || true
+  explain || true
+  exit 1
+fi
 expect "laptop" "the app pairs with this computer"
 PHONE=$(laptop devices | cut -d ' ' -f 1)
 
