@@ -341,10 +341,15 @@ jobs:
         run: flutter pub get --enforce-lockfile
       - name: Build
         run: flutter build apk --release --no-pub --target-platform android-x64
+      # It sends files to the app.
+      - name: Build the command-line tool
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --release --locked -p sharelink-cli
       - name: Start the app in an emulator
         run: |
           sudo chmod 666 /dev/kvm
-          bash ../scripts/android-smoke.sh build/app/outputs/flutter-apk/app-release.apk
+          bash ../scripts/android-smoke.sh build/app/outputs/flutter-apk/app-release.apk ../target/release/sharelink
 
   desktop:
     strategy:

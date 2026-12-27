@@ -35,6 +35,8 @@ class MainActivity : FlutterActivity() {
     private var picking: MethodChannel.Result? = null
     private var multicast: WifiManager.MulticastLock? = null
     private var channel: MethodChannel? = null
+    private var pressed: ((String, Int) -> Unit)? = null
+    private var askingToNotify: MethodChannel.Result? = null
 
     /** Null unless the user is scanning a code. */
     private var camera: QrCamera? = null
@@ -92,6 +94,10 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sharelink/files")
         this.channel = channel
+        // What an earlier run or screen left over. This one starts without questions.
+        Notifications.clear(this)
+        pressed = { button, number -> channel.invokeMethod("pressed", listOf(button, number)) }
+        Notifications.onPressed = pressed
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "folders" -> inBackground(result) { folders() }
@@ -110,10 +116,16 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "publish" -> inBackground(result) { publish(call.arguments<List<String>>().orEmpty()) }
-                "transferring" -> {
-                    transferring(call.arguments<String>())
+                "showTransfers" -> {
+                    Notifications.showTransfers(this, call.arguments<List<Map<String, Any?>>>().orEmpty())
                     result.success(null)
                 }
+                "showOffers" -> {
+                    Notifications.showOffers(this, call.arguments<List<Map<String, Any?>>>().orEmpty())
+                    result.success(null)
+                }
+                "mustAskToNotify" -> result.success(mustAskToNotify())
+                "answerToNotify" -> answerToNotify(call.arguments<Boolean>() == true, result)
                 else -> result.notImplemented()
             }
         }
@@ -122,6 +134,7 @@ class MainActivity : FlutterActivity() {
     // Without this lock, Android drops the announcements that devices are found by.
     override fun onStart() {
         super.onStart()
+        Notifications.appIsVisible = true
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         multicast = wifi.createMulticastLock("sharelink").apply {
             setReferenceCounted(false)
@@ -142,6 +155,13 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, answers: IntArray) {
         super.onRequestPermissionsResult(code, permissions, answers)
+        if (code == NOTIFY) {
+            // Transfers work without it, so the answer does not matter here. The app now shows
+            // everything once more.
+            Notifications.showAgain()
+            askingToNotify?.success(null)
+            askingToNotify = null
+        }
         if (code != CAMERA) return
         // Null if the user has left the scanner meanwhile. The camera then stays off.
         val result = askingForCamera ?: return
@@ -163,6 +183,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onStop() {
         closeCamera()
+        Notifications.appIsVisible = false
         multicast?.release()
         multicast = null
         super.onStop()
@@ -170,6 +191,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         worker.shutdown()
+        // Unless a new screen has already taken over.
+        if (Notifications.onPressed === pressed) {
+            Notifications.onPressed = null
+            Notifications.clear(this)
+        }
         super.onDestroy()
     }
 
@@ -196,17 +222,17 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /** Shows a notification while files are transferred. Null means that none are. */
-    private fun transferring(text: String?) {
-        val permission = Manifest.permission.POST_NOTIFICATIONS
-        if (text != null && !asked && Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
-        ) {
-            // Transfers work without it, so the answer does not matter here.
-            asked = true
-            requestPermissions(arrayOf(permission), NOTIFY)
-        }
-        TransferService.show(this, text)
+    /** Whether the user was never asked. Before Android 13, apps may show notifications anyway. */
+    private fun mustAskToNotify(): Boolean = Build.VERSION.SDK_INT >= 33 &&
+        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+        !getSharedPreferences("files", Context.MODE_PRIVATE).getBoolean(ASKED, false)
+
+    /** The app has explained what notifications are for. Android asks only after a yes. */
+    private fun answerToNotify(yes: Boolean, result: MethodChannel.Result) {
+        getSharedPreferences("files", Context.MODE_PRIVATE).edit().putBoolean(ASKED, true).apply()
+        if (!yes || Build.VERSION.SDK_INT < 33 || askingToNotify != null) return result.success(null)
+        askingToNotify = result
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY)
     }
 
     private fun folders(): Map<String, String> {
@@ -474,8 +500,6 @@ class MainActivity : FlutterActivity() {
         const val MAX_ENTRIES = 200_000
         const val BUFFER = 1 shl 20
         const val WAITING = "waiting"
-
-        /** Asks about notifications at most once per process. */
-        var asked = false
+        const val ASKED = "asked to notify"
     }
 }

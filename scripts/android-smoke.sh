@@ -1,11 +1,12 @@
 #!/bin/bash
 # Starts the app in an Android emulator, and checks that the first screen appears. This proves that
 # the Rust core loads and runs on Android. Then checks that the app refuses to share its own files,
-# and how it keeps the device key.
+# and how it keeps the device key, and that notifications work, with files from the command-line tool.
 # Made for GitHub's Linux machines.
-# Usage: android-smoke.sh <x86_64 apk>
+# Usage: android-smoke.sh <x86_64 apk> <command-line tool for this computer>
 set -euo pipefail
 APK=$1
+CLI=$(realpath "$2")
 IMAGE="system-images;android-36;google_apis;x86_64"
 APP=dev.sharelink.sharelink_app
 TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
@@ -253,6 +254,98 @@ until ! camera_on; do
   sleep 0.1
 done
 echo "PASS  the camera is off afterwards, seen after $((($(date +%s%N) - left) / 1000000)) ms"
+
+# Notifications, with files from this computer. The emulator hides the app behind its own network, so
+# the app gets its fixed port, and the emulator passes that on.
+LAPTOP="$RUNNER_TEMP/laptop"
+laptop() { "$CLI" --identity "$LAPTOP" "$@"; }
+may_notify() { grep -q 'permission.POST_NOTIFICATIONS: granted=true' <<< "$(adb shell dumpsys package "$APP")"; }
+offer() { # offer <file>: sends in the background, and leaves the result in offer.log
+  laptop send "$1" --to "$PHONE" --addr 127.0.0.1:29417 > offer.log 2>&1 < /dev/null &
+}
+logged() { # logged <words in offer.log> <what it proves>
+  for _ in $(seq 30); do
+    if grep -qi "$1" offer.log; then echo "PASS  $2"; return; fi
+    sleep 1
+  done
+  echo "FAIL  $2"
+  tail -c 2000 offer.log
+  explain || true
+  exit 1
+}
+
+adb shell pm clear "$APP" > /dev/null
+adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+expect "Pair your first device" "the start does not ask for notifications"
+adb shell am force-stop "$APP"
+SETTINGS="/data/data/$APP/no_backup/sharelink/settings"
+# In two steps, so that the file still belongs to the app.
+adb shell "sed 's/^\(lan_access.\).*/\1yes/' $SETTINGS > /data/local/tmp/settings"
+adb shell "cat /data/local/tmp/settings > $SETTINGS"
+adb emu redir add udp:29417:29417
+adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+
+(echo y; sleep 120) | laptop pair --name laptop > pair.log 2>&1 &
+for _ in $(seq 20); do if grep -q '^sharelink://' pair.log; then break; fi; sleep 1; done
+# The addresses come last. For the emulator, this computer has the address 10.0.2.2.
+link=$(grep '^sharelink://' pair.log)
+port=$(grep -oE '([0-9]+\.){3}[0-9]+:[0-9]+' <<< "$link" | sort -u | tail -n 1 | cut -d : -f 2)
+link="${link%/*}/10.0.2.2:$port"
+tap "Pair a device"
+expect "Nearby devices" "the pairing screen opens"
+tap "android.widget.EditText"
+adb shell input text "'$link'"
+if grep -q "mInputShown=true" <<< "$(adb shell dumpsys input_method)"; then adb shell input keyevent BACK; fi
+tap 'content-desc="Pair"'
+expect "laptop" "the app pairs with this computer"
+PHONE=$(laptop devices | cut -d ' ' -f 1)
+
+head -c 1000 /dev/urandom > small.bin
+if may_notify; then echo "FAIL  notifications are allowed without a question"; exit 1; fi
+offer small.bin
+expect "laptop wants to send you a file" "an offer is shown in the app"
+tap 'content-desc="Decline"'
+logged "declined" "declining in the app reaches the sender"
+expect "Show notifications?" "then the app explains notifications"
+picture explanation
+tap 'content-desc="Continue"'
+tap "permission_allow_button"
+sleep 2
+if ! may_notify; then echo "FAIL  notifications are not allowed"; exit 1; fi
+echo "PASS  and Android asks to allow them"
+
+# In the shade, texts are in "text". In the app, they are in "content-desc".
+offer small.bin
+expect "laptop wants to send you a file" "a second offer arrives"
+adb shell cmd statusbar expand-notifications
+expect 'text="laptop wants to send you a file"' "an offer is in the notifications"
+picture offer
+tap 'text="Decline"'
+logged "declined" "declining there reaches the sender"
+
+# With another app in front. Large enough to still be running when the script looks.
+truncate -s 2G large.bin
+adb shell df -h /data
+adb shell cmd statusbar collapse
+adb shell input keyevent HOME
+offer large.bin
+sleep 3
+adb shell cmd statusbar expand-notifications
+expect 'text="laptop wants to send you a file"' "an offer is shown over other apps"
+tap 'text="Accept"'
+expect 'text="Pause"' "accepting there starts the transfer, with its progress"
+expect 'text="Cancel"' "which can be cancelled"
+picture progress
+tap 'text="Pause"'
+logged "paused" "pausing there reaches the sender"
+adb shell cmd statusbar collapse
+adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+expect "Paused at" "and the app shows it"
+if grep -q "$APP" <<< "$(adb shell dumpsys notification --noredact | grep 'NotificationRecord(')"; then
+  echo "FAIL  a notification is left over"
+  exit 1
+fi
+echo "PASS  no notification is left over"
 
 # The icon among the other apps.
 sharp on

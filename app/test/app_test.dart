@@ -8,6 +8,7 @@ import 'package:sharelink_app/device_info.dart';
 import 'package:sharelink_app/device_list.dart';
 import 'package:sharelink_app/help_screen.dart';
 import 'package:sharelink_app/main.dart';
+import 'package:sharelink_app/notifications.dart';
 import 'package:sharelink_app/pair_screen.dart';
 import 'package:sharelink_app/progress.dart';
 import 'package:sharelink_app/scan_screen.dart';
@@ -332,11 +333,51 @@ HistoryItem ended(
   path: path,
 );
 
+class FakeNotifications implements PhoneNotifications {
+  /// Presses a button of a notification.
+  late void Function(String button, int number) press;
+
+  List<TransferNote> transfers = const [];
+  List<OfferNote> offers = const [];
+
+  /// How often the transfers were shown anew.
+  int updates = 0;
+
+  /// What kept the phone awake, without the progress. Null for nothing.
+  final List<String?> services = [];
+
+  /// Whether Android would have to ask the user.
+  bool missing = false;
+  final List<bool> answers = [];
+
+  @override
+  Future<void> showTransfers(List<TransferNote> notes) async {
+    transfers = notes;
+    updates++;
+    final text = notes.isEmpty
+        ? null
+        : notes.map((n) => '${n.title} ${n.text}').join(', ');
+    if (services.isEmpty || services.last != text) services.add(text);
+  }
+
+  @override
+  Future<void> showOffers(List<OfferNote> notes) async => offers = notes;
+
+  @override
+  Future<bool> mustAsk() async => missing;
+
+  @override
+  Future<void> answer({required bool yes}) async {
+    answers.add(yes);
+    missing = false;
+  }
+}
+
 Future<FakeEngine> open(
   WidgetTester tester, {
   List<Device> paired = const [phone],
   Future<void> Function(List<String>)? publish,
-  Future<void> Function(String?)? showTransferring,
+  FakeNotifications? notifications,
   Future<void> Function(List<String>)? cleanCopies,
   Future<void> Function()? showDownloads,
   DateTime Function() now = DateTime.now,
@@ -360,10 +401,11 @@ Future<FakeEngine> open(
     pickFolder: () async => '/new',
     canChangeReceiveFolder: publish == null,
     publish: publish,
-    showTransferring: showTransferring,
+    notifications: notifications,
     takeShared: takeShared,
     camera: camera,
   );
+  notifications?.press = state.notificationPressed;
   onState?.call(state);
   addTearDown(state.dispose);
   // Like the real start, which shows the app only once the devices are known.
@@ -2054,11 +2096,9 @@ void main() {
   testWidgets('on Android, stays awake only while files are transferred', (
     tester,
   ) async {
-    final shown = <String?>[];
-    final engine = await open(
-      tester,
-      showTransferring: (text) async => shown.add(text),
-    );
+    final phone = FakeNotifications();
+    final shown = phone.services;
+    final engine = await open(tester, notifications: phone);
     AppEvent started(int number) => event(
       EventKind.started,
       number: number,
@@ -2076,7 +2116,11 @@ void main() {
     await emit(tester, engine, started(2));
     await send(EventKind.finished, 1);
     await send(EventKind.failed, 2);
-    expect(shown.skip(1), ['2 transfers', 'a.jpg to Phone', null]);
+    expect(shown.skip(1), [
+      'a.jpg to Phone, a.jpg to Phone',
+      'a.jpg to Phone',
+      null,
+    ]);
 
     shown.clear();
     await emit(tester, engine, started(3));
@@ -2088,13 +2132,147 @@ void main() {
     await emit(tester, engine, started(4));
     await send(EventKind.waiting, 4);
     await tester.pump(const Duration(minutes: 5));
-    expect(shown, ['a.jpg to Phone']);
+    expect(shown, ['a.jpg to Phone', 'a.jpg waits for Phone']);
     await tester.pump(const Duration(minutes: 2));
-    expect(shown, ['a.jpg to Phone', null]);
+    expect(shown.last, null);
     await send(EventKind.progress, 4);
     expect(shown.last, 'a.jpg to Phone');
     await send(EventKind.finished, 4);
     expect(shown.last, null);
+  });
+
+  group('notifications on Android', () {
+    final offer = event(
+      EventKind.offerQuestion,
+      number: 7,
+      peer: 'Laptop',
+      items: ['a.jpg', 'b.jpg'],
+      bytes: 3000,
+      count: 5,
+    );
+    final started = event(
+      EventKind.started,
+      number: 1,
+      peer: 'Laptop',
+      text: 'a.jpg',
+      bytes: 1000,
+      incoming: true,
+    );
+
+    testWidgets('offer files with the sender and their number', (tester) async {
+      final phone = FakeNotifications();
+      final engine = await open(tester, notifications: phone);
+      await emit(tester, engine, offer);
+      expect(phone.offers.single, (
+        number: 7,
+        title: 'Laptop wants to send you 5 files',
+        text: '3.0 kB in total: a.jpg, b.jpg and 3 more',
+      ));
+      phone.press('accept', 7);
+      await tester.pump();
+      expect(engine.calls, ['answer 7 true']);
+      expect(phone.offers, isEmpty);
+      expect(find.text('Accept'), findsNothing);
+
+      // Twice, or too late.
+      phone.press('decline', 7);
+      expect(engine.calls, ['answer 7 true']);
+    });
+
+    testWidgets('decline, and go away with the other device', (tester) async {
+      final phone = FakeNotifications();
+      final engine = await open(tester, notifications: phone);
+      await emit(tester, engine, offer);
+      phone.press('decline', 7);
+      await tester.pump();
+      expect(engine.calls, ['answer 7 false']);
+      await emit(tester, engine, offer);
+      expect(phone.offers, hasLength(1));
+      await emit(tester, engine, event(EventKind.questionClosed, number: 7));
+      expect(phone.offers, isEmpty);
+    });
+
+    testWidgets('never answer a question about pairing', (tester) async {
+      final phone = FakeNotifications();
+      final engine = await open(tester, notifications: phone);
+      final question = event(EventKind.pairQuestion, number: 3, peer: 'Laptop');
+      await emit(tester, engine, question);
+      expect(phone.offers, isEmpty);
+      phone.press('accept', 3);
+      await tester.pump();
+      expect(engine.calls, isEmpty);
+      expect(find.text('Do not pair'), findsOneWidget);
+    });
+
+    testWidgets('show progress once a second, and pause and cancel', (
+      tester,
+    ) async {
+      final phone = FakeNotifications();
+      final engine = await open(tester, notifications: phone);
+      await emit(tester, engine, started);
+      final before = phone.updates;
+      for (var i = 1; i <= 40; i++) {
+        engine.sink.add(event(EventKind.progress, number: 1, bytes: i * 10));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(phone.updates - before, inInclusiveRange(3, 5));
+      await tester.pump(const Duration(seconds: 1));
+      expect(phone.transfers.single, (
+        number: 1,
+        title: 'a.jpg',
+        text: 'from Laptop',
+        percent: 40,
+        canPause: true,
+        canCancel: true,
+      ));
+      phone.press('pause', 1);
+      phone.press('cancel', 1);
+      phone.press('cancel', 9);
+      expect(engine.calls, ['pause 1', 'cancel 1']);
+
+      // There is nothing left to stop.
+      await emit(tester, engine, event(EventKind.failed, number: 1));
+      phone.press('pause', 1);
+      phone.press('cancel', 1);
+      expect(engine.calls, ['pause 1', 'cancel 1']);
+    });
+
+    testWidgets('are asked for when first needed, with a reason', (
+      tester,
+    ) async {
+      final phone = FakeNotifications()..missing = true;
+      final engine = await open(tester, notifications: phone);
+      await tester.pumpAndSettle();
+      expect(find.text('Show notifications?'), findsNothing);
+      await emit(tester, engine, offer);
+      await tester.pumpAndSettle();
+      // The other device waits for this one.
+      expect(find.text('Show notifications?'), findsNothing);
+      await tester.tap(find.text('Accept'));
+      await tester.pump();
+      expect(find.text('Show notifications?'), findsOneWidget);
+      expect(find.textContaining('accept or decline'), findsOneWidget);
+      expect(phone.answers, isEmpty);
+      await tester.tap(find.text('Continue'));
+      await tester.pump();
+      expect(phone.answers, [true]);
+      expect(find.text('Show notifications?'), findsNothing);
+
+      // Only once.
+      await emit(tester, engine, started);
+      expect(find.text('Show notifications?'), findsNothing);
+    });
+
+    testWidgets('can be refused', (tester) async {
+      final phone = FakeNotifications()..missing = true;
+      final engine = await open(tester, notifications: phone);
+      await emit(tester, engine, started);
+      await tester.pump();
+      await tester.tap(find.text('Not now'));
+      await tester.pump();
+      expect(phone.answers, [false]);
+      expect(find.text('Show notifications?'), findsNothing);
+    });
   });
 
   testWidgets('on Android, moves received files to Downloads', (tester) async {
@@ -2148,11 +2326,12 @@ void main() {
     tester,
   ) async {
     final saved = Completer<void>();
-    final shown = <String?>[];
+    final phone = FakeNotifications();
+    final shown = phone.services;
     final engine = await open(
       tester,
       publish: (paths) => paths.isEmpty ? Future.value() : saved.future,
-      showTransferring: (text) async => shown.add(text),
+      notifications: phone,
     );
     final started = event(
       EventKind.started,
@@ -2177,7 +2356,9 @@ void main() {
     expect(find.byType(Percent), findsNothing);
     expect(find.byTooltip('Pause a.jpg'), findsNothing);
     expect(find.byTooltip('Cancel a.jpg'), findsNothing);
-    expect(shown, ['a.jpg from Phone'], reason: 'the phone must stay awake');
+    // The phone must stay awake.
+    expect(shown, ['a.jpg from Phone', 'a.jpg is being saved']);
+    expect(phone.transfers.single.canCancel, false);
 
     saved.complete();
     await tester.pumpAndSettle();

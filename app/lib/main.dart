@@ -92,13 +92,16 @@ Future<AppState> _startOnAndroid(StartAttempt attempt) async {
       canChangeReceiveFolder: false,
       publish: files.publish,
       cleanCopies: files.clean,
-      showTransferring: files.showTransferring,
+      notifications: const AndroidNotifications(),
       showDownloads: files.showDownloads,
       openPage: files.openPage,
       takeShared: files.takeShared,
       camera: const AndroidCamera(),
     );
-    files.onShared(state.loadShared);
+    files.listen(
+      onShared: state.loadShared,
+      onPressed: state.notificationPressed,
+    );
     return state;
   });
 }

@@ -54,6 +54,10 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice"
             android:stopWithTask="true" />
+        <!-- The buttons in this app's notifications. -->
+        <receiver
+            android:name=".NotificationButtons"
+            android:exported="false" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 
+import 'notifications.dart';
 import 'scan_screen.dart';
 
 /// The camera, through QrCamera.kt.
@@ -32,6 +33,41 @@ class AndroidCamera implements QrCamera {
   @override
   Future<void> close() =>
       AndroidFiles._channel.invokeMethod<void>('closeCamera');
+}
+
+/// The notifications, through Notifications.kt.
+class AndroidNotifications implements PhoneNotifications {
+  const AndroidNotifications();
+
+  @override
+  Future<void> showTransfers(List<TransferNote> notes) =>
+      AndroidFiles._channel.invokeMethod<void>('showTransfers', [
+        for (final note in notes)
+          {
+            'number': note.number,
+            'title': note.title,
+            'text': note.text,
+            'percent': note.percent,
+            'canPause': note.canPause,
+            'canCancel': note.canCancel,
+          },
+      ]);
+
+  @override
+  Future<void> showOffers(List<OfferNote> notes) =>
+      AndroidFiles._channel.invokeMethod<void>('showOffers', [
+        for (final note in notes)
+          {'number': note.number, 'title': note.title, 'text': note.text},
+      ]);
+
+  @override
+  Future<bool> mustAsk() async =>
+      await AndroidFiles._channel.invokeMethod<bool>('mustAskToNotify') ??
+      false;
+
+  @override
+  Future<void> answer({required bool yes}) =>
+      AndroidFiles._channel.invokeMethod<void>('answerToNotify', yes);
 }
 
 /// Files on Android, where apps get no paths to shared files.
@@ -90,10 +126,20 @@ class AndroidFiles {
     }
   }
 
-  /// Calls [then] when another app shares files while this one is running.
-  void onShared(Future<void> Function() then) {
+  /// Calls [onShared] when another app shares files while this one is running,
+  /// and [onPressed] for a button in a notification.
+  void listen({
+    required Future<void> Function() onShared,
+    required void Function(String button, int number) onPressed,
+  }) {
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'shared') await then();
+      switch (call.method) {
+        case 'shared':
+          await onShared();
+        case 'pressed':
+          final [button as String, number as int] = call.arguments as List;
+          onPressed(button, number);
+      }
     });
   }
 
@@ -110,11 +156,6 @@ class AndroidFiles {
   /// Deletes the copies made for sending, except those in [needed].
   Future<void> clean(List<String> needed) =>
       _channel.invokeMethod<void>('clean', needed);
-
-  /// Keeps the app running in the background, with [text] in a notification,
-  /// until called with null.
-  Future<void> showTransferring(String? text) =>
-      _channel.invokeMethod<void>('transferring', text);
 
   /// Shows Downloads/Sharelink in the phone's file manager.
   Future<void> showDownloads() async {

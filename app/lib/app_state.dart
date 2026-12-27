@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'notifications.dart';
 import 'scan_screen.dart';
 import 'src/rust/api/engine.dart';
 
@@ -17,10 +19,13 @@ enum TransferStatus {
   failed,
 }
 
-/// Tells its listeners about changes at most 4 times a second, and never
-/// leaves out the last one.
+/// Tells its listeners about changes at most 4 times a second, or as often as
+/// given, and never leaves out the last one.
 class Paced extends ChangeNotifier {
+  Paced([this._pause = every]);
+
   static const every = Duration(milliseconds: 250);
+  final Duration _pause;
 
   Timer? _resting;
   bool _late = false;
@@ -31,7 +36,7 @@ class Paced extends ChangeNotifier {
       return;
     }
     _late = false;
-    _resting = Timer(every, () {
+    _resting = Timer(_pause, () {
       _resting = null;
       if (_late) changed();
     });
@@ -143,7 +148,7 @@ class AppState extends ChangeNotifier {
     this.pickFolder = getDirectoryPath,
     this.canChangeReceiveFolder = true,
     this.publish,
-    this.showTransferring,
+    this.notifications,
     this.cleanCopies,
     this.showDownloads,
     this.openPage,
@@ -151,7 +156,10 @@ class AppState extends ChangeNotifier {
     this.camera,
     this.now = DateTime.now,
   }) {
-    if (showTransferring != null) addListener(_updateBackground);
+    if (notifications != null) {
+      addListener(_updateNotifications);
+      _progressed.addListener(_updateNotifications);
+    }
     _events = engine.events().listen(_handle);
     // While it is hidden, Android lets the app hear no other devices, so they
     // may have forgotten this one.
@@ -336,19 +344,97 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Keeps the app running in the background while it gets a text, if the
-  /// system needs that. Null ends it.
-  final Future<void> Function(String? text)? showTransferring;
+  /// Null on computers.
+  final PhoneNotifications? notifications;
+
+  /// Progress in the notifications. Android drops changes that come faster.
+  final _progressed = Paced(const Duration(seconds: 1));
   late final StreamSubscription<AppEvent> _events;
 
   /// The sender gives up after 5 minutes. A receiver is not told, so it must
   /// not keep the phone awake forever.
   static const _longestWait = Duration(minutes: 6);
-  String? _shown;
+  List<TransferNote> _shownTransfers = const [];
+  List<OfferNote> _shownOffers = const [];
   Timer? _waiting;
   bool _waitedTooLong = false;
 
-  void _updateBackground() {
+  /// Whether to explain what notifications are for, before the system asks.
+  bool asksAboutNotifications = false;
+  bool _checkedNotifications = false;
+
+  Future<void> _checkNotifications() async {
+    if (_checkedNotifications) return;
+    _checkedNotifications = true;
+    final must = await notifications?.mustAsk().catchError((_) => false);
+    if (_disposed || must != true) return;
+    asksAboutNotifications = true;
+    notifyListeners();
+  }
+
+  Future<void> answerAboutNotifications({required bool yes}) async {
+    asksAboutNotifications = false;
+    notifyListeners();
+    try {
+      await notifications?.answer(yes: yes);
+    } catch (_) {
+      // Transfers work without them.
+    }
+    if (_disposed) return;
+    // What was shown before the permission is not visible.
+    _shownTransfers = const [];
+    _shownOffers = const [];
+    _updateNotifications();
+  }
+
+  /// A button in a notification. It can be pressed when there is nothing left
+  /// to do, and must never answer a question about pairing.
+  void notificationPressed(String button, int number) {
+    final transfer = _transfers[number];
+    switch (button) {
+      case 'accept' || 'decline':
+        final offer = questions
+            .where(
+              (q) => q.number == number && q.kind == EventKind.offerQuestion,
+            )
+            .firstOrNull;
+        if (offer != null) answer(offer, button == 'accept');
+      case 'pause' when transfer?.canPause ?? false:
+        unawaited(engine.pause(transfer: number).catchError((_) {}));
+      case 'cancel' when transfer?.canCancel ?? false:
+        unawaited(engine.cancel(transfer: number).catchError((_) {}));
+    }
+  }
+
+  TransferNote _transferNote(Transfer t) => (
+    number: t.number,
+    title: t.label,
+    text: switch (t.status) {
+      TransferStatus.waiting => 'waits for ${t.peer}',
+      TransferStatus.saving => 'is being saved',
+      _ => '${t.incoming ? 'from' : 'to'} ${t.peer}',
+    },
+    percent: t.status == TransferStatus.running
+        ? (t.fraction * 100).floor()
+        : null,
+    canPause: t.canPause,
+    canCancel: t.canCancel,
+  );
+
+  OfferNote _offerNote(AppEvent offer) {
+    final more = offer.count - offer.items.length;
+    final names = offer.items.join(', ');
+    return (
+      number: offer.number,
+      title: offerTitle(offer),
+      text:
+          '${formatBytes(offer.bytes.toInt())} in total: $names'
+          '${more > 0 ? ' and $more more' : ''}',
+    );
+  }
+
+  void _updateNotifications() {
+    if (_disposed) return;
     bool any(TransferStatus status) =>
         _transfers.values.any((t) => t.status == status);
     if (any(TransferStatus.running) ||
@@ -361,28 +447,28 @@ class AppState extends ChangeNotifier {
       _waiting ??= Timer(_longestWait, () {
         _waiting = null;
         _waitedTooLong = true;
-        _updateBackground();
+        _updateNotifications();
       });
     }
 
-    final busy = _transfers.values
-        .where(
-          (t) =>
-              t.status == TransferStatus.running ||
-              t.status == TransferStatus.saving ||
-              t.status == TransferStatus.waiting,
-        )
-        .toList();
-    final text = switch (busy) {
-      [] => null,
-      _ when _waitedTooLong => null,
-      [final t] => '${t.label} ${t.incoming ? 'from' : 'to'} ${t.peer}',
-      _ => '${busy.length} transfers',
-    };
-    if (text == _shown) return;
-    _shown = text;
-    // The transfer goes on without it while the app is visible.
-    unawaited(showTransferring?.call(text).catchError((_) {}));
+    final busy = [
+      if (!_waitedTooLong)
+        for (final t in _transfers.values)
+          if (t.active && t.status != TransferStatus.paused) _transferNote(t),
+    ];
+    if (!listEquals(busy, _shownTransfers)) {
+      _shownTransfers = busy;
+      // The transfer goes on without it while the app is visible.
+      unawaited(notifications?.showTransfers(busy).catchError((_) {}));
+    }
+    final offers = [
+      for (final question in questions)
+        if (question.kind == EventKind.offerQuestion) _offerNote(question),
+    ];
+    if (!listEquals(offers, _shownOffers)) {
+      _shownOffers = offers;
+      unawaited(notifications?.showOffers(offers).catchError((_) {}));
+    }
   }
 
   /// Looks for devices at once. Ends when most of them have had the time to
@@ -586,6 +672,10 @@ class AppState extends ChangeNotifier {
         }
       case EventKind.pairQuestion || EventKind.offerQuestion:
         questions.add(event);
+        // Pairing happens on the screen, so it needs no notification.
+        if (event.kind == EventKind.offerQuestion) {
+          unawaited(_checkNotifications());
+        }
       case EventKind.questionClosed:
         questions.removeWhere((q) => q.number == event.number);
       case EventKind.paired:
@@ -601,11 +691,13 @@ class AppState extends ChangeNotifier {
         // A resumed transfer keeps its place in the list.
         _transfers[event.number] = Transfer(event)..done = transfer?.done ?? 0;
         transfer?.moved.dispose();
+        unawaited(_checkNotifications());
       case EventKind.progress:
         final ran = transfer?.status == TransferStatus.running;
         transfer?.progress(event.bytes.toInt(), now());
         if (ran) {
           transfer?.moved.changed();
+          if (notifications != null) _progressed.changed();
           return;
         }
       case EventKind.waiting:
@@ -673,6 +765,7 @@ class AppState extends ChangeNotifier {
     for (final transfer in _transfers.values) {
       transfer.moved.dispose();
     }
+    _progressed.dispose();
     _visible.dispose();
     unawaited(_events.cancel());
     reduceAnimations.dispose();

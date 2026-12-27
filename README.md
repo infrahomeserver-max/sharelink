@@ -178,7 +178,9 @@ Needs Android 10 or later on a 64-bit ARM phone.
 2. Open it from the Files app or the browser's downloads.
 3. The first time, Android says that this source may not install apps. Tap **Settings**, allow it, and go back.
 4. Tap **Install**. If Play Protect warns about an unknown app, choose to install it anyway.
-5. Open **Sharelink**. At the first transfer it asks to show notifications. They show that a transfer is running. If you refuse, transfers still work.
+5. Open **Sharelink**. When files are first sent or offered, it explains what notifications are for, and Android asks to allow them. With them you can accept or decline files, and pause or cancel a transfer, while you use other apps. If you refuse, transfers still work.
+
+A phone receives files only while Sharelink is open. Some time after you leave the app, Android pauses it, unless a transfer is running. New offers then do not arrive until you open it again.
 
 Afterwards, you can turn the permission from step 3 off again.
 

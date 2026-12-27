@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'device_info.dart';
+import 'notifications.dart';
 import 'src/rust/api/engine.dart';
 
 /// Shows the oldest open question above every screen. It goes away by itself
@@ -20,7 +21,9 @@ class QuestionLayer extends StatelessWidget {
         final question = state.questions.firstOrNull;
         // Can wait, unlike the questions of other devices.
         final twin = question == null ? state.oldTwin : null;
-        final asking = question != null || twin != null;
+        final permission =
+            question == null && twin == null && state.asksAboutNotifications;
+        final asking = question != null || twin != null || permission;
         return Stack(
           children: [
             // The screen below cannot be reached by keyboard or screen reader.
@@ -42,11 +45,45 @@ class QuestionLayer extends StatelessWidget {
                 device: twin,
                 onAnswer: (yes) => state.answerAboutTwin(twin, replace: yes),
               ),
+            if (permission)
+              _NotificationQuestion(
+                onAnswer: (yes) => state.answerAboutNotifications(yes: yes),
+              ),
           ],
         );
       },
     );
   }
+}
+
+/// Explains what notifications are for, before Android asks to allow them.
+class _NotificationQuestion extends StatelessWidget {
+  const _NotificationQuestion({required this.onAnswer});
+
+  final void Function(bool yes) onAnswer;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    icon: const Icon(Icons.notifications_outlined),
+    title: const Text('Show notifications?'),
+    scrollable: true,
+    content: const Text(
+      'With notifications, you can accept or decline files, see how far a '
+      'transfer is, and pause or cancel it, while you use other apps.\n\n'
+      'Android asks you next. Transfers also work without. You can change '
+      "this later in Android's settings.",
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => onAnswer(false),
+        child: const Text('Not now'),
+      ),
+      FilledButton(
+        onPressed: () => onAnswer(true),
+        child: const Text('Continue'),
+      ),
+    ],
+  );
 }
 
 /// Asks whether a newly paired device takes the place of one with its name.
@@ -96,8 +133,7 @@ class _Question extends StatelessWidget {
     final Widget content;
     if (question.kind == EventKind.offerQuestion) {
       final more = question.count - question.items.length;
-      final what = question.count == 1 ? 'a file' : '${question.count} files';
-      title = '${question.peer} wants to send you $what';
+      title = offerTitle(question);
       yes = 'Accept';
       no = 'Decline';
       content = Column(

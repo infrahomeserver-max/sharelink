@@ -1,9 +1,6 @@
 package dev.sharelink.sharelink_app
 
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -24,9 +21,15 @@ class TransferService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val note = shown
+        if (note == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         try {
-            val text = intent?.getStringExtra(TEXT).orEmpty()
-            startForeground(1, notification(text), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            val notification = Notifications.transfer(this, note)
+            startForeground(Notifications.SERVICE, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            running = true
             hold()
         } catch (e: IllegalStateException) {
             // The app went to the background first, where Android does not allow this.
@@ -37,30 +40,14 @@ class TransferService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         wake?.release()
         wifi?.release()
         multicast?.release()
         super.onDestroy()
     }
 
-    private fun notification(text: String): Notification {
-        val channel = NotificationChannel(CHANNEL, "Transfers", NotificationManager.IMPORTANCE_LOW)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        // The same intent as the launcher's, which returns to the open app. A plain one could start
-        // a second copy of the screen, and with it a second core.
-        val launch = packageManager.getLaunchIntentForPackage(packageName)
-            ?: Intent(this, MainActivity::class.java)
-        val open = PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Transferring files")
-            .setContentText(text)
-            .setContentIntent(open)
-            .setOngoing(true)
-            .build()
-    }
-
-    /** Called again for every change of the text, but takes each lock once. */
+    /** Called again for every start, but takes each lock once. */
     private fun hold() {
         if (wake != null) return
         // Released when the service stops, which also happens if the app is closed.
@@ -80,20 +67,30 @@ class TransferService : Service() {
     }
 
     companion object {
-        private const val CHANNEL = "transfers"
-        private const val TEXT = "text"
+        /** What to show. Null if nothing is transferred. */
+        private var shown: Map<String, Any?>? = null
 
-        /** Starts the service, or changes its text. Null stops it. */
-        fun show(context: Context, text: String?) {
+        /** Whether the service has its notification, which can then simply be replaced. */
+        private var running = false
+
+        /** Starts the service, or changes what it shows. Null stops it. */
+        fun show(context: Context, note: Map<String, Any?>?) {
+            shown = note
             val intent = Intent(context, TransferService::class.java)
-            if (text == null) {
+            if (note == null) {
+                running = false
                 context.stopService(intent)
+                return
+            }
+            if (running) {
+                context.getSystemService(NotificationManager::class.java)
+                    .notify(Notifications.SERVICE, Notifications.transfer(context, note))
                 return
             }
             try {
                 // Not startForegroundService: stopping that one too early crashes the app, which a
                 // small file would cause.
-                context.startService(intent.putExtra(TEXT, text))
+                context.startService(intent)
             } catch (e: IllegalStateException) {
                 // In the background. The transfer still runs for as long as Android allows.
             }

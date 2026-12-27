@@ -85,6 +85,7 @@ Small decisions made without asking, one line each.
 - 2026-12-26: Settings have a layout of their own instead of `AlertDialog`, which puts no space or line between scrolling rows and the buttons. The title scrolls too, which leaves small windows more room.
 - 2026-12-26: The first screen keeps "Pair your first device". "No devices yet" is shown where the list of devices would be, once there are transfers.
 - 2026-12-26: "Diagnostics" says only what this device hears. Asking the other one would need a new message, which is not approved.
+- 2026-12-27: A paused transfer has no notification, since the phone need not stay awake for it. It is continued in the app.
 - 2026-12-27: `scripts/icons.sh` makes all icons from `assets/icon/` with Flutter alone, so no image tool is needed. Android gets the adaptive pictures in one density only, which saves about 150 kB.
 - 2026-12-27: Devices show a short ID instead of the pairing date, since the date is not stored and two devices can be paired on one day.
 - 2026-12-27: The question about replacing an old entry also comes if that entry stops being nearby within 3 minutes of the pairing, since a device that was just removed counts as nearby for 2 minutes.
