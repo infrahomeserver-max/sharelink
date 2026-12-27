@@ -4,6 +4,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+## 0.1.5 (2026-12-27)
+
 - Sending no longer mistakes the short Wi-Fi pauses of a phone that saves power for a full network, which could make transfers very slow. The device that sends needs this version.
 - Diagnostics shows for each transfer the connection type, speed and delay, and whether this device, the other one or the network holds it up. It can be copied as text.
 - On Android, files offered to you are in the notifications, with buttons to accept and decline them. A running transfer shows its progress there, with buttons to pause and cancel it. Sharelink explains this before Android asks to allow notifications.
