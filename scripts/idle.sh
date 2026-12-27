@@ -43,6 +43,9 @@ case "$1" in
     pid=$pid time=$TIME sh -c "$PROBE"
     ;;
   android)
+    # Everything that Android keeps of the app itself, with what it unpacked and compiled.
+    apk=$(adb shell pm path "$2" | tr -d '\r' | head -n 1)
+    adb shell du -sk "$(dirname "${apk#package:}")" | awk '{ print "IDLE  installed size: " $1 " kB" }'
     for _ in 1 2 3; do
       adb shell am force-stop "$2"
       adb shell am start -W -n "$2/.MainActivity" | grep TotalTime | sed 's/^/IDLE  start: /'

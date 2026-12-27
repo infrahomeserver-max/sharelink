@@ -272,6 +272,8 @@ jobs:
         run: bash ../scripts/release.sh signature "$RUNNER_TEMP/sharelink-android.apk"
       - name: Check that a wrong signature fails
         run: bash ../scripts/signature-test.sh "$RUNNER_TEMP/sharelink-android.apk"
+      - name: Show the size of each part
+        run: bash ../scripts/sizes.sh apk "$RUNNER_TEMP/sharelink-android.apk"
       - name: Check that it supports 16 KB memory pages
         run: |
           apk="$RUNNER_TEMP/sharelink-android.apk"
@@ -411,6 +413,9 @@ jobs:
           path: ${{ matrix.file }}
           if-no-files-found: error
           retention-days: 30
+      - name: Show the size of each part on Linux
+        if: matrix.name == 'linux'
+        run: bash ../scripts/sizes.sh folder sharelink-app
       - name: Start the app on Linux
         if: matrix.name == 'linux'
         run: bash ../scripts/desktop-smoke.sh xvfb-run -a sharelink-app/sharelink_app

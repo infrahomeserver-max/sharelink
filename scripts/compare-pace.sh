@@ -40,6 +40,15 @@ for pair in $(seq "${2:-24}"); do
     one old "$OLD/target/release/examples/stages"
   fi
 done
+# The middle pair says more than the average, which a single bad run can move.
+awk '/MB\/s/ { speed[$1] = $(NF - 1); if (++n % 2 == 0) print (speed["new"] / speed["old"] - 1) * 100 }' "$LOG" |
+  sort -g | awk '
+    { change[NR] = $1 }
+    END {
+      middle = NR % 2 ? change[(NR + 1) / 2] : (change[NR / 2] + change[NR / 2 + 1]) / 2
+      printf "median of %d pairs: %+.1f%%, half of them between %+.1f%% and %+.1f%%\n", NR, middle,
+        change[int(NR / 4) + 1], change[NR - int(NR / 4)]
+    }'
 awk '
   /MB\/s/ {
     speed[$1] = $(NF - 1); total[$1] += $(NF - 1)
