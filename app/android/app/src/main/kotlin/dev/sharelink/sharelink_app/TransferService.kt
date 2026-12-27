@@ -69,7 +69,9 @@ class TransferService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sharelink:transfer")
             .apply { acquire() }
         val manager = applicationContext.getSystemService(WifiManager::class.java)
-        // The newer low latency mode works only while the screen is on.
+        // Up to Android 13, this keeps the Wi-Fi awake also with the screen off. From Android 14
+        // on, the system replaces it with the low latency mode, which works only while the screen
+        // is on and the app in front. The sender copes with a Wi-Fi that sleeps, see pace.rs.
         @Suppress("DEPRECATION")
         wifi = manager.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "sharelink:transfer")
             .apply { acquire() }
