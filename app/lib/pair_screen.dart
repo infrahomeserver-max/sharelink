@@ -25,6 +25,7 @@ class _PairScreenState extends State<PairScreen> {
   static const _renewAfter = Duration(minutes: 4, seconds: 30);
 
   final _link = TextEditingController();
+  final _scroll = ScrollController();
   late final int _pairingsBefore;
   late final Timer _renew;
   late Future<OwnInvite> _ownInvite;
@@ -50,6 +51,7 @@ class _PairScreenState extends State<PairScreen> {
     widget.state.removeListener(_closeWhenPaired);
     _renew.cancel();
     _link.dispose();
+    _scroll.dispose();
     unawaited(widget.state.engine.endPairing());
     super.dispose();
   }
@@ -78,15 +80,24 @@ class _PairScreenState extends State<PairScreen> {
     await _pair(() => engine.pairWithLink(link: link));
   }
 
+  /// Progress and errors are at the top, which a phone may have scrolled away.
+  void _showOutcome() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
   Future<void> _pair(Future<String> Function() action) async {
     setState(() {
       _busy = true;
       _error = null;
     });
+    _showOutcome();
     try {
       await action();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) {
+        setState(() => _error = '$e');
+        _showOutcome();
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -197,43 +208,58 @@ class _PairScreenState extends State<PairScreen> {
               constraints: const BoxConstraints(maxWidth: 560),
               child: PullToRefresh(
                 state: widget.state,
-                child: ListView(
+                // Not a ListView: that one keeps its place when an error is
+                // added at the top, which leaves the error out of view.
+                child: SingleChildScrollView(
+                  controller: _scroll,
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(16),
-                  children: [
-                    if (_busy) const LinearProgressIndicator(),
-                    if (error.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          'Pairing did not work: $error',
-                          style: TextStyle(color: theme.colorScheme.error),
-                        ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Always one child, so that the link field below keeps its
+                      // place in the list, and with it the focus.
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_busy) const LinearProgressIndicator(),
+                          if (error.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Text(
+                                'Pairing did not work: $error',
+                                style: TextStyle(
+                                  color: theme.colorScheme.error,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    _Section(children: _nearby(heading)),
-                    _Section(children: _otherLink(heading)),
-                    _Section(
-                      children: [
-                        Text(
-                          'Or let the other device use this one',
-                          style: heading,
-                        ),
-                        const SizedBox(height: 8),
-                        FutureBuilder(
-                          future: _ownInvite,
-                          builder: (context, snapshot) {
-                            final link = snapshot.data?.link;
-                            if (snapshot.hasError) {
-                              return Text('${snapshot.error}');
-                            }
-                            return link == null
-                                ? const SizedBox(height: 260)
-                                : _OwnLink(link: link);
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
+                      _Section(children: _nearby(heading)),
+                      _Section(children: _otherLink(heading)),
+                      _Section(
+                        children: [
+                          Text(
+                            'Or let the other device use this one',
+                            style: heading,
+                          ),
+                          const SizedBox(height: 8),
+                          FutureBuilder(
+                            future: _ownInvite,
+                            builder: (context, snapshot) {
+                              final link = snapshot.data?.link;
+                              if (snapshot.hasError) {
+                                return Text('${snapshot.error}');
+                              }
+                              return link == null
+                                  ? const SizedBox(height: 260)
+                                  : _OwnLink(link: link);
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

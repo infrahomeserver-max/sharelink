@@ -65,6 +65,27 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('a small phone shows why a link does not work', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    await open(tester, paired: [], camera: FakeCamera());
+    await openPairing(tester);
+    await tester.enterText(find.byType(TextField), 'nonsense');
+    final pair = find.widgetWithText(FilledButton, 'Pair');
+    // At the bottom, where the start of the list is far away.
+    await Scrollable.ensureVisible(tester.element(pair), alignment: 0);
+    await tester.pumpAndSettle();
+    await tester.tap(pair);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('not a valid pairing link').hitTestable(),
+      findsOneWidget,
+    );
+    // It is still there to be corrected.
+    expect(find.text('nonsense', skipOffstage: false), findsOneWidget);
+  });
+
   testWidgets('a screen reader reads a nearby device by itself', (
     tester,
   ) async {

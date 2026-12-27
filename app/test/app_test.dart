@@ -2442,7 +2442,10 @@ void main() {
       event(EventKind.started, number: 1, peer: 'Phone', text: 'x' * 80),
     );
     await openPairing(tester);
-    await tester.drag(find.byType(ListView).last, const Offset(0, -600));
+    await tester.drag(
+      find.byType(SingleChildScrollView).last,
+      const Offset(0, -600),
+    );
     // Anything that does not fit fails the test by itself.
     await tester.pumpAndSettle();
   });

@@ -13,6 +13,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 - Each device shows a short ID, which tells devices with the same name apart, and "Remove all offline devices" is in the menu of a device.
 - Devices nearby are at the top of the list, then the others, with the one seen last first. The list never moves while you touch it or have a menu open.
 - Transfers show their progress with two decimals, such as 19.90%, in digits that do not shake. Showing it takes less work.
+- If pairing does not work, the reason is always in view. On a phone, it could be above the visible part, so that "Pair" seemed to do nothing.
 - Screen readers such as TalkBack read the pairing link field, nearby devices and settings one by one. Before, they took a whole card for one button or field.
 
 ## 0.1.4 (2026-12-26)
