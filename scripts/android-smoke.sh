@@ -372,6 +372,9 @@ sleep 3
 adb shell cmd statusbar expand-notifications
 expect 'text="laptop wants to send you a file"' "an offer is shown over other apps"
 tap 'text="Accept"'
+# Android closes the notifications when the answered offer goes away.
+sleep 3
+adb shell cmd statusbar expand-notifications
 expect 'text="Pause"' "accepting there starts the transfer, with its progress"
 expect 'text="Cancel"' "which can be cancelled"
 picture progress
