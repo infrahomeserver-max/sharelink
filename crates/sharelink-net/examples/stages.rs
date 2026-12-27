@@ -30,6 +30,8 @@ const MIB: usize = 1 << 20;
 const SIZE: usize = 512 * MIB;
 /// How long to send over a simulated link.
 const LINK_TIME: Duration = Duration::from_secs(3);
+/// The same for a slow link, where it takes longer to get up to speed.
+const SLOW_TIME: Duration = Duration::from_secs(15);
 
 /// A network between two devices, the same in both directions.
 #[derive(Clone, Copy)]
@@ -42,6 +44,19 @@ struct Link {
     loss: f64,
     /// How long a packet may wait before it is dropped, as in a router.
     queue: Duration,
+    /// The radio delivers nothing during the second time, once in every first
+    /// one. What arrives meanwhile is kept, and delivered together afterwards.
+    pauses: Option<(Duration, Duration)>,
+}
+
+/// When a packet gets through that would arrive at `due` without pauses.
+fn after_pause(due: Instant, begin: Instant, pauses: Option<(Duration, Duration)>) -> Instant {
+    let Some((every, pause)) = pauses else {
+        return due;
+    };
+    let since = due.saturating_duration_since(begin).as_nanos() % every.as_nanos();
+    let since = Duration::from_nanos(since as u64);
+    due + pause.saturating_sub(since)
 }
 
 type Queue = Arc<(Mutex<VecDeque<(Instant, Vec<u8>)>>, Condvar)>;
@@ -103,6 +118,7 @@ fn one_way(
     deliver: impl Fn(&[u8]) + Send + 'static,
 ) -> impl Fn(&[u8]) + Send {
     let queue: Queue = Arc::default();
+    let begin = Instant::now();
     std::thread::spawn({
         let queue = queue.clone();
         move || {
@@ -141,7 +157,8 @@ fn one_way(
         *free = start + Duration::from_secs_f64(packet.len() as f64 / link.speed);
         let (packets, arrived) = &*queue;
         let mut packets = packets.lock().unwrap_or_else(PoisonError::into_inner);
-        packets.push_back((*free + link.delay, packet.to_vec()));
+        let due = after_pause(*free + link.delay, begin, link.pauses);
+        packets.push_back((due, packet.to_vec()));
         arrived.notify_one();
     }
 }
@@ -296,7 +313,6 @@ async fn network(
     limit: usize,
     time: Duration,
 ) -> Result<(usize, Duration)> {
-    let simulated = link.is_some();
     let (_a, _b, out, incoming) = connect(link, ours).await?;
     let received = Arc::new(AtomicU64::new(0));
     let reader = tokio::spawn({
@@ -335,9 +351,7 @@ async fn network(
     }
     while streams.join_next().await.is_some() {}
     let took = begin.elapsed();
-    if simulated {
-        describe(&out);
-    }
+    describe(&out);
     out.close(0u32.into(), b"done");
     reader.await?;
     Ok((received.load(Ordering::Relaxed) as usize, took))
@@ -370,15 +384,77 @@ async fn whole_transfer(source: &Path, folder: &Path) -> Result<Duration> {
     );
     let took = begin.elapsed();
     sent?;
+    describe(&out);
     for path in got? {
         fs::remove_file(path)?;
     }
     Ok(took)
 }
 
+/// Slow links whose radio pauses, as with a phone that saves power. They mostly
+/// wait, so all of them run at the same time.
+async fn pausing_links() -> Result<()> {
+    println!("--- simulated Wi-Fi of 10 MB/s, 2 ms each way, room for 1 s");
+    let mut runs = Vec::new();
+    for (every_ms, pause_ms, loss) in [
+        (0, 0, 0.0),
+        (50, 10, 0.0),
+        (100, 30, 0.0),
+        (100, 95, 0.0),
+        (300, 290, 0.0),
+        (100, 30, 0.001),
+        (100, 95, 0.001),
+    ] {
+        for ours in [false, true] {
+            let link = Link {
+                speed: 10e6,
+                delay: Duration::from_millis(2),
+                loss,
+                queue: Duration::from_secs(1),
+                pauses: (every_ms > 0).then(|| {
+                    (
+                        Duration::from_millis(every_ms),
+                        Duration::from_millis(pause_ms),
+                    )
+                }),
+            };
+            let run = tokio::spawn(network(Some((link, unused())), ours, usize::MAX, SLOW_TIME));
+            runs.push((every_ms, pause_ms, loss, ours, run));
+        }
+    }
+    for (every_ms, pause_ms, loss, ours, run) in runs {
+        let (bytes, time) = run.await??;
+        let name = if ours { "ours" } else { "iroh's" };
+        let speed = bytes as f64 / 1e6 / time.as_secs_f64();
+        let loss = loss * 100.0;
+        println!(
+            "pauses {pause_ms:>3} of {every_ms:>3} ms, {loss:.1}% lost, {name:<6} {speed:>6.2} MB/s"
+        );
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let disk = PathBuf::from(std::env::args().nth(1).ok_or("give a folder")?);
+    match std::env::args().nth(2).as_deref() {
+        Some("pauses") => return pausing_links().await,
+        Some("local") => {
+            let (bytes, time) = network(None, true, 2 * SIZE, Duration::MAX).await?;
+            row("network and encryption only, ours", bytes, time);
+            return Ok(());
+        }
+        Some("files") => {
+            let source = disk.join("source");
+            if !source.exists() {
+                fs::write(&source, vec![7; SIZE])?;
+            }
+            let time = whole_transfer(&source, &disk).await?;
+            row("whole transfer, with files", SIZE, time);
+            return Ok(());
+        }
+        _ => {}
+    }
     println!("--- one processor, {} MiB on this disk", SIZE / MIB);
     local_stages(&disk)?;
 
@@ -398,6 +474,7 @@ async fn main() -> Result<()> {
         delay: Duration::from_millis(delay_ms),
         loss,
         queue: Duration::from_millis(queue_ms),
+        pauses: None,
     };
     for (delay_ms, loss, queue_ms) in [
         (1, 0.0, 30),

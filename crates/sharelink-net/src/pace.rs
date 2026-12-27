@@ -9,6 +9,14 @@
 //! longer. So a loss counts only if the round trip is longer than it could be,
 //! or if more than 2% is lost. When it counts, the reaction is the usual one,
 //! so that other traffic on the network gets its share.
+//!
+//! A longer round trip alone does not mean a queue, though. The radio of a
+//! phone that saves power pauses for 100 ms and more, and packets wait for it
+//! on a network that is otherwise free. So a longer round trip never stops the
+//! window from growing by itself. The fast start ends only when sending more
+//! does not get more through, and later growth does not depend on how long the
+//! round trip is. With the earlier rule, a link of 10 MB/s with such pauses
+//! carried 1.5 MB/s (`scripts/stages.sh pauses`).
 
 use iroh::endpoint::{Controller, ControllerFactory, ControllerMetrics, RttEstimator};
 use std::any::Any;
@@ -24,8 +32,18 @@ const HEAVY_LOSS: u64 = 50;
 /// The share of loss is taken over about this many bytes, so that single
 /// packets do not look like heavy loss.
 const LOSS_SAMPLE: u64 = 1 << 20;
-/// Without a queue, the window grows by one part in this many per round trip.
+/// Without a queue, the window grows by this many packets per round trip.
 const GROWTH: u64 = 16;
+/// With a longer round trip, it grows by one packet in this time. Others grow
+/// by one per round trip, which is too slow if that takes long.
+const STEP_TIME: Duration = Duration::from_millis(10);
+/// The fast start goes on during longer round trips than this, which a sleeping
+/// radio causes. During a shorter delay it waits, since that is more likely a
+/// queue, or a receiver that is busy for a moment.
+const LONG_DELAY: Duration = Duration::from_millis(25);
+/// The fast start ends after this many round trips in a row that did not get
+/// at least a quarter more through than the best one before.
+const FULL_ROUNDS: u32 = 3;
 
 #[derive(Debug, Clone, Default)]
 pub struct LocalNetwork;
@@ -36,6 +54,37 @@ impl ControllerFactory for LocalNetwork {
     }
 }
 
+/// Whether sending more still gets more through. Used during the fast start.
+#[derive(Debug, Clone, Default)]
+struct Rounds {
+    began: Option<Instant>,
+    bytes: u64,
+    /// The most bytes per second of any round trip so far.
+    best: f64,
+    without_gain: u32,
+}
+
+impl Rounds {
+    /// Returns whether the link is full.
+    fn acknowledged(&mut self, now: Instant, bytes: u64, round_trip: Duration) -> bool {
+        let began = *self.began.get_or_insert(now);
+        self.bytes += bytes;
+        let passed = now.saturating_duration_since(began);
+        if passed < round_trip || passed.is_zero() {
+            return false;
+        }
+        let speed = self.bytes as f64 / passed.as_secs_f64();
+        (self.began, self.bytes) = (Some(now), 0);
+        if speed >= self.best * 1.25 {
+            self.best = speed;
+            self.without_gain = 0;
+        } else {
+            self.without_gain += 1;
+        }
+        self.without_gain >= FULL_ROUNDS
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Window {
     mtu: u64,
@@ -43,6 +92,7 @@ struct Window {
     size: u64,
     /// Below this, the window doubles every round trip.
     fast_until: u64,
+    rounds: Rounds,
     /// Bytes acknowledged since the window last grew by one packet.
     credit: u64,
     /// When the window last shrank. Losses of packets sent before are old news.
@@ -61,6 +111,7 @@ impl Window {
             mtu: mtu.into(),
             size: INITIAL_WINDOW,
             fast_until: u64::MAX,
+            rounds: Rounds::default(),
             credit: 0,
             shrank: None,
             before: None,
@@ -87,22 +138,27 @@ impl Window {
         }
     }
 
-    fn acknowledged(&mut self, bytes: u64, round_trip: Duration, shortest: Duration) {
+    fn acknowledged(&mut self, now: Instant, bytes: u64, round_trip: Duration, shortest: Duration) {
         self.queue = round_trip > shortest + QUEUE_DELAY.max(shortest / 2);
         if self.size < self.fast_until {
-            if !self.queue {
+            let full = self.rounds.acknowledged(now, bytes, round_trip);
+            if !self.queue || (round_trip >= LONG_DELAY && !full) {
                 self.size = self.size.saturating_add(bytes);
                 return;
             }
-            // Fast enough. Losses would follow soon.
-            self.fast_until = self.size;
+            if full {
+                // Fast enough. Losses would follow soon.
+                self.fast_until = self.size;
+            }
         }
         self.credit += bytes;
-        // One packet per round trip is what others do too.
+        let fastest = (self.mtu * GROWTH).min(self.size);
         let step = if self.queue {
-            self.size
+            // At least one packet per round trip, which is what others do too.
+            let share = STEP_TIME.as_secs_f64() / round_trip.as_secs_f64();
+            ((self.size as f64 * share) as u64).clamp(fastest, self.size)
         } else {
-            (self.mtu * GROWTH).min(self.size)
+            fastest
         };
         while self.credit >= step {
             self.credit -= step;
@@ -121,6 +177,7 @@ impl Window {
         self.before = Some((self.size, self.fast_until));
         self.size = (self.size / 10 * 7).max(self.smallest());
         self.fast_until = self.size;
+        self.rounds = Rounds::default();
         self.credit = 0;
         self.shrank = Some(now);
         // A new share, so that the same losses do not count twice.
@@ -131,7 +188,7 @@ impl Window {
 impl Controller for Window {
     fn on_ack(
         &mut self,
-        _now: Instant,
+        now: Instant,
         sent: Instant,
         bytes: u64,
         _pn: u64,
@@ -141,7 +198,7 @@ impl Controller for Window {
         self.sample(bytes, 0);
         // Without enough to send, nothing is learned about a larger window.
         if !app_limited && !self.is_old(sent) {
-            self.acknowledged(bytes, rtt.get(), rtt.min());
+            self.acknowledged(now, bytes, rtt.get(), rtt.min());
         }
     }
 
@@ -215,7 +272,7 @@ mod tests {
         let mut w = Window::new(MTU as u16);
         w.size = size;
         w.fast_until = size;
-        w.acknowledged(MTU, round_trip, SHORT);
+        w.acknowledged(Instant::now(), MTU, round_trip, SHORT);
         w.credit = 0;
         w.size = size;
         w
@@ -282,23 +339,93 @@ mod tests {
             let mut w = window(480_000, round_trip);
             let before = w.window();
             for _ in 0..before / MTU {
-                w.acknowledged(MTU, round_trip, SHORT);
+                w.acknowledged(Instant::now(), MTU, round_trip, SHORT);
             }
             w.window() - before
         });
-        assert_eq!(per_round[0], MTU, "like others");
+        // One packet every 10 ms. The third is not quite due yet, since the
+        // window has grown meanwhile.
+        assert_eq!(per_round[0], 2 * MTU);
         per_round[1] /= MTU;
         assert!((23..=25).contains(&per_round[1]), "{}", per_round[1]);
     }
 
     #[test]
-    fn the_fast_start_ends_when_a_queue_builds_up() {
+    fn the_fast_start_ends_when_more_does_not_get_through() {
         let mut w = Window::new(MTU as u16);
-        w.acknowledged(12_000, SHORT, SHORT);
+        w.acknowledged(Instant::now(), 12_000, SHORT, SHORT);
         assert_eq!(w.window(), 24_000);
-        w.acknowledged(12_000, LONG, SHORT);
-        assert_eq!(w.fast_until, 24_000);
-        assert!(w.window() < 26_000);
+        // 100 kB get through in each round trip, whatever is sent.
+        rounds(&mut w, 20, LONG, 100_000);
+        assert!(w.fast_until < 700_000, "{}", w.fast_until);
+        assert!(w.window() < 900_000, "{}", w.window());
+    }
+
+    /// Acknowledges a whole window once per round trip, on a link that delivers
+    /// at most `limit` bytes in that time.
+    fn rounds(w: &mut Window, count: u32, round_trip: Duration, limit: u64) {
+        let mut now = Instant::now();
+        for _ in 0..count {
+            now += round_trip;
+            w.acknowledged(now, w.size.min(limit), round_trip, SHORT);
+        }
+    }
+
+    /// A phone that saves power gets its packets only every 100 ms or so. That
+    /// looks like a queue, but sending more still makes it faster.
+    #[test]
+    fn a_radio_that_pauses_does_not_end_the_fast_start() {
+        let mut w = Window::new(MTU as u16);
+        w.acknowledged(Instant::now(), MTU, SHORT, SHORT);
+        rounds(&mut w, 8, Duration::from_millis(100), u64::MAX);
+        assert!(w.window() > 1_000_000, "{}", w.window());
+    }
+
+    /// A fast receiver that is busy for a moment delays packets too, but much
+    /// less than a sleeping radio. Doubling meanwhile would flood it.
+    #[test]
+    fn the_fast_start_waits_during_a_short_delay_and_then_goes_on() {
+        let mut w = Window::new(MTU as u16);
+        w.acknowledged(Instant::now(), 120_000, SHORT, SHORT);
+        let before = w.window();
+        w.acknowledged(Instant::now(), before, Duration::from_millis(15), SHORT);
+        assert!(w.window() <= before + 2 * MTU, "{}", w.window());
+        let before = w.window();
+        w.acknowledged(Instant::now(), before, SHORT, SHORT);
+        assert_eq!(w.window(), 2 * before);
+    }
+
+    /// What got through before a break says nothing about the time after it.
+    #[test]
+    fn the_fast_start_after_a_break_is_not_judged_by_the_time_before() {
+        let mut w = Window::new(MTU as u16);
+        let mut now = Instant::now();
+        for _ in 0..20 {
+            now += LONG;
+            w.acknowledged(now, w.size.min(100_000), LONG, SHORT);
+        }
+        w.on_congestion_event(now, now, true, false, MTU, 0);
+        assert_eq!(w.window(), 2 * MTU);
+        for _ in 0..5 {
+            now += LONG;
+            w.acknowledged(now, w.size, LONG, SHORT);
+        }
+        assert_eq!(w.window(), 2 * MTU * 32, "doubles each time");
+    }
+
+    #[test]
+    fn a_long_round_trip_does_not_slow_down_the_growth() {
+        let grown = [20, 200].map(|ms| {
+            let mut w = window(3_000_000, LONG);
+            rounds(
+                &mut w,
+                2000 / ms,
+                Duration::from_millis(ms.into()),
+                u64::MAX,
+            );
+            w.window() - 3_000_000
+        });
+        assert!(grown[1] >= grown[0], "{grown:?}");
     }
 
     #[test]

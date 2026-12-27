@@ -4,6 +4,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+- Sending no longer mistakes the short Wi-Fi pauses of a phone that saves power for a full network, which could make transfers very slow. The device that sends needs this version.
+
 ## 0.1.4 (2026-12-26)
 
 - Settings: rows no longer run into "Cancel" and "Save". The buttons stay below a line while the settings scroll, also in small windows, with large text, and on phones held sideways.
