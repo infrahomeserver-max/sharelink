@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/device_info.dart';
+import 'package:sharelink_app/device_list.dart';
 import 'package:sharelink_app/help_screen.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/pair_screen.dart';
@@ -14,6 +15,7 @@ import 'package:sharelink_app/settings_dialog.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/start_attempt.dart';
 import 'package:sharelink_app/start_problem.dart';
+import 'package:sharelink_app/transfer_tile.dart';
 
 const noUpdate = Updates(automatic: true, told: true, newer: '', page: '');
 const newVersion = Updates(
@@ -703,7 +705,8 @@ void main() {
     expect(removed, findsOneWidget);
     final send = find.widgetWithText(FilledButton, 'Send files');
     final buttons = tester.widgetList<FilledButton>(send);
-    expect(buttons.map((b) => b.onPressed != null), [false, true]);
+    // The laptop comes first, by name.
+    expect(buttons.map((b) => b.onPressed != null), [true, false]);
 
     // Until the user removes it.
     await tester.tap(find.byTooltip('More for Phone'));
@@ -993,16 +996,174 @@ void main() {
     expect(tester.binding.hasScheduledFrame, false);
   });
 
-  test('the digits roll like an odometer', () {
-    expect(digitPositions(427), [0, 4, 2, 7]);
-    expect(digitPositions(427.5), [0, 4, 2, 7.5]);
-    expect(digitPositions(429.25), [0, 4, 2.25, 9.25]);
-    expect(digitPositions(999.5), [0.5, 9.5, 9.5, 9.5]);
-    expect(digitPositions(1000), [1, 0, 0, 0]);
-    // 100.0% only once everything is there, and no rounding errors.
-    expect(tenthsOfPercent(0.99999), 999);
-    expect(tenthsOfPercent(1), 1000);
-    expect(tenthsOfPercent(0.29), 290);
+  test('a percentage has two decimals', () {
+    expect(formatPercent(0), '0.00%');
+    expect(formatPercent(0.199), '19.90%');
+    expect(formatPercent(0.0705), '7.05%');
+    // 100.00% only once everything is there, and no rounding errors.
+    expect(formatPercent(0.999999), '99.99%');
+    expect(formatPercent(1), '100.00%');
+    expect(formatPercent(0.29), '29.00%');
+    expect(formatPercent(1.5), '100.00%');
+  });
+
+  testWidgets('progress is shown 4 times a second, without the rest', (
+    tester,
+  ) async {
+    late AppState state;
+    final engine = await open(tester, onState: (s) => state = s);
+    final started = event(EventKind.started, number: 1, bytes: 10000);
+    await emit(tester, engine, started);
+    // The first one follows the start, which changes the whole screen.
+    engine.sink.add(event(EventKind.progress, number: 1, bytes: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    var all = 0;
+    state.addListener(() => all++);
+    final shown = <String>{};
+    for (var i = 1; i <= 40; i++) {
+      engine.sink.add(event(EventKind.progress, number: 1, bytes: 100 * i));
+      await tester.pump(const Duration(milliseconds: 50));
+      final percent = find.descendant(
+        of: find.byType(TransferTile),
+        matching: find.textContaining('%'),
+      );
+      final text = tester.widget<Text>(percent);
+      expect(text.style!.fontFeatures, [const FontFeature.tabularFigures()]);
+      shown.add(text.data!);
+    }
+    expect(all, 0, reason: 'the list and the devices are not rebuilt');
+    expect(shown.length, inInclusiveRange(7, 10), reason: 'in 2 seconds');
+    // The last one is shown, although nothing follows it.
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('40.00%'), findsOneWidget);
+  });
+
+  test('devices nearby come first, then those seen last', () {
+    Device device(String name, [String? id]) =>
+        Device(id: id ?? name, name: name);
+    final day = DateTime(2026, 12, 25);
+    final sorted = sortDevices(
+      [
+        device('never b'),
+        device('Never a'),
+        device('old'),
+        device('same time b'),
+        device('same time a'),
+        device('recent'),
+        device('zebra here'),
+        device('Apple here'),
+        device('twin', '2'),
+        device('twin', '1'),
+      ],
+      isOnline: (d) => d.name.endsWith('here'),
+      lastSeen: {
+        'old': day.subtract(const Duration(days: 9)),
+        'recent': day,
+        'same time a': day.subtract(const Duration(days: 2)),
+        'same time b': day.subtract(const Duration(days: 2)),
+        // Among those nearby, only the name counts.
+        'zebra here': day.add(const Duration(days: 1)),
+      },
+    );
+    expect(sorted.map((d) => d.name).toList(), [
+      'Apple here',
+      'zebra here',
+      'recent',
+      'same time a',
+      'same time b',
+      'old',
+      'Never a',
+      'never b',
+      'twin',
+      'twin',
+    ]);
+    expect(sorted.last.id, '2', reason: 'always the same order');
+  });
+
+  group('the list of devices', () {
+    const paired = [Device(id: 'a', name: 'Aa'), Device(id: 'b', name: 'Bb')];
+    final seen = event(
+      EventKind.reachable,
+      items: ['b'],
+      links: [link(Medium.wifi)],
+    );
+    double top(WidgetTester tester, String name) =>
+        tester.getTopLeft(find.text(name)).dy;
+
+    testWidgets('moves a device that appears to the top', (tester) async {
+      final engine = await open(tester, paired: paired);
+      final (a, b) = (top(tester, 'Aa'), top(tester, 'Bb'));
+      expect(a, lessThan(b));
+      await emit(tester, engine, seen);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(top(tester, 'Bb'), allOf(greaterThan(a), lessThan(b)));
+      await tester.pumpAndSettle();
+      expect(top(tester, 'Bb'), a);
+      expect(top(tester, 'Aa'), greaterThan(a));
+    });
+
+    testWidgets('jumps if animations are reduced', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final engine = await open(tester, paired: paired);
+      final a = top(tester, 'Aa');
+      await emit(tester, engine, seen);
+      expect(top(tester, 'Bb'), a);
+    });
+
+    testWidgets('stays still while a finger is on it', (tester) async {
+      final engine = await open(tester, paired: paired);
+      final (a, b) = (top(tester, 'Aa'), top(tester, 'Bb'));
+      final finger = await tester.startGesture(
+        tester.getCenter(find.text('Aa')),
+      );
+      await emit(tester, engine, seen);
+      await tester.pump(const Duration(seconds: 3));
+      expect(top(tester, 'Bb'), b);
+      await finger.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(top(tester, 'Bb'), b, reason: 'a second tap may follow');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(top(tester, 'Bb'), a);
+    });
+
+    testWidgets('stays still while a menu is open', (tester) async {
+      final engine = await open(tester, paired: paired);
+      final (a, b) = (top(tester, 'Aa'), top(tester, 'Bb'));
+      await tester.tap(find.byTooltip('More for Aa'));
+      await tester.pumpAndSettle();
+      await emit(tester, engine, seen);
+      await tester.pump(const Duration(seconds: 5));
+      expect(top(tester, 'Bb'), b);
+      // Closes the menu.
+      await tester.tapAt(const Offset(1, 1));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(top(tester, 'Bb'), a);
+    });
+
+    testWidgets('shows new and removed devices at once', (tester) async {
+      final engine = await open(tester, paired: paired);
+      final finger = await tester.startGesture(
+        tester.getCenter(find.text('Aa')),
+      );
+      engine.paired = const [
+        Device(id: 'b', name: 'Bb'),
+        Device(id: 'c', name: 'Cc'),
+      ];
+      await emit(tester, engine, event(EventKind.devicesChanged));
+      await tester.pump();
+      expect(find.text('Aa'), findsNothing);
+      expect(top(tester, 'Bb'), lessThan(top(tester, 'Cc')));
+      await finger.up();
+      await tester.pump(const Duration(seconds: 1));
+    });
   });
 
   testWidgets('shows ended transfers, and clears them only after asking', (
@@ -1558,24 +1719,25 @@ void main() {
     var now = DateTime(2026);
     final engine = await open(tester, now: () => now);
     final started = event(EventKind.started, number: 1, bytes: 100000000);
-    Future<void> progress(int bytes) => emit(
-      tester,
-      engine,
-      event(EventKind.progress, number: 1, bytes: bytes),
-    );
+    Future<void> progress(int bytes) async {
+      final moved = event(EventKind.progress, number: 1, bytes: bytes);
+      await emit(tester, engine, moved);
+      await tester.pump(Paced.every);
+    }
+
     await emit(tester, engine, started);
-    expect(find.bySemanticsLabel('0.0%'), findsOneWidget);
+    expect(find.text('0.00%'), findsOneWidget);
     await progress(0);
     now = now.add(const Duration(seconds: 2));
     await progress(20000000);
-    expect(find.bySemanticsLabel('20.0%'), findsOneWidget);
+    expect(find.text('20.00%'), findsOneWidget);
     expect(find.text('10 MB/s · 8 s left'), findsOneWidget);
 
     // What it was before an interruption says nothing.
     await emit(tester, engine, event(EventKind.waiting, number: 1));
     now = now.add(const Duration(minutes: 1));
     await progress(30000000);
-    expect(find.bySemanticsLabel('30.0%'), findsOneWidget);
+    expect(find.text('30.00%'), findsOneWidget);
     expect(find.textContaining('left'), findsNothing);
   });
 
@@ -1871,7 +2033,7 @@ void main() {
       find.text('1.0 kB received. Saving in Downloads/Sharelink'),
       findsOneWidget,
     );
-    expect(find.byType(RollingPercent), findsNothing);
+    expect(find.byType(Percent), findsNothing);
     expect(find.byTooltip('Pause a.jpg'), findsNothing);
     expect(find.byTooltip('Cancel a.jpg'), findsNothing);
     expect(shown, ['a.jpg from Phone'], reason: 'the phone must stay awake');

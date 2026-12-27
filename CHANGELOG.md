@@ -6,6 +6,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 - Sending no longer mistakes the short Wi-Fi pauses of a phone that saves power for a full network, which could make transfers very slow. The device that sends needs this version.
 - Diagnostics shows for each transfer the connection type, speed and delay, and whether this device, the other one or the network holds it up.
+- Devices nearby are at the top of the list, then the others, with the one seen last first. The list never moves while you touch it or have a menu open.
+- Transfers show their progress with two decimals, such as 19.90%, in digits that do not shake. Showing it takes less work.
 
 ## 0.1.4 (2026-12-26)
 

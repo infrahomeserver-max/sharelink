@@ -117,7 +117,10 @@ class TransferTile extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: transfer.moved, builder: _card);
+
+  Widget _card(BuildContext context, Widget? _) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final quiet = theme.textTheme.bodySmall?.copyWith(
@@ -170,7 +173,7 @@ class TransferTile extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       spacing: 12,
                       children: [
-                        RollingPercent(
+                        Percent(
                           fraction: transfer.fraction,
                           style: theme.textTheme.headlineSmall?.copyWith(
                             fontWeight: FontWeight.w600,

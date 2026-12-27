@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_state.dart';
 import 'connection_info.dart';
 import 'device_info.dart';
+import 'device_list.dart';
 import 'history_screen.dart';
 import 'pair_screen.dart';
 import 'refresh.dart';
@@ -147,8 +148,15 @@ class HomeScreen extends StatelessWidget {
       ),
     ),
     if (state.devices.isEmpty) const EmptyHint.devices(),
-    for (final device in state.devices)
-      _DeviceTile(state: state, device: device),
+    DeviceList(
+      devices: sortDevices(
+        state.devices,
+        isOnline: state.isOnline,
+        lastSeen: state.lastSeen,
+      ),
+      builder: (device, onMenu) =>
+          _DeviceTile(state: state, device: device, onMenu: onMenu),
+    ),
     if (state.devices.length > 1)
       Padding(
         padding: const EdgeInsets.only(top: 4),
@@ -435,10 +443,15 @@ class _Heading extends StatelessWidget {
 }
 
 class _DeviceTile extends StatelessWidget {
-  const _DeviceTile({required this.state, required this.device});
+  const _DeviceTile({
+    required this.state,
+    required this.device,
+    required this.onMenu,
+  });
 
   final AppState state;
   final Device device;
+  final ValueChanged<bool> onMenu;
 
   Future<void> _unpair(BuildContext context) async {
     final sure = await confirm(
@@ -522,6 +535,9 @@ class _DeviceTile extends StatelessWidget {
       ),
       PopupMenuButton<void>(
         tooltip: 'More for ${device.name}',
+        onOpened: () => onMenu(true),
+        // Also after a choice, since the items have no values.
+        onCanceled: () => onMenu(false),
         itemBuilder: (_) => [
           PopupMenuItem(
             enabled: !device.removedUs,

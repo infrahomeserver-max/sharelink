@@ -17,6 +17,34 @@ enum TransferStatus {
   failed,
 }
 
+/// Tells its listeners about changes at most 4 times a second, and never
+/// leaves out the last one.
+class Paced extends ChangeNotifier {
+  static const every = Duration(milliseconds: 250);
+
+  Timer? _resting;
+  bool _late = false;
+
+  void changed() {
+    if (_resting != null) {
+      _late = true;
+      return;
+    }
+    _late = false;
+    _resting = Timer(every, () {
+      _resting = null;
+      if (_late) changed();
+    });
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _resting?.cancel();
+    super.dispose();
+  }
+}
+
 class Transfer {
   Transfer(AppEvent event)
     : number = event.number,
@@ -34,6 +62,9 @@ class Transfer {
   final String label;
   final int total;
   final int skipped;
+
+  /// Progress is told here only, since it needs no other part of the screen.
+  final moved = Paced();
 
   /// How the connection runs. Null while there is none.
   Link? link;
@@ -456,7 +487,10 @@ class AppState extends ChangeNotifier {
   }
 
   void clearFinished() {
-    _transfers.removeWhere((_, t) => !t.active);
+    _transfers.removeWhere((_, t) {
+      if (!t.active) t.moved.dispose();
+      return !t.active;
+    });
     notifyListeners();
   }
 
@@ -492,8 +526,14 @@ class AppState extends ChangeNotifier {
       case EventKind.started:
         // A resumed transfer keeps its place in the list.
         _transfers[event.number] = Transfer(event)..done = transfer?.done ?? 0;
+        transfer?.moved.dispose();
       case EventKind.progress:
+        final ran = transfer?.status == TransferStatus.running;
         transfer?.progress(event.bytes.toInt(), now());
+        if (ran) {
+          transfer?.moved.changed();
+          return;
+        }
       case EventKind.waiting:
         transfer?.interrupt(TransferStatus.waiting);
       case EventKind.paused:
@@ -556,6 +596,9 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _waiting?.cancel();
+    for (final transfer in _transfers.values) {
+      transfer.moved.dispose();
+    }
     _visible.dispose();
     unawaited(_events.cancel());
     reduceAnimations.dispose();
