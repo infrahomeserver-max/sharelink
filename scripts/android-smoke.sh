@@ -297,8 +297,19 @@ port=$(grep -oE '([0-9]+\.){3}[0-9]+:[0-9]+' <<< "$link" | sort -u | tail -n 1 |
 link="${link%/*}/10.0.2.2:$port"
 tap "Pair a device"
 expect "Nearby devices" "the pairing screen opens"
-tap "android.widget.EditText"
+# Android drops what is typed while no field has the focus. The field also moves when a nearby
+# device appears, so that a tap can miss it.
+field() { # field <attribute>: whether the link field has it now
+  screen=$(adb exec-out uiautomator dump /dev/tty 2>&1 || true)
+  grep -o '<node [^>]*android.widget.EditText[^>]*>' <<< "$screen" | grep -q "$1"
+}
+for _ in $(seq 5); do
+  tap "android.widget.EditText"
+  sleep 1
+  if field 'focused="true"'; then break; fi
+done
 adb shell input text "'$link'"
+expect "$link" "the link is typed in"
 if grep -q "mInputShown=true" <<< "$(adb shell dumpsys input_method)"; then adb shell input keyevent BACK; fi
 tap 'content-desc="Pair"'
 expect "laptop" "the app pairs with this computer"
