@@ -1,0 +1,41 @@
+# Does Sharelink still build for iOS? Only by hand: Actions, iOS, Run workflow.
+# Signs, uploads and publishes nothing, and nothing depends on it. See docs/IOS.md.
+name: iOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      FLUTTER_VERSION: 3.50.3
+      FLUTTER_COMMIT: 493b58a7f990b9f69491a0116208c713946ece77
+    steps:
+      # Pinned to a commit, since a tag can be moved. This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set the version
+        run: bash scripts/build-version.sh
+      - name: Compile the Rust core
+        run: bash scripts/ios-check.sh core
+      # Also after a failure above, to see all problems in one run.
+      - name: Install Flutter
+        if: ${{ !cancelled() }}
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+      - name: Build the app for the simulator
+        if: ${{ !cancelled() }}
+        run: bash scripts/ios-check.sh app
