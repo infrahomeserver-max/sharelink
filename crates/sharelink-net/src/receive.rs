@@ -1,6 +1,7 @@
 //! The receiving side of a transfer. Everything read here is untrusted.
 
 use crate::control::Control;
+use crate::limit::{Meter, Metered, Wait};
 use crate::{
     About, CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_PAUSED, CLOSE_REPLACED, Connection, EndpointId,
     Error, IN_FLIGHT, Node, OnProgress, Progress, Result, closed_with,
@@ -310,14 +311,16 @@ async fn receive_files(
     on_progress: &OnProgress,
 ) -> Result<()> {
     let last = files.last().map(|f| f.file_index);
+    let metered = Metered::new(conn);
+    let meter = &metered.1;
     for meta in files {
         let file_index = meta.file_index;
         // Files saved by an earlier attempt are not asked for.
         let known = matches!(saver.paths.get(file_index as usize), Some(Some(_)));
         let mut received = Ok(());
         if !known {
-            received = match receive_file(conn, control, root, meta, on_progress).await {
-                Ok(file) => saver.add(file_index, file).await,
+            received = match receive_file(conn, control, root, meta, on_progress, meter).await {
+                Ok(file) => meter.time(Wait::Files, saver.add(file_index, file)).await,
                 Err(e) => Err(e),
             };
         }
@@ -400,6 +403,7 @@ async fn receive_file(
     root: &Path,
     meta: FileMeta,
     on_progress: &OnProgress,
+    meter: &Arc<Meter>,
 ) -> Result<CheckedFile> {
     let root = root.to_path_buf();
     let opened = meta.clone();
@@ -437,7 +441,8 @@ async fn receive_file(
             return Err(suspend(part, e).await);
         }
 
-        let (stored, outcome) = receive_chunks(conn, part, &meta, wanted, on_progress).await?;
+        let (stored, outcome) =
+            receive_chunks(conn, part, &meta, wanted, on_progress, meter).await?;
         part = stored;
         let good = match outcome {
             Ok(good) => good,
@@ -471,6 +476,7 @@ async fn receive_chunks(
     meta: &FileMeta,
     wanted: u64,
     on_progress: &OnProgress,
+    meter: &Arc<Meter>,
 ) -> Result<(PartialFile, Result<u64>)> {
     let layout = meta.layout;
     let file_index = meta.file_index;
@@ -480,21 +486,28 @@ async fn receive_chunks(
     let on_progress = on_progress.clone();
 
     let (tx, mut rx) = mpsc::channel::<(ChunkHeader, Vec<u8>)>(2);
+    let meter = meter.clone();
     let writer = spawn_blocking(move || {
         let mut good = 0;
-        while let Some((header, data)) = rx.blocking_recv() {
-            match part.write_chunk(header.chunk_index, &header.hash, &data) {
+        while let Some((header, data)) =
+            meter.time_blocking(Wait::NetworkOrOther, || rx.blocking_recv())
+        {
+            let stored = meter.time_blocking(Wait::Files, || {
+                part.write_chunk(header.chunk_index, &header.hash, &data)?;
+                done = (done + data.len() as u64).min(layout.size());
+                on_progress(Progress {
+                    file_index,
+                    file_done: done,
+                    file_size: layout.size(),
+                });
+                Ok(())
+            });
+            match stored {
                 Ok(()) => good += 1,
                 // Still missing, so it is asked for again.
-                Err(sharelink_transfer::Error::HashMismatch) => continue,
+                Err(sharelink_transfer::Error::HashMismatch) => {}
                 Err(e) => return (part, Err(Error::from(e))),
             }
-            done = (done + data.len() as u64).min(layout.size());
-            on_progress(Progress {
-                file_index,
-                file_done: done,
-                file_size: layout.size(),
-            });
         }
         (part, Ok(good))
     });

@@ -1,8 +1,8 @@
 //! Transfers between two nodes over real, encrypted local connections.
 
 use sharelink_net::{
-    About, Connection, Error, Inbound, IncomingOffer, Node, OnProgress, Platform, SecretKey,
-    SourceFile, answers_at, receive, send,
+    About, Connection, Error, Inbound, IncomingOffer, Limit, Node, OnProgress, Platform, SecretKey,
+    SourceFile, answers_at, receive, send, watch_link,
 };
 use sharelink_proto::{
     Accept, Body, ChunkHeader, FileDone, FileEnd, FileEntry, Hello, ManifestPart, Offer, Want,
@@ -14,6 +14,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 const MIB: usize = 1 << 20;
 
@@ -103,6 +104,35 @@ async fn yes(_: IncomingOffer) -> bool {
 
 fn quiet() -> OnProgress {
     Arc::new(|_| {})
+}
+
+/// A receiver whose disk is slow must be named as the reason, not the network.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_receiver_is_seen_as_the_limit() {
+    let (src, dst) = (TempDir::new(), TempDir::new());
+    let (a, b) = (node().await, node().await);
+    let files = [src.file("big", 200 * MIB).0];
+    let (out, inc) = link(&a, &b).await;
+    // Called after each chunk by the task that writes to the disk.
+    let slow: OnProgress = Arc::new(|_| std::thread::sleep(Duration::from_millis(20)));
+    let (at_sender, at_receiver) = (Mutex::new(Vec::new()), Mutex::new(Vec::new()));
+    let transfer = async {
+        let (sent, got) = tokio::join!(
+            send(&out, &a, &files, |_| {}, quiet()),
+            receive(&inc, &b, &dst.0, yes, slow)
+        );
+        sent.unwrap();
+        got.unwrap();
+    };
+    tokio::select! {
+        () = transfer => {}
+        never = watch_link(&out, |l| at_sender.lock().unwrap().push(l.limit)) => match never {},
+        never = watch_link(&inc, |l| at_receiver.lock().unwrap().push(l.limit)) => match never {},
+    }
+    let (at_sender, at_receiver) = (at_sender.into_inner(), at_receiver.into_inner());
+    let (at_sender, at_receiver) = (at_sender.unwrap(), at_receiver.unwrap());
+    assert!(at_sender.contains(&Limit::OtherDevice), "{at_sender:?}");
+    assert!(at_receiver.contains(&Limit::ThisDevice), "{at_receiver:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

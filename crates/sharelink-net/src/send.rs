@@ -1,6 +1,7 @@
 //! The sending side of a transfer.
 
 use crate::control::Control;
+use crate::limit::{Meter, Metered, Wait};
 use crate::{
     About, CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_NOT_PAIRED, CLOSE_PAUSED, CLOSE_REPLACED,
     Connection, EndpointId, Error, IN_FLIGHT, Node, OnProgress, Progress, Result,
@@ -12,6 +13,7 @@ use std::fmt::Display;
 use std::fs::{File, Metadata};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tokio::task::{JoinSet, spawn_blocking};
@@ -249,8 +251,10 @@ async fn send_inner(
         Body::Reject(reason) => return Err(Error::Rejected(reason.text)),
         _ => return Err(Error::Protocol("expected an answer to the offer")),
     }
+    let metered = Metered::new(conn);
     for (i, file) in files.iter().enumerate() {
-        send_file(conn, &mut control, id, i as u32, file, &on_progress).await?;
+        let meter = &metered.1;
+        send_file(conn, &mut control, id, i as u32, file, &on_progress, meter).await?;
     }
     Ok(())
 }
@@ -262,6 +266,7 @@ async fn send_file(
     file_index: u32,
     source: &SourceFile,
     on_progress: &OnProgress,
+    meter: &Arc<Meter>,
 ) -> Result<()> {
     let layout = Layout::for_size(source.size);
     let mut file = File::open(&source.path)?;
@@ -290,12 +295,12 @@ async fn send_file(
         let reader = spawn_blocking(move || read_chunks(file, layout, &want.ranges, hashes, &tx));
 
         let mut streams = JoinSet::new();
-        while let Some((chunk_index, hash, data)) = rx.recv().await {
+        while let Some((chunk_index, hash, data)) = meter.time(Wait::Files, rx.recv()).await {
             if streams.len() >= IN_FLIGHT {
-                done += joined(streams.join_next().await)?;
+                done += joined(meter.time(Wait::Network, streams.join_next()).await)?;
                 report(on_progress, file_index, done, source.size);
             }
-            let conn = conn.clone();
+            let (conn, meter) = (conn.clone(), meter.clone());
             let header = ChunkHeader {
                 transfer_id,
                 file_index,
@@ -305,7 +310,9 @@ async fn send_file(
             };
             streams.spawn(async move {
                 let len = data.len() as u64;
-                let mut stream = conn.open_uni().await.map_err(Error::connection)?;
+                // Waits only if the other device has not taken in earlier chunks.
+                let opened = meter.time(Wait::Other, conn.open_uni()).await;
+                let mut stream = opened.map_err(Error::connection)?;
                 stream
                     .write_all(&header.encode())
                     .await
@@ -319,7 +326,7 @@ async fn send_file(
             });
         }
         while !streams.is_empty() {
-            done += joined(streams.join_next().await)?;
+            done += joined(meter.time(Wait::Network, streams.join_next()).await)?;
             report(on_progress, file_index, done, source.size);
         }
 

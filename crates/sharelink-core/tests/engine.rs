@@ -362,6 +362,15 @@ async fn both_sides_know_how_a_transfer_is_connected() {
         assert_eq!(number, transfer);
         let ports: Vec<_> = peer.iter().map(SocketAddr::port).collect();
         assert!(ports.contains(&link.address.port()), "{link:?}");
+        assert!(link.shortest <= link.report.round_trip, "{link:?}");
+        // Not known at the first look, which has nothing to compare with.
+        let measured = |e: &Event| match e {
+            Event::Link { link, .. } => link.speed.filter(|speed| *speed > 0),
+            _ => None,
+        };
+        if measured(&Event::Link { transfer, link }).is_none() {
+            device.wait(measured).await;
+        }
     }
 }
 

@@ -1808,16 +1808,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Limit dco_decode_limit(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return Limit.values[raw as int];
+  }
+
+  @protected
   Link dco_decode_link(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return Link(
       medium: dco_decode_medium(arr[0]),
       address: dco_decode_String(arr[1]),
       roundTripMs: dco_decode_f_64(arr[2]),
-      lostPercent: dco_decode_f_64(arr[3]),
+      shortestRoundTripMs: dco_decode_f_64(arr[3]),
+      lostPercent: dco_decode_f_64(arr[4]),
+      bytesPerSecond: dco_decode_i_64(arr[5]),
+      limit: dco_decode_limit(arr[6]),
     );
   }
 
@@ -2240,17 +2249,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Limit sse_decode_limit(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return Limit.values[inner];
+  }
+
+  @protected
   Link sse_decode_link(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_medium = sse_decode_medium(deserializer);
     var var_address = sse_decode_String(deserializer);
     var var_roundTripMs = sse_decode_f_64(deserializer);
+    var var_shortestRoundTripMs = sse_decode_f_64(deserializer);
     var var_lostPercent = sse_decode_f_64(deserializer);
+    var var_bytesPerSecond = sse_decode_i_64(deserializer);
+    var var_limit = sse_decode_limit(deserializer);
     return Link(
       medium: var_medium,
       address: var_address,
       roundTripMs: var_roundTripMs,
+      shortestRoundTripMs: var_shortestRoundTripMs,
       lostPercent: var_lostPercent,
+      bytesPerSecond: var_bytesPerSecond,
+      limit: var_limit,
     );
   }
 
@@ -2709,12 +2731,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_limit(Limit self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_link(Link self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_medium(self.medium, serializer);
     sse_encode_String(self.address, serializer);
     sse_encode_f_64(self.roundTripMs, serializer);
+    sse_encode_f_64(self.shortestRoundTripMs, serializer);
     sse_encode_f_64(self.lostPercent, serializer);
+    sse_encode_i_64(self.bytesPerSecond, serializer);
+    sse_encode_limit(self.limit, serializer);
   }
 
   @protected

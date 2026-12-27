@@ -38,6 +38,9 @@ class Transfer {
   /// How the connection runs. Null while there is none.
   Link? link;
 
+  /// The latest one, also after it has ended. For Diagnostics.
+  Link? lastLink;
+
   /// Where the first received file was saved. Empty if there is none.
   String savedAt = '';
   int done = 0;
@@ -468,7 +471,10 @@ class AppState extends ChangeNotifier {
       case EventKind.link:
         // It can still arrive just after the transfer has stopped.
         if (transfer?.status == TransferStatus.running) {
-          transfer?.link = event.links.firstOrNull;
+          final link = event.links.firstOrNull;
+          transfer
+            ?..link = link
+            ..lastLink = link;
         }
       case EventKind.pairQuestion || EventKind.offerQuestion:
         questions.add(event);

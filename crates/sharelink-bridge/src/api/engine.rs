@@ -143,8 +143,23 @@ pub struct Link {
     /// Empty if there is no connection yet.
     pub address: String,
     pub round_trip_ms: f64,
+    /// The shortest one seen on this connection.
+    pub shortest_round_trip_ms: f64,
     /// Counts only what this device sent.
     pub lost_percent: f64,
+    /// 0 if not known yet.
+    pub bytes_per_second: i64,
+    pub limit: Limit,
+}
+
+/// What holds a transfer up, seen from this device.
+pub enum Limit {
+    ThisDevice,
+    OtherDevice,
+    Network,
+    /// A receiver cannot tell these two apart.
+    NetworkOrOther,
+    Unclear,
 }
 
 pub enum EventKind {
@@ -545,6 +560,16 @@ fn medium(medium: sharelink_net::Medium) -> Medium {
     }
 }
 
+fn limit(limit: sharelink_net::Limit) -> Limit {
+    match limit {
+        sharelink_net::Limit::ThisDevice => Limit::ThisDevice,
+        sharelink_net::Limit::OtherDevice => Limit::OtherDevice,
+        sharelink_net::Limit::Network => Limit::Network,
+        sharelink_net::Limit::NetworkOrOther => Limit::NetworkOrOther,
+        sharelink_net::Limit::Unclear => Limit::Unclear,
+    }
+}
+
 /// Sizes fit: the core refuses files larger than a signed 64-bit number.
 fn convert(event: Event) -> AppEvent {
     let mut out = AppEvent {
@@ -635,7 +660,10 @@ fn convert(event: Event) -> AppEvent {
                     medium: medium(by),
                     address: String::new(),
                     round_trip_ms: 0.0,
+                    shortest_round_trip_ms: 0.0,
                     lost_percent: 0.0,
+                    bytes_per_second: 0,
+                    limit: Limit::Unclear,
                 });
             }
             EventKind::Reachable
@@ -646,7 +674,10 @@ fn convert(event: Event) -> AppEvent {
                 medium: medium(link.medium),
                 address: link.address.ip().to_string(),
                 round_trip_ms: link.report.round_trip.as_secs_f64() * 1e3,
+                shortest_round_trip_ms: link.shortest.as_secs_f64() * 1e3,
                 lost_percent: link.report.lost_percent(),
+                bytes_per_second: i64::try_from(link.speed.unwrap_or(0)).unwrap_or(i64::MAX),
+                limit: limit(link.limit),
             });
             EventKind::Link
         }

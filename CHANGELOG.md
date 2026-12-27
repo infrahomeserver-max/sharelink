@@ -5,6 +5,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 ## Unreleased
 
 - Sending no longer mistakes the short Wi-Fi pauses of a phone that saves power for a full network, which could make transfers very slow. The device that sends needs this version.
+- Diagnostics shows for each transfer the connection type, speed and delay, and whether this device, the other one or the network holds it up.
 
 ## 0.1.4 (2026-12-26)
 

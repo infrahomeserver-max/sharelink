@@ -44,13 +44,51 @@ String _when(BuildContext context, DateTime time, DateTime now) {
   return 'at $clock';
 }
 
+String _ms(double ms) => '${ms.toStringAsFixed(ms < 10 ? 1 : 0)} ms';
+
+/// How a transfer runs and what holds it up, for Diagnostics. Only this
+/// device's side is known, so it says so.
+String measurementsOf(Link link, {required bool incoming}) {
+  final speed = link.bytesPerSecond.toInt();
+  final limit = switch (link.limit) {
+    _ when speed == 0 => 'Not measured yet',
+    Limit.thisDevice =>
+      'Limited by this device: its storage or processor is too slow',
+    Limit.otherDevice =>
+      'Limited by the other device: it does not take in files faster',
+    Limit.network => 'Limited by the network',
+    Limit.networkOrOther =>
+      'Limited by the network or the other device. The other device can tell '
+          'which',
+    Limit.unclear => 'No clear limit',
+  };
+  // Packets wait somewhere, although few are lost.
+  final sleepy =
+      link.medium != Medium.cable &&
+      link.roundTripMs > 100 &&
+      link.roundTripMs > 10 * link.shortestRoundTripMs &&
+      link.lostPercent < 1;
+  return [
+    '${_mediumName(link.medium) ?? 'Unknown connection'} on this device',
+    if (speed > 0) '${formatBytes(speed)}/s on the network',
+    'Delay ${_ms(link.roundTripMs)}, at best ${_ms(link.shortestRoundTripMs)}',
+    // A receiver cannot know how much of what was sent to it got lost.
+    if (!incoming) '${link.lostPercent.toStringAsFixed(1)}% lost',
+    limit,
+    if (sleepy)
+      'The delay is far longer than it could be. The Wi-Fi of a phone may be '
+          'sleeping between packets, or the network is overloaded. Try with '
+          'the screen of the phone on.',
+  ].join('\n');
+}
+
 /// For example "via Wi-Fi · 4 ms · 0.1% lost". Null without a connection.
 String? connectionOf(Transfer transfer) {
   final link = transfer.link;
   if (link == null) return null;
   return [
     'via ${_mediumName(link.medium) ?? 'local network'}',
-    '${link.roundTripMs.toStringAsFixed(link.roundTripMs < 10 ? 1 : 0)} ms',
+    _ms(link.roundTripMs),
     // A receiver cannot know how much of what was sent to it got lost.
     if (!transfer.incoming) '${link.lostPercent.toStringAsFixed(1)}% lost',
   ].join(' · ');

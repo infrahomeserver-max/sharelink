@@ -3,6 +3,7 @@
 mod about;
 mod control;
 mod discovery;
+mod limit;
 mod link;
 mod pace;
 mod pair;
@@ -17,6 +18,7 @@ pub use iroh::endpoint::Connection;
 /// a key exchange that is safe from quantum computers.
 pub use iroh::tls::default_provider as encryption;
 pub use iroh::{EndpointId, SecretKey};
+pub use limit::Limit;
 pub use link::{Link, Medium, watch_link};
 pub use pair::{
     Invite, Names, OpenInvite, PairRequest, PairedDevice, answer_pairing, pair_by_code,

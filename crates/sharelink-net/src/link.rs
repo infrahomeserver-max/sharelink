@@ -2,6 +2,7 @@
 //!
 //! Only this device's side is known. The other one may use something else.
 
+use crate::limit::{Limit, LimitWatch};
 use crate::send::NetworkReport;
 use iroh::TransportAddr;
 use iroh::endpoint::{Connection, LocalTransportAddr};
@@ -36,6 +37,14 @@ pub struct Link {
     pub address: SocketAddr,
     /// Its loss counts only what this device sent.
     pub report: NetworkReport,
+    /// The shortest round trip seen. If the current one is much longer, packets
+    /// wait somewhere, or a radio sleeps.
+    pub shortest: Duration,
+    /// Bytes per second since the last look, in the direction with more. Counts
+    /// whole packets, also repeated ones. None at the first look.
+    pub speed: Option<u64>,
+    /// Seen from this device.
+    pub limit: Limit,
 }
 
 /// This device's addresses, each with the length of its network part.
@@ -140,6 +149,9 @@ pub async fn watch_link(conn: &Connection, mut on_look: impl FnMut(Link)) -> Inf
     let mut known: Option<(IpAddr, Medium)> = None;
     let mut look = interval(LOOK_EVERY);
     look.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut shortest = Duration::MAX;
+    let mut waits = LimitWatch::default();
+    let mut before: Option<(Instant, [u64; 2])> = None;
     loop {
         look.tick().await;
         let Some((address, local)) = path(conn) else {
@@ -154,10 +166,27 @@ pub async fn watch_link(conn: &Connection, mut on_look: impl FnMut(Link)) -> Inf
                 medium
             }
         };
+        let report = NetworkReport::new(conn);
+        shortest = shortest.min(report.round_trip);
+        let stats = conn.stats();
+        let (now, bytes) = (Instant::now(), [stats.udp_tx.bytes, stats.udp_rx.bytes]);
+        let (speed, limit) = match before.replace((now, bytes)) {
+            Some((then, old)) => {
+                let passed = now - then;
+                let moved = bytes.iter().zip(old).map(|(b, old)| b.saturating_sub(old));
+                let most = moved.max().unwrap_or(0) as f64;
+                let speed = (most / passed.as_secs_f64().max(1e-3)) as u64;
+                (Some(speed), waits.look(conn, passed))
+            }
+            None => (None, Limit::Unclear),
+        };
         on_look(Link {
             medium,
             address,
-            report: NetworkReport::new(conn),
+            report,
+            shortest,
+            speed,
+            limit,
         });
     }
 }

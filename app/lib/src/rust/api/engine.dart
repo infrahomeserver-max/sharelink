@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `convert`, `device`, `medium`, `open_store`, `parse`, `seconds`, `start_with`, `system`, `updates`
+// These functions are ignored because they are not marked as `pub`: `convert`, `device`, `limit`, `medium`, `open_store`, `parse`, `seconds`, `start_with`, `system`, `updates`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AppEngine>>
@@ -462,6 +462,17 @@ class LastSeen {
           time == other.time;
 }
 
+/// What holds a transfer up, seen from this device.
+enum Limit {
+  thisDevice,
+  otherDevice,
+  network,
+
+  /// A receiver cannot tell these two apart.
+  networkOrOther,
+  unclear,
+}
+
 /// How another device is reached. Only for the screen: the address must not be
 /// logged.
 class Link {
@@ -471,14 +482,24 @@ class Link {
   final String address;
   final double roundTripMs;
 
+  /// The shortest one seen on this connection.
+  final double shortestRoundTripMs;
+
   /// Counts only what this device sent.
   final double lostPercent;
+
+  /// 0 if not known yet.
+  final PlatformInt64 bytesPerSecond;
+  final Limit limit;
 
   const Link({
     required this.medium,
     required this.address,
     required this.roundTripMs,
+    required this.shortestRoundTripMs,
     required this.lostPercent,
+    required this.bytesPerSecond,
+    required this.limit,
   });
 
   @override
@@ -486,7 +507,10 @@ class Link {
       medium.hashCode ^
       address.hashCode ^
       roundTripMs.hashCode ^
-      lostPercent.hashCode;
+      shortestRoundTripMs.hashCode ^
+      lostPercent.hashCode ^
+      bytesPerSecond.hashCode ^
+      limit.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -496,7 +520,10 @@ class Link {
           medium == other.medium &&
           address == other.address &&
           roundTripMs == other.roundTripMs &&
-          lostPercent == other.lostPercent;
+          shortestRoundTripMs == other.shortestRoundTripMs &&
+          lostPercent == other.lostPercent &&
+          bytesPerSecond == other.bytesPerSecond &&
+          limit == other.limit;
 }
 
 /// What this device uses to reach another one.

@@ -294,11 +294,20 @@ AppEvent event(
 );
 
 /// Without an address, for a device that is only seen.
-Link link(Medium medium, {String address = ''}) => Link(
+Link link(
+  Medium medium, {
+  String address = '',
+  double roundTripMs = 4.25,
+  int bytesPerSecond = 0,
+  Limit limit = Limit.unclear,
+}) => Link(
   medium: medium,
   address: address,
-  roundTripMs: 4.25,
+  roundTripMs: roundTripMs,
+  shortestRoundTripMs: 4.25,
   lostPercent: 0.13,
+  bytesPerSecond: bytesPerSecond,
+  limit: limit,
 );
 
 const phone = Device(id: 'id1', name: 'Phone');
@@ -1344,6 +1353,62 @@ void main() {
     expect(find.text('Not yet'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Phone'), 100);
     expect(find.text('Phone'), findsOneWidget);
+  });
+
+  testWidgets('says what holds a transfer up', (tester) async {
+    final engine = await open(tester);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Diagnostics'));
+    await tester.tap(find.text('Diagnostics'));
+    await tester.pumpAndSettle();
+    expect(find.text('Transfers'), findsNothing);
+
+    await emit(
+      tester,
+      engine,
+      event(
+        EventKind.started,
+        number: 1,
+        peer: 'Phone',
+        text: 'film.mkv',
+        items: ['id1'],
+        bytes: 100,
+      ),
+    );
+    Future<void> runs(Link link) =>
+        emit(tester, engine, event(EventKind.link, number: 1, links: [link]));
+
+    await runs(link(Medium.wifi));
+    expect(find.text('film.mkv'), findsOneWidget);
+    expect(find.textContaining('Wi-Fi on this device'), findsOneWidget);
+    expect(find.textContaining('Not measured yet'), findsOneWidget);
+    expect(find.textContaining('may be sleeping'), findsNothing);
+
+    const mb = 1300000;
+    await runs(
+      link(
+        Medium.wifi,
+        roundTripMs: 554,
+        bytesPerSecond: mb,
+        limit: Limit.network,
+      ),
+    );
+    expect(find.textContaining('1.3 MB/s'), findsOneWidget);
+    expect(find.textContaining('554 ms, at best 4.3 ms'), findsOneWidget);
+    expect(find.textContaining('Limited by the network'), findsOneWidget);
+    expect(find.textContaining('may be sleeping'), findsOneWidget);
+
+    for (final (limit, text) in [
+      (Limit.thisDevice, 'Limited by this device'),
+      (Limit.otherDevice, 'Limited by the other device'),
+      (Limit.networkOrOther, 'Limited by the network or the other device'),
+      (Limit.unclear, 'No clear limit'),
+    ]) {
+      await runs(link(Medium.cable, bytesPerSecond: mb, limit: limit));
+      expect(find.textContaining(text), findsOneWidget);
+      expect(find.textContaining('may be sleeping'), findsNothing);
+    }
   });
 
   testWidgets('says which side does not hear the other', (tester) async {

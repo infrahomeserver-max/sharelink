@@ -113,6 +113,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LastSeen dco_decode_last_seen(dynamic raw);
 
   @protected
+  Limit dco_decode_limit(dynamic raw);
+
+  @protected
   Link dco_decode_link(dynamic raw);
 
   @protected
@@ -265,6 +268,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LastSeen sse_decode_last_seen(SseDeserializer deserializer);
+
+  @protected
+  Limit sse_decode_limit(SseDeserializer deserializer);
 
   @protected
   Link sse_decode_link(SseDeserializer deserializer);
@@ -444,6 +450,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_last_seen(LastSeen self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_limit(Limit self, SseSerializer serializer);
 
   @protected
   void sse_encode_link(Link self, SseSerializer serializer);

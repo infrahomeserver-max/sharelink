@@ -2359,18 +2359,39 @@ impl SseDecode for crate::api::engine::LastSeen {
     }
 }
 
+impl SseDecode for crate::api::engine::Limit {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::engine::Limit::ThisDevice,
+            1 => crate::api::engine::Limit::OtherDevice,
+            2 => crate::api::engine::Limit::Network,
+            3 => crate::api::engine::Limit::NetworkOrOther,
+            4 => crate::api::engine::Limit::Unclear,
+            _ => unreachable!("Invalid variant for Limit: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::engine::Link {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_medium = <crate::api::engine::Medium>::sse_decode(deserializer);
         let mut var_address = <String>::sse_decode(deserializer);
         let mut var_roundTripMs = <f64>::sse_decode(deserializer);
+        let mut var_shortestRoundTripMs = <f64>::sse_decode(deserializer);
         let mut var_lostPercent = <f64>::sse_decode(deserializer);
+        let mut var_bytesPerSecond = <i64>::sse_decode(deserializer);
+        let mut var_limit = <crate::api::engine::Limit>::sse_decode(deserializer);
         return crate::api::engine::Link {
             medium: var_medium,
             address: var_address,
             round_trip_ms: var_roundTripMs,
+            shortest_round_trip_ms: var_shortestRoundTripMs,
             lost_percent: var_lostPercent,
+            bytes_per_second: var_bytesPerSecond,
+            limit: var_limit,
         };
     }
 }
@@ -2951,13 +2972,35 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::LastSeen>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::engine::Limit {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::ThisDevice => 0.into_dart(),
+            Self::OtherDevice => 1.into_dart(),
+            Self::Network => 2.into_dart(),
+            Self::NetworkOrOther => 3.into_dart(),
+            Self::Unclear => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::engine::Limit {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::Limit> for crate::api::engine::Limit {
+    fn into_into_dart(self) -> crate::api::engine::Limit {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::engine::Link {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.medium.into_into_dart().into_dart(),
             self.address.into_into_dart().into_dart(),
             self.round_trip_ms.into_into_dart().into_dart(),
+            self.shortest_round_trip_ms.into_into_dart().into_dart(),
             self.lost_percent.into_into_dart().into_dart(),
+            self.bytes_per_second.into_into_dart().into_dart(),
+            self.limit.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3302,13 +3345,35 @@ impl SseEncode for crate::api::engine::LastSeen {
     }
 }
 
+impl SseEncode for crate::api::engine::Limit {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::engine::Limit::ThisDevice => 0,
+                crate::api::engine::Limit::OtherDevice => 1,
+                crate::api::engine::Limit::Network => 2,
+                crate::api::engine::Limit::NetworkOrOther => 3,
+                crate::api::engine::Limit::Unclear => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::engine::Link {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::engine::Medium>::sse_encode(self.medium, serializer);
         <String>::sse_encode(self.address, serializer);
         <f64>::sse_encode(self.round_trip_ms, serializer);
+        <f64>::sse_encode(self.shortest_round_trip_ms, serializer);
         <f64>::sse_encode(self.lost_percent, serializer);
+        <i64>::sse_encode(self.bytes_per_second, serializer);
+        <crate::api::engine::Limit>::sse_encode(self.limit, serializer);
     }
 }
 

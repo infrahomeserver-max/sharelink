@@ -80,7 +80,20 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
 
   List<Widget> _details(Diagnostics found) {
     final state = widget.state;
+    final measured = [
+      for (final transfer in state.transfers)
+        if (transfer.lastLink case final link?) (transfer, link),
+    ];
     return [
+      if (measured.isNotEmpty) const _Title('Transfers'),
+      for (final (transfer, link) in measured)
+        _Line(
+          transfer.label,
+          [
+            if (transfer.link == null) 'Before it stopped:',
+            measurementsOf(link, incoming: transfer.incoming),
+          ].join('\n'),
+        ),
       if (found.problem.isNotEmpty)
         _Line('Searching does not work', found.problem, bad: true),
       const _Title('Network interfaces'),
