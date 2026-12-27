@@ -393,8 +393,14 @@ echo "PASS  no notification is left over"
 sharp on
 adb shell input keyevent HOME
 sleep 3
-adb shell input swipe 540 1800 540 400 300
-sleep 3
+# The first swipe opens the list, and the others scroll it. The launcher can miss one while it adapts
+# to the new size of the screen.
+for _ in $(seq 6); do
+  adb shell input swipe 540 1300 540 400 300
+  sleep 3
+  screen=$(adb exec-out uiautomator dump /dev/tty 2>&1 || true)
+  if grep -q "Sharelink" <<< "$screen"; then break; fi
+done
 expect "Sharelink" "the app is in the list of apps"
 picture icon
 sharp off
