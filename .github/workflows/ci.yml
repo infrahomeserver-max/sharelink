@@ -414,6 +414,9 @@ jobs:
       - name: Start the app on Linux
         if: matrix.name == 'linux'
         run: bash ../scripts/desktop-smoke.sh xvfb-run -a sharelink-app/sharelink_app
+      - name: Measure the idle app on Linux
+        if: matrix.name == 'linux'
+        run: xvfb-run -a bash ../scripts/idle.sh linux sharelink-app/sharelink_app
       - name: Start the app on Windows
         if: matrix.name == 'windows'
         run: bash ../scripts/desktop-smoke.sh sharelink-app/sharelink_app.exe

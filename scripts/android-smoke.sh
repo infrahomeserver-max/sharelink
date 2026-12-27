@@ -255,6 +255,10 @@ until ! camera_on; do
 done
 echo "PASS  the camera is off afterwards, seen after $((($(date +%s%N) - left) / 1000000)) ms"
 
+# What the open app needs while nothing happens. Needs root, which the emulator has by now.
+adb shell pm clear "$APP" > /dev/null
+bash "$(dirname "$0")/idle.sh" android "$APP"
+
 # Notifications, with files from this computer. The emulator hides the app behind its own network, so
 # the app gets its fixed port, and the emulator passes that on.
 LAPTOP="$RUNNER_TEMP/laptop"
