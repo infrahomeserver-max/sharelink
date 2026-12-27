@@ -16,6 +16,20 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+// The icon is next to the program, in the data folder. Wayland ignores it, and
+// uses the one of the menu entry that install.sh writes.
+static void set_icon(GtkWindow* window) {
+  g_autofree gchar* program = g_file_read_link("/proc/self/exe", nullptr);
+  if (program == nullptr) return;
+  g_autofree gchar* folder = g_path_get_dirname(program);
+  g_autofree gchar* icon =
+      g_build_filename(folder, "data", "sharelink.png", nullptr);
+  g_autoptr(GError) error = nullptr;
+  if (!gtk_window_set_icon_from_file(window, icon, &error)) {
+    g_warning("No window icon: %s", error->message);
+  }
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -34,6 +48,7 @@ static void my_application_activate(GApplication* application) {
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
   gtk_window_set_title(window, "Sharelink");
+  set_icon(window);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(

@@ -1,4 +1,4 @@
-# Sharelink
+# <img src="app/linux/runner/resources/sharelink.png" alt="" width="64" align="center"> Sharelink
 
 **Send files directly between your own devices over your local network, end-to-end encrypted.** No account, no cloud, and no server in between.
 

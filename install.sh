@@ -135,6 +135,8 @@ Type=Application
 Name=Sharelink
 Comment=Send files between your devices
 Exec="$folder/$name/sharelink_app"
+Icon=$folder/$name/data/sharelink.png
+StartupWMClass=dev.sharelink.sharelink_app
 Categories=Network;FileTransfer;
 EOF
     echo "Start Sharelink from the application menu, or with: $folder/$name/sharelink_app"

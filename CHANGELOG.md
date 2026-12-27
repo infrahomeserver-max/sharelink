@@ -6,6 +6,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 - Sending no longer mistakes the short Wi-Fi pauses of a phone that saves power for a full network, which could make transfers very slow. The device that sends needs this version.
 - Diagnostics shows for each transfer the connection type, speed and delay, and whether this device, the other one or the network holds it up.
+- Sharelink has its own icon on every system, also as a themed icon on Android 13 and newer. On Linux, run the install command again to get it in the application menu.
 - After pairing a device again, for example because it was installed anew, Sharelink offers to replace its old entry. It never does so by itself.
 - Each device shows a short ID, which tells devices with the same name apart, and "Remove all offline devices" is in the menu of a device.
 - Devices nearby are at the top of the list, then the others, with the one seen last first. The list never moves while you touch it or have a menu open.

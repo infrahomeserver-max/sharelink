@@ -102,6 +102,21 @@ explain() {
   echo
 }
 
+# Puts a screenshot into the log, for scripts/ci-pictures.sh. In short lines, which logs keep whole.
+picture() { # picture <name>
+  adb exec-out screencap -p | base64 -w 1000 | while read -r line; do echo "PICTURE $1 $line"; done
+}
+sharp() { # sharp <on|off>: a screen like a real phone's, on which icons can be judged
+  if [ "$1" = on ]; then
+    adb shell wm size 1080x2160
+    adb shell wm density 420
+  else
+    adb shell wm size reset
+    adb shell wm density reset
+  fi
+  sleep 5
+}
+
 # How long each step of the start took, from the app's own log.
 steps() { adb logcat -d -s flutter:I | grep -o 'Sharelink start .*' || echo "no steps in the log"; }
 
@@ -238,3 +253,13 @@ until ! camera_on; do
   sleep 0.1
 done
 echo "PASS  the camera is off afterwards, seen after $((($(date +%s%N) - left) / 1000000)) ms"
+
+# The icon among the other apps.
+sharp on
+adb shell input keyevent HOME
+sleep 3
+adb shell input swipe 540 1800 540 400 300
+sleep 3
+expect "Sharelink" "the app is in the list of apps"
+picture icon
+sharp off

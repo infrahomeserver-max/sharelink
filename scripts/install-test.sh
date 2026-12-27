@@ -100,6 +100,8 @@ releases v0.1.1
 works "the app installs on Linux" linux "Linux x86_64"
 has "in the right place" linux/.local/opt/sharelink-app/sharelink_app "app v0.1.1"
 has "with a menu entry" linux/.local/share/applications/sharelink.desktop "Exec=\"$WORK/linux/.local/opt/sharelink-app/sharelink_app\""
+has "with its icon" linux/.local/share/applications/sharelink.desktop "^Icon=$WORK/linux/.local/opt/sharelink-app/data/sharelink.png\$"
+has "which the window finds" linux/.local/share/applications/sharelink.desktop "^StartupWMClass=dev.sharelink.sharelink_app\$"
 releases v0.1.2 v0.1.1
 works "it updates" linux "Linux x86_64"
 has "to the newest version" linux/.local/opt/sharelink-app/sharelink_app "app v0.1.2"
