@@ -28,7 +28,7 @@ Install Sharelink on **both** devices. On Linux, macOS and Windows, one command 
 
 **Android**: open this link on the phone, then follow the [Android steps](#android):
 
-**[Download the APK (v0.1.0-test2)](https://github.com/infrahomeserver-max/sharelink/releases/download/v0.1.0-test2/sharelink-android.apk)**. Newer versions, if any, are on the [Releases](https://github.com/infrahomeserver-max/sharelink/releases) page.
+**[Download the newest APK](https://github.com/infrahomeserver-max/sharelink/releases/latest/download/sharelink-android.apk)** (about 34 MB). If the download is slow or stops, see [below](#if-the-apk-download-is-slow-or-stops). All versions are on the [Releases](https://github.com/infrahomeserver-max/sharelink/releases) page.
 
 **Linux and macOS**, in a terminal:
 
@@ -174,7 +174,7 @@ If Safari has already unpacked the zip, drag `sharelink_app` from Downloads to A
 
 Needs Android 10 or later on a 64-bit ARM phone.
 
-1. On the phone, [download `sharelink-android.apk`](https://github.com/infrahomeserver-max/sharelink/releases/download/v0.1.0-test2/sharelink-android.apk), or copy it there.
+1. On the phone, [download `sharelink-android.apk`](https://github.com/infrahomeserver-max/sharelink/releases/latest/download/sharelink-android.apk), or copy it there.
 2. Open it from the Files app or the browser's downloads.
 3. The first time, Android says that this source may not install apps. Tap **Settings**, allow it, and go back.
 4. Tap **Install**. If Play Protect warns about an unknown app, choose to install it anyway.
@@ -183,6 +183,34 @@ Needs Android 10 or later on a 64-bit ARM phone.
 Afterwards, you can turn the permission from step 3 off again.
 
 With a computer and USB debugging, `adb install sharelink-android.apk` does the same.
+
+#### If the APK download is slow or stops
+
+The APK is about 34 MB. Downloads from GitHub can be slow, and can be cut off. A file that is too small does not install: Android then says that there is a problem with the package.
+
+- **In a browser:** open the list of downloads and choose **Resume** or **Retry**. If that fails, delete the file and download it again.
+- **With a computer:** this continues where it stopped. Repeat it until it is complete, then copy the file to the phone.
+
+  ```bash
+  curl -fL -C - -O https://github.com/infrahomeserver-max/sharelink/releases/latest/download/sharelink-android.apk
+  ```
+
+- **Check the size:** compare it with the size shown beside the file on the [Releases](https://github.com/infrahomeserver-max/sharelink/releases) page.
+- **Check the checksum**, which also finds a damaged file of the right size. Download `SHA256SUMS` from the same release into the same folder. This must say `OK`:
+
+  ```bash
+  sha256sum --ignore-missing -c SHA256SUMS
+  ```
+
+#### Install over an existing app
+
+Install the new APK over the old app, without uninstalling it. Every release since 0.1.1 has the same signing key, so Android accepts it as an update and your **paired devices and settings stay**. With a computer:
+
+```bash
+adb install -r sharelink-android.apk
+```
+
+Only the first tests, called v0.1.0-test, and builds from the Actions tab have other keys. Uninstall those first, then pair again.
 
 ### Command-line tool
 
@@ -229,9 +257,9 @@ If you used the one-line command, close Sharelink and run the command again. By 
 | Linux | `rm -r ~/.local/opt/sharelink-app`, then repeat step 1 |
 | Windows | Delete the old `sharelink-app` folder, then install the new one in the same place |
 | macOS | `rm -r /Applications/sharelink_app.app`, then repeat step 1 |
-| Android | Uninstall the old version first, since test builds do not share a signing key. Then install the new one and **pair again** |
+| Android | [Install the new APK over the old app](#install-over-an-existing-app) |
 
-On Linux, Windows and macOS, your paired devices and settings are kept.
+Your paired devices and settings are kept.
 
 ### Uninstall
 
@@ -325,7 +353,7 @@ If a transfer stops, run the same command again to continue it.
 | macOS says the app is damaged or cannot be checked | Run the `xattr` command from [macOS](#macos) again |
 | `sharelink.exe` says `VCRUNTIME140.dll` is missing | The app brings this file, the command-line tool does not. Install the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (x64) |
 | Linux says ``version `GLIBC_2.xx' not found`` | Your system is older than the build. [Build from source](#build-from-source) |
-| Android says "App not installed" | Uninstall the old version first, then pair again |
+| Android says "App not installed", or that there is a problem with the package | The download may be incomplete: [check it](#if-the-apk-download-is-slow-or-stops). If it is complete, the installed app has another signing key, as the first tests had. Uninstall it, then pair again |
 | An Android phone does not receive | Keep Sharelink open on the phone. It cannot receive while closed |
 | The command-line tool cannot find the device | Give the address yourself. The receiving device shows a line such as `Listening on 0.0.0.0:51234`. Use that port with its IP address: `--addr 192.168.1.20:51234`. This works for `pair` and `send` |
 
