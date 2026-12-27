@@ -1699,6 +1699,61 @@ void main() {
     expect(find.text('Phone'), findsOneWidget);
   });
 
+  testWidgets('diagnostics can be copied as text', (tester) async {
+    final engine = await open(tester);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Diagnostics'));
+    await tester.tap(find.text('Diagnostics'));
+    await tester.pumpAndSettle();
+    await emit(
+      tester,
+      engine,
+      event(
+        EventKind.started,
+        number: 1,
+        peer: 'Phone',
+        text: 'film.mkv',
+        items: ['id1'],
+        bytes: 100,
+      ),
+    );
+    final slow = link(
+      Medium.wifi,
+      roundTripMs: 554,
+      bytesPerSecond: 1300000,
+      limit: Limit.network,
+    );
+    await emit(tester, engine, event(EventKind.link, number: 1, links: [slow]));
+    await tester.tap(find.byTooltip('Copy as text'));
+    await tester.pump();
+    expect(find.text('Diagnostics copied'), findsOneWidget);
+    for (final part in [
+      'Sharelink ',
+      'Transfers',
+      'Transfer 1',
+      '1.3 MB/s',
+      '554 ms, at best 4.3 ms',
+      'Limited by the network',
+      'This device is on no network.',
+      // Also what is further down than the screen shows.
+      'Phone',
+    ]) {
+      expect(copied, contains(part));
+    }
+    expect(copied, isNot(contains('film.mkv')), reason: 'nobody needs it');
+  });
+
   testWidgets('says what holds a transfer up', (tester) async {
     final engine = await open(tester);
     await tester.tap(find.byTooltip('Settings'));

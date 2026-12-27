@@ -5,7 +5,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 ## Unreleased
 
 - Sending no longer mistakes the short Wi-Fi pauses of a phone that saves power for a full network, which could make transfers very slow. The device that sends needs this version.
-- Diagnostics shows for each transfer the connection type, speed and delay, and whether this device, the other one or the network holds it up.
+- Diagnostics shows for each transfer the connection type, speed and delay, and whether this device, the other one or the network holds it up. It can be copied as text.
 - On Android, files offered to you are in the notifications, with buttons to accept and decline them. A running transfer shows its progress there, with buttons to pause and cancel it. Sharelink explains this before Android asks to allow notifications.
 - On Linux, Windows and macOS, Settings is a page in the window instead of a popup, with its options in groups. Each change is saved at once.
 - Sharelink has its own icon on every system, also as a themed icon on Android 13 and newer. On Linux, run the install command again to get it in the application menu.

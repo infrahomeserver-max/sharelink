@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'about.dart';
 import 'app_state.dart';
 import 'connection_info.dart';
 import 'src/rust/api/engine.dart';
@@ -78,6 +80,22 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         'firewall of this device and at the Wi-Fi.';
   }
 
+  /// What the screen shows, also what is scrolled away, without the names of
+  /// files and the explanations.
+  Future<void> _copy(Diagnostics found) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final lines = ['Sharelink ${versionInfo(widget.state)}'];
+    for (final widget in _details(found)) {
+      if (widget is _Title) lines.add('\n${widget.text}');
+      if (widget is _Line) {
+        final value = widget.value.replaceAll('\n', '\n  ');
+        lines.add('- ${widget.copied ?? widget.name}: $value');
+      }
+    }
+    await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+    messenger.showSnackBar(const SnackBar(content: Text('Diagnostics copied')));
+  }
+
   List<Widget> _details(Diagnostics found) {
     final state = widget.state;
     final measured = [
@@ -86,9 +104,12 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     ];
     return [
       if (measured.isNotEmpty) const _Title('Transfers'),
-      for (final (transfer, link) in measured)
+      for (final (index, (transfer, link)) in measured.indexed)
         _Line(
           transfer.label,
+          copied:
+              'Transfer ${index + 1}, '
+              '${transfer.incoming ? 'receiving' : 'sending'}',
           [
             if (transfer.link == null) 'Before it stopped:',
             measurementsOf(link, incoming: transfer.incoming),
@@ -146,7 +167,16 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
   Widget build(BuildContext context) {
     final found = _found;
     return Scaffold(
-      appBar: AppBar(title: const Text('Diagnostics')),
+      appBar: AppBar(
+        title: const Text('Diagnostics'),
+        actions: [
+          IconButton(
+            tooltip: 'Copy as text',
+            icon: const Icon(Icons.copy),
+            onPressed: found == null ? null : () => _copy(found),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -178,9 +208,12 @@ class _Title extends StatelessWidget {
 }
 
 class _Line extends StatelessWidget {
-  const _Line(this.name, this.value, {this.bad = false});
+  const _Line(this.name, this.value, {this.bad = false, this.copied});
 
   final String name;
+
+  /// Instead of [name], when it is copied as text.
+  final String? copied;
   final String value;
   final bool bad;
 
