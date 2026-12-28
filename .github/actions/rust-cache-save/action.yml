@@ -12,6 +12,8 @@ runs:
     - if: inputs.key != '' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       shell: bash
       run: bash scripts/ci-cache-trim.sh
+    # On Windows, flutter_rust_bridge_hooks builds in the folder for temporary files, since Windows
+    # has trouble with long paths.
     # This is v6.1.0. The list of paths must be the same as in rust-cache-restore.
     - if: inputs.key != '' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -21,4 +23,5 @@ runs:
           ~/.cargo/registry/cache
           target
           app/.dart_tool/hooks_runner/shared/*/build/*/target
+          ${{ runner.os == 'Windows' && '~/AppData/Local/Temp/frb_native_assets_*/*/target' || '' }}
         key: ${{ inputs.key }}

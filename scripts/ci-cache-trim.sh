@@ -8,7 +8,9 @@ set -euo pipefail
 if [ "${GITHUB_ACTIONS:-}" != true ] || [ -e .toolchain ]; then echo "FAIL  this is only for CI"; exit 1; fi
 
 shopt -s nullglob
-for folder in target app/.dart_tool/hooks_runner/shared/*/build/*/target; do
+# The last one is where the app's Rust core is built on Windows.
+for folder in target app/.dart_tool/hooks_runner/shared/*/build/*/target \
+  "$HOME"/AppData/Local/Temp/frb_native_assets_*/*/target; do
   # Only what cargo makes: target/debug, or target/<system>/release. Nothing else in "target".
   for build in "$folder"/{debug,release} "$folder"/*/{debug,release}; do
     if [ ! -d "$build/build" ]; then continue; fi

@@ -29,6 +29,7 @@ runs:
           ~/.cargo/registry/cache
           target
           app/.dart_tool/hooks_runner/shared/*/build/*/target
+          ${{ runner.os == 'Windows' && '~/AppData/Local/Temp/frb_native_assets_*/*/target' || '' }}
         key: rust-${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'crates/sharelink-bridge/rust-toolchain.toml') }}
         restore-keys: |
           rust-${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.version }}-
