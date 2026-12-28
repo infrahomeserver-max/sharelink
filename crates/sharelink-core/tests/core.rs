@@ -380,24 +380,28 @@ async fn a_pause_stops_sending_without_retrying() {
     assert!(matches!(sent, Err(Error::Paused)), "{sent:?}");
 }
 
-/// Turns away the first attempts to pair. Returns whether pairing connected,
-/// how many attempts there were, and how long it took.
+/// Turns away the first attempts to pair, like a device whose pairing screen is
+/// closed. Returns whether pairing connected, how many attempts there were, and
+/// how long it took.
 async fn pair_with_failures(failures: u32) -> (bool, u32, Duration) {
     let ((a, _), (b, addrs)) = (node().await, node().await);
-    b.allow_pairing(true);
+    b.allow_pairing(failures == 0);
     let id = b.id();
     let attempts = Arc::new(AtomicU32::new(0));
     let counter = attempts.clone();
     tokio::spawn(async move {
+        // Every attempt is finished, not dropped. One starts with two packets, and
+        // if it is dropped after the first, the second one counts as a new attempt.
         while let Some(attempt) = b.accept().await {
-            if counter.fetch_add(1, Ordering::SeqCst) < failures {
-                drop(attempt); // This refuses it.
-                continue;
-            }
-            let Ok(Inbound::Pairing(conn)) = attempt.finish().await else {
-                panic!("expected pairing");
-            };
-            conn.closed().await;
+            let number = counter.fetch_add(1, Ordering::SeqCst) + 1;
+            let b = b.clone();
+            tokio::spawn(async move {
+                let result = attempt.finish().await;
+                b.allow_pairing(number >= failures);
+                if let Ok(Inbound::Pairing(conn)) = result {
+                    conn.closed().await;
+                }
+            });
         }
     });
     let start = Instant::now();
