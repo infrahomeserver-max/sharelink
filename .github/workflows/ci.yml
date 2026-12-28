@@ -468,17 +468,12 @@ jobs:
       - uses: ./.github/actions/rust-cache-save
         with: { key: "${{ steps.cache.outputs.key }}" }
 
-  # Two jobs side by side, since one after the other took 27 minutes, the longest of all. Not more:
-  # GitHub often has no Mac free, and each job needs its own. It then cancels the job after 15
-  # minutes, without any steps. timeout-minutes cannot shorten that, since it starts to count only
-  # on a machine. A matrix, so that "package" waits for both under one name.
+  # Everything for macOS in one job. GitHub often has no Mac free, and each job needs its own.
+  # It then cancels the job after 15 minutes, without any steps. timeout-minutes cannot shorten
+  # that, since it starts to count only on a machine. Split in two, 2 of 4 runs lacked a Mac.
   macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [checks, builds]
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       FLUTTER_VERSION: 3.50.3
       FLUTTER_COMMIT: 493b58a7f990b9f69491a0116208c713946ece77
@@ -496,85 +491,69 @@ jobs:
           rustup default stable
       - id: cache
         uses: ./.github/actions/rust-cache-restore
-        with: { name: "macos-${{ matrix.part }}" }
+        with: { name: macos }
       - name: Format
-        if: matrix.part == 'checks'
         run: cargo fmt --all -- --check
       - name: Lint
-        if: matrix.part == 'checks'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
-        if: matrix.part == 'checks'
         run: cargo test --workspace --locked --no-fail-fast
-      # Temporary: files_that_arrived_are_not_received_again failed once here, in run 52218665497,
-      # and never on Linux. Alone, it passed 1161 times, so now all tests of its file run together,
-      # as they did then.
-      - name: Repeat the transfer tests
-        if: ${{ !cancelled() && matrix.part == 'checks' }}
-        run: bash scripts/stress-test.sh sharelink-net transfer all 1 240
       - name: Build the test program
-        if: matrix.part == 'builds'
         run: cargo build --release --locked -p sharelink-cli
       - name: Check that it has its version
-        if: matrix.part == 'builds'
         run: bash scripts/build-version.sh check target/release/sharelink
       # Artifacts lose the permission to run, so the program is packed first.
       - name: Pack
-        if: matrix.part == 'builds'
         run: tar -czf sharelink-macos.tar.gz -C target/release sharelink
       # This is v7.0.2.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: matrix.part == 'builds'
         with:
           name: sharelink-macos
           path: sharelink-macos.tar.gz
           if-no-files-found: error
           retention-days: 30
       - name: Install Flutter
-        if: matrix.part == 'builds'
         run: |
           git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
       - name: Get packages
-        if: matrix.part == 'builds'
         working-directory: app
         run: flutter pub get --enforce-lockfile
       # The Rust core is built by hook/build.dart, with the version in its rust-toolchain.toml.
       - name: Build the app
-        if: matrix.part == 'builds'
         working-directory: app
         run: flutter build macos --release --no-pub --split-debug-info=build/symbols
       - name: Check that the app has its version
-        if: matrix.part == 'builds'
         working-directory: app
         run: bash ../scripts/build-version.sh check "$APP"
       # A normal zip program would break the links inside the app.
       - name: Pack the app
-        if: matrix.part == 'builds'
         working-directory: app
         run: ditto -c -k --keepParent "$APP" ../sharelink-app-macos.zip
       # This is v7.0.2.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: matrix.part == 'builds'
         with:
           name: sharelink-app-macos
           path: sharelink-app-macos.zip
           if-no-files-found: error
           retention-days: 30
       - name: Start the app
-        if: matrix.part == 'builds'
         working-directory: app
         run: bash ../scripts/desktop-smoke.sh "$APP/Contents/MacOS/sharelink_app"
       - name: Show the size of each part
-        if: matrix.part == 'builds'
         working-directory: app
         run: bash ../scripts/sizes.sh folder "$APP" ../sharelink-app-macos.zip
       - name: Measure the idle app
-        if: matrix.part == 'builds'
         working-directory: app
         run: bash ../scripts/idle.sh macos "$APP/Contents/MacOS/sharelink_app"
+      # Temporary: files_that_arrived_are_not_received_again failed once here, in run 52218665497,
+      # and never on Linux. Alone, it passed 1161 times, so now all tests of its file run together,
+      # as they did then.
+      - name: Repeat the transfer tests
+        if: ${{ !cancelled() }}
+        run: bash scripts/stress-test.sh sharelink-net transfer all 1 240
       - uses: ./.github/actions/rust-cache-save
         with: { key: "${{ steps.cache.outputs.key }}" }
 
