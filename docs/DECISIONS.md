@@ -103,6 +103,7 @@ Small decisions made without asking, one line each.
 - 2026-12-28 (owner): The macOS app is built only for Apple silicon, the only one that the README and `install.sh` support. Before, it also had a full copy for Intel.
 - 2026-12-28 (owner): Connecting to pair is tried twice, 3 seconds apart. The command-line tool does the same, and now also stops waiting after 20 seconds per try.
 - 2026-12-28 (owner): Test builds keep only line numbers as debug information, which makes one set 2.7 instead of 6.4 GB. Cargo never deletes builds made with older settings or versions, and `target/` had grown to 95 GB. `check.sh` now says when `target/debug` is over 15 GB, and `scripts/clean-target.sh` empties it, only when started by hand.
+- 2026-12-28: CI checks and builds for macOS on two machines side by side. One after the other took 27 minutes. It then needs two free Macs instead of one, so a run can wait for a machine more often.
 - 2026-12-28: Dart's debug information is left out of the app and not kept, since the app shows no error traces. A trace can still be read after building the same commit again.
 - 2026-12-28: The APK keeps its libraries uncompressed. Compressing them would shrink the download further, but Android would unpack a second copy when it installs the app.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.
