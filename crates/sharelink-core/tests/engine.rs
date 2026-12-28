@@ -546,6 +546,19 @@ async fn pause_from(sender: bool) {
     assert_eq!(a.wait(finished).await.0, sent);
 }
 
+/// The paused transfer, and the last number that was shown before.
+async fn paused_at(device: &mut Device) -> (u32, Option<u64>) {
+    let mut last = None;
+    let transfer = device.wait(|e| {
+        if let Event::Progress { done, .. } = e {
+            last = Some(*done);
+        }
+        paused(e)
+    });
+    let transfer = transfer.await;
+    (transfer, last)
+}
+
 /// Paused on the phone, then the laptop's app is closed and opened again, and
 /// the same file is sent. Only the missing part may be sent.
 #[tokio::test(flavor = "multi_thread")]
@@ -564,8 +577,11 @@ async fn a_pause_and_a_closed_sender_lose_nothing() {
         })
         .await;
     b.engine.pause(first);
-    assert_eq!(b.wait(paused).await, first);
-    a.wait(paused).await;
+    let (number, stored) = paused_at(&mut b).await;
+    assert_eq!(number, first);
+    let shown = stored.unwrap_or(shown);
+    // Both show the same, although the sender had handed over more.
+    assert_eq!(paused_at(&mut a).await.1, Some(shown));
     a.engine.stop().await;
 
     (a.engine, a.events) = Device::start("laptop", &a.dir).await;
@@ -584,7 +600,7 @@ async fn a_pause_and_a_closed_sender_lose_nothing() {
         .await;
     assert_eq!(kept.0, first);
     let (kept, total) = (kept.1, data.len() as u64);
-    assert!(kept >= shown && kept < total, "{kept} after {shown}");
+    assert!(kept == shown && kept < total, "{kept} after {shown}");
     let (second, paths) = b.wait(finished).await;
     assert_eq!(first, second);
     assert!(fs::read(&paths[0]).unwrap() == data);

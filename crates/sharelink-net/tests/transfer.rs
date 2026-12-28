@@ -2,11 +2,11 @@
 
 use sharelink_net::{
     About, Connection, Error, Inbound, IncomingOffer, Limit, Node, OnProgress, Platform, SecretKey,
-    SourceFile, answers_at, receive, send, watch_link,
+    SourceFile, answers_at, receive, receive_or_pause, send, watch_link,
 };
 use sharelink_proto::{
-    Accept, Body, ChunkHeader, FileDone, FileEnd, FileEntry, Hello, ManifestPart, Offer, Want,
-    control_len, decode_control, encode_control,
+    Accept, Body, ChunkHeader, ChunkRange, FileDone, FileEnd, FileEntry, Hello, ManifestPart,
+    Offer, Want, control_len, decode_control, encode_control,
 };
 use sharelink_transfer::Layout;
 use std::fs;
@@ -164,7 +164,11 @@ async fn files_of_many_sizes_arrive_intact() {
 async fn a_lost_connection_resumes_where_it_stopped() {
     let (src, dst) = (TempDir::new(), TempDir::new());
     let (a, b) = (node().await, node().await);
-    let (file, data) = src.file("big.bin", 40 * MIB);
+    // What already arrived is still read after a connection ends: at most 100
+    // chunks that the network accepts unread, and 10 MB on the way. This is
+    // more, so the file cannot be complete by then.
+    const SIZE: usize = 160 * MIB;
+    let (file, data) = src.file("big.bin", SIZE);
     let files = [file];
 
     let (out, inc) = link(&a, &b).await;
@@ -178,30 +182,17 @@ async fn a_lost_connection_resumes_where_it_stopped() {
             }
         })
     };
-    // What already arrived is still read after a connection ends, and that can
-    // be the whole file. So the sender holds back the rest until then.
-    let hold: OnProgress = {
-        let (out, runtime) = (out.clone(), tokio::runtime::Handle::current());
-        Arc::new(move |p| {
-            if p.file_done >= 20 * MIB as u64 {
-                tokio::task::block_in_place(|| runtime.block_on(out.closed()));
-            }
-        })
-    };
-    // In a task of its own, since holding back stops everything in the same task.
-    let sender = {
-        let (out, a, files) = (out.clone(), a.clone(), files.clone());
-        tokio::spawn(async move { send(&out, &a, &files, |_| {}, hold).await })
-    };
-    let got = receive(&inc, &b, &dst.0, yes, on_progress).await;
-    let sent = sender.await.unwrap();
+    let (sent, got) = tokio::join!(
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, yes, on_progress)
+    );
     // A close code we do not know, as from a newer version, is a lost
     // connection, so sending again is worth it.
     assert!(matches!(sent, Err(Error::Connection(_))), "{sent:?}");
     assert!(got.is_err());
     let stored = stored.load(Ordering::SeqCst);
     assert!(
-        stored >= 15 * MIB as u64 && stored < 40 * MIB as u64,
+        stored >= 15 * MIB as u64 && stored < SIZE as u64,
         "{stored}"
     );
 
@@ -220,7 +211,7 @@ async fn a_lost_connection_resumes_where_it_stopped() {
     assert_eq!(at_receiver.first(), Some(&stored));
     // And only the rest is received, one report for each chunk.
     let received = (at_receiver.len() - 1) * MIB;
-    assert_eq!(received as u64, 40 * MIB as u64 - stored);
+    assert_eq!(received as u64, SIZE as u64 - stored);
 }
 
 /// Keeps every number that is reported.
@@ -400,8 +391,148 @@ async fn devices_tell_each_other_about_themselves() {
     }
 }
 
-/// The other direction, from an older sender, is part of the tests with
-/// `offer` below.
+/// Up to 0.1.5, any unknown message ends the transfer. An older sender must
+/// therefore never be told how much is stored, however long it takes.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_sender_gets_no_message_it_does_not_know() {
+    const CHUNKS: u64 = 4;
+    let dst = TempDir::new();
+    let (a, b) = (node().await, node().await);
+    let (out, inc) = link(&a, &b).await;
+    let data = vec![7; MIB];
+    let layout = Layout::for_size(CHUNKS * MIB as u64);
+    let older = async {
+        let (mut tx, mut rx) = out.open_bi().await.unwrap();
+        // The same as `offer`, but with no features at all, as 0.1.5 sends it.
+        say(&mut tx, Body::Hello(old_hello())).await;
+        let size = layout.size();
+        say(
+            &mut tx,
+            Body::Offer(Offer {
+                transfer_id: vec![3; 16],
+                total_size: size,
+                file_count: 1,
+            }),
+        )
+        .await;
+        let files = vec![entry("old", size)];
+        say(&mut tx, Body::ManifestPart(ManifestPart { files })).await;
+        assert!(matches!(hear(&mut rx).await, Some(Body::Hello(_))));
+        assert!(matches!(hear(&mut rx).await, Some(Body::Accept(_))));
+        assert!(matches!(hear(&mut rx).await, Some(Body::Want(_))));
+        let mut hashes = Vec::new();
+        for index in 0..CHUNKS {
+            let hash = layout.hash_chunk(index, &data);
+            hashes.push(hash);
+            let header = ChunkHeader {
+                transfer_id: [3; 16],
+                file_index: 0,
+                chunk_index: index,
+                len: MIB as u32,
+                hash,
+            };
+            let mut stream = out.open_uni().await.unwrap();
+            stream.write_all(&header.encode()).await.unwrap();
+            stream.write_all(&data).await.unwrap();
+            stream.finish().unwrap();
+            // Longer than a newer sender waits for news.
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+        let hash = layout.file_hash(&hashes).unwrap().to_vec();
+        let end = FileEnd {
+            file_index: 0,
+            hash,
+        };
+        say(&mut tx, Body::FileEnd(end)).await;
+        // The very next message, so there was nothing in between.
+        let done = hear(&mut rx).await;
+        assert_eq!(done, Some(Body::FileDone(FileDone::default())));
+        out.close(0u32.into(), b"done");
+    };
+    let (got, ()) = tokio::join!(receive(&inc, &b, &dst.0, yes, quiet()), older);
+    let expected = data.repeat(CHUNKS as usize);
+    assert!(fs::read(&got.unwrap()[0]).unwrap() == expected);
+}
+
+/// A newer sender hears nothing about stored bytes from an older receiver, and
+/// counts what it hands over, as it did before.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_can_be_sent_to_an_older_version_with_progress() {
+    let src = TempDir::new();
+    let (a, b) = (node().await, node().await);
+    let files = [src.file("a", 3 * MIB).0];
+    let (out, inc) = link(&a, &b).await;
+    let older = async {
+        let (mut tx, mut rx) = inc.accept_bi().await.unwrap();
+        for _ in 0..3 {
+            hear(&mut rx).await.unwrap();
+        }
+        say(&mut tx, Body::Hello(old_hello())).await;
+        say(&mut tx, Body::Accept(Accept {})).await;
+        let ranges = vec![ChunkRange { start: 0, end: 3 }];
+        let want = Want {
+            file_index: 0,
+            ranges,
+        };
+        say(&mut tx, Body::Want(want)).await;
+        for _ in 0..3 {
+            let mut stream = inc.accept_uni().await.unwrap();
+            stream.read_to_end(2 * MIB).await.unwrap();
+        }
+        assert!(matches!(hear(&mut rx).await, Some(Body::FileEnd(_))));
+        say(&mut tx, Body::FileDone(FileDone::default())).await;
+        inc.closed().await;
+    };
+    let (seen, on_progress) = recorded();
+    let (sent, ()) = tokio::join!(send(&out, &a, &files, |_| {}, on_progress), older);
+    sent.unwrap();
+    let mib = MIB as u64;
+    assert_eq!(*seen.lock().unwrap(), [mib, 2 * mib, 3 * mib]);
+}
+
+/// The sender must show what the receiver has stored, not what it handed over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_gives_both_sides_the_same_number() {
+    let (src, dst) = (TempDir::new(), TempDir::new());
+    let (a, b) = (node().await, node().await);
+    let files = [src.file("big", 160 * MIB).0];
+    let (out, inc) = link(&a, &b).await;
+    let pause = Arc::new(tokio::sync::Notify::new());
+    let (at_sender, by_sender) = recorded();
+    let (at_receiver, record) = recorded();
+    let by_receiver: OnProgress = {
+        let pause = pause.clone();
+        Arc::new(move |p| {
+            record(p);
+            if p.file_done == 20 * MIB as u64 {
+                pause.notify_one();
+            }
+        })
+    };
+    let (sent, got) = tokio::join!(
+        send(&out, &a, &files, |_| {}, by_sender),
+        receive_or_pause(&inc, &b, &dst.0, yes, by_receiver, &pause)
+    );
+    assert!(matches!(sent, Err(Error::Paused)), "{sent:?}");
+    assert!(matches!(got, Err(Error::Paused)), "{got:?}");
+    let stored = *at_receiver.lock().unwrap().last().unwrap();
+    assert!(stored < 160 * MIB as u64);
+    assert_eq!(at_sender.lock().unwrap().last(), Some(&stored));
+
+    // It really has them: only the rest is asked for.
+    let (out, inc) = link(&a, &b).await;
+    let (again, by_receiver) = recorded();
+    let (sent, got) = tokio::join!(
+        send(&out, &a, &files, |_| {}, quiet()),
+        receive(&inc, &b, &dst.0, yes, by_receiver)
+    );
+    sent.unwrap();
+    got.unwrap();
+    assert_eq!(again.lock().unwrap().first(), Some(&stored));
+}
+
+/// The other direction, from an older sender, is above, and part of the tests
+/// with `offer` below.
 #[tokio::test(flavor = "multi_thread")]
 async fn files_can_be_sent_to_an_older_version() {
     let src = TempDir::new();
@@ -445,15 +576,19 @@ async fn offer(tx: &mut iroh::endpoint::SendStream, path: &str, size: u64, claim
         file_count: 1,
     };
     say(tx, Body::Offer(offer)).await;
-    let files = vec![FileEntry {
+    let files = vec![entry(path, size)];
+    say(tx, Body::ManifestPart(ManifestPart { files })).await;
+}
+
+fn entry(path: &str, size: u64) -> FileEntry {
+    FileEntry {
         index: 0,
         path: path.into(),
         size,
         modified_ms: 0,
         executable: false,
         chunk_size: MIB as u32,
-    }];
-    say(tx, Body::ManifestPart(ManifestPart { files })).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

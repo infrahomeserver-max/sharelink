@@ -1,17 +1,21 @@
 //! The sending side of a transfer.
 
-use crate::control::Control;
+use crate::control::{Control, read, write};
 use crate::limit::{Meter, Metered, Wait};
 use crate::{
     About, CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_NOT_PAIRED, CLOSE_PAUSED, CLOSE_REPLACED,
     Connection, EndpointId, Error, IN_FLIGHT, Node, OnProgress, Progress, Result,
 };
-use iroh::endpoint::ConnectionError;
-use sharelink_proto::{Body, ChunkHeader, ChunkRange, FileEnd, FileEntry, ManifestPart, Offer};
+use iroh::endpoint::{ConnectionError, RecvStream, SendStream};
+use sharelink_proto::{
+    Body, ChunkHeader, ChunkRange, FileEnd, FileEntry, Kept, ManifestPart, Offer, decode_kept,
+};
 use sharelink_transfer::{Hash, Layout};
+use std::convert::Infallible;
 use std::fmt::Display;
 use std::fs::{File, Metadata};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
@@ -160,7 +164,9 @@ impl Display for NetworkReport {
 }
 
 /// Sends files over a connection, and returns once the receiver has them all.
-/// `on_about` gets what the receiver says about itself.
+/// `on_about` gets what the receiver says about itself. Progress is what the
+/// receiver has stored, or for versions up to 0.1.5, what was handed over to
+/// the network, which can be 100 MB more.
 pub async fn send(
     conn: &Connection,
     me: &Node,
@@ -170,7 +176,7 @@ pub async fn send(
 ) -> Result<NetworkReport> {
     // Dropping this future before it ends means that the user cancelled.
     let _guard = CancelOnDrop(conn);
-    let mut result = send_inner(conn, me, files, on_about, on_progress).await;
+    let mut result = send_inner(conn, me, files, on_about, &on_progress).await;
     // If the receiver ended the transfer on purpose, trying again is no use.
     if let (Err(Error::Connection(_)), Some(ConnectionError::ApplicationClosed(close))) =
         (&result, conn.close_reason())
@@ -182,7 +188,13 @@ pub async fn send(
             }
             CLOSE_NOT_PAIRED => result = Err(Error::Removed),
             CLOSE_CANCELLED => result = Err(Error::Cancelled),
-            CLOSE_PAUSED => result = Err(Error::Paused),
+            CLOSE_PAUSED => {
+                if let Some(kept) = decode_kept(&close.reason) {
+                    // A number for a file that does not exist changes nothing.
+                    let _ = report_kept(&on_progress, files, &kept);
+                }
+                result = Err(Error::Paused);
+            }
             CLOSE_REPLACED => {
                 result = Err(Error::Rejected("a newer attempt took over".into()));
             }
@@ -212,7 +224,7 @@ async fn send_inner(
     me: &Node,
     files: &[SourceFile],
     on_about: impl FnOnce(About),
-    on_progress: OnProgress,
+    on_progress: &OnProgress,
 ) -> Result<()> {
     let id = transfer_id(me.id(), conn.remote_id(), files);
     let (tx, rx) = conn.open_bi().await.map_err(Error::connection)?;
@@ -245,23 +257,84 @@ async fn send_inner(
             .await?;
     }
 
-    on_about(control.expect_hello().await?);
+    let (about, features) = control.expect_hello().await?;
+    on_about(about);
     match control.next().await? {
         Body::Accept(_) => {}
         Body::Reject(reason) => return Err(Error::Rejected(reason.text)),
         _ => return Err(Error::Protocol("expected an answer to the offer")),
     }
     let metered = Metered::new(conn);
-    for (i, file) in files.iter().enumerate() {
-        let meter = &metered.1;
-        send_file(conn, &mut control, id, i as u32, file, &on_progress, meter).await?;
+    let (answers, rx) = mpsc::channel(4);
+    let mut receiver = Receiver {
+        tx: control.tx,
+        rx,
+        tells: features.kept,
+    };
+    let sending = async {
+        for (i, file) in files.iter().enumerate() {
+            let meter = &metered.1;
+            send_file(conn, &mut receiver, id, i as u32, file, on_progress, meter).await?;
+        }
+        Ok(())
+    };
+    // In the same task, so that nothing is reported once this has ended.
+    tokio::select! {
+        result = sending => result,
+        never = read_answers(control.rx, files, on_progress, answers) => match never {},
     }
+}
+
+/// The control stream once the receiver has accepted.
+struct Receiver {
+    tx: SendStream,
+    rx: mpsc::Receiver<Result<Body>>,
+    /// Whether it says how much it has stored.
+    tells: bool,
+}
+
+impl Receiver {
+    async fn next(&mut self) -> Result<Body> {
+        let ended = || Err(Error::Connection("no more answers".into()));
+        self.rx.recv().await.unwrap_or_else(ended)
+    }
+}
+
+/// Reads what the receiver says, also while chunks are sent. Reports how much
+/// it has stored, and passes everything else on.
+async fn read_answers(
+    mut rx: RecvStream,
+    files: &[SourceFile],
+    on_progress: &OnProgress,
+    answers: mpsc::Sender<Result<Body>>,
+) -> Infallible {
+    loop {
+        let answer = match read(&mut rx).await {
+            Ok(Body::Kept(kept)) => match report_kept(on_progress, files, &kept) {
+                Ok(()) => continue,
+                Err(e) => Err(e),
+            },
+            answer => answer,
+        };
+        let failed = answer.is_err();
+        if answers.send(answer).await.is_err() || failed {
+            break;
+        }
+    }
+    // Whoever reads the answers decides what an error means.
+    std::future::pending().await
+}
+
+fn report_kept(on_progress: &OnProgress, files: &[SourceFile], kept: &Kept) -> Result<()> {
+    let file = files.get(kept.file_index as usize);
+    let file = file.ok_or(Error::Protocol("stored part of an unknown file"))?;
+    report(on_progress, kept.file_index, kept.bytes, file.size);
     Ok(())
 }
 
 async fn send_file(
     conn: &Connection,
-    control: &mut Control,
+    receiver: &mut Receiver,
     transfer_id: [u8; 16],
     file_index: u32,
     source: &SourceFile,
@@ -275,22 +348,32 @@ async fn send_file(
 
     // The receiver asks again if a chunk arrived damaged.
     loop {
-        let want = match control.next().await? {
+        let want = match receiver.next().await? {
             Body::Want(want) if want.file_index == file_index => want,
             Body::FileDone(done) if done.file_index == file_index => {
-                return match done.error.is_empty() {
-                    true => Ok(()),
-                    false => Err(Error::Peer(done.error)),
-                };
+                if !done.error.is_empty() {
+                    return Err(Error::Peer(done.error));
+                }
+                if receiver.tells {
+                    report(on_progress, file_index, source.size, source.size);
+                }
+                return Ok(());
             }
             _ => return Err(Error::Protocol("unexpected message during a file")),
         };
         check_ranges(&want.ranges, layout.chunk_count())?;
-        let mut done = kept(layout, &want.ranges);
+        let mut done = kept(layout, want.ranges.iter().map(|r| r.start..r.end));
         // Before anything new is sent, since that can take a while.
         if done > 0 {
             report(on_progress, file_index, done, source.size);
         }
+        // Handing a chunk to the network says little about its arrival, so this
+        // counts only for a receiver that says nothing itself.
+        let handed_over = |done| {
+            if !receiver.tells {
+                report(on_progress, file_index, done, source.size);
+            }
+        };
 
         let (tx, mut rx) = mpsc::channel::<(u64, Hash, Vec<u8>)>(2);
         let reader = spawn_blocking(move || read_chunks(file, layout, &want.ranges, hashes, &tx));
@@ -299,7 +382,7 @@ async fn send_file(
         while let Some((chunk_index, hash, data)) = meter.time(Wait::Files, rx.recv()).await {
             if streams.len() >= IN_FLIGHT {
                 done += joined(meter.time(Wait::Network, streams.join_next()).await)?;
-                report(on_progress, file_index, done, source.size);
+                handed_over(done);
             }
             let (conn, meter) = (conn.clone(), meter.clone());
             let header = ChunkHeader {
@@ -328,29 +411,28 @@ async fn send_file(
         }
         while !streams.is_empty() {
             done += joined(meter.time(Wait::Network, streams.join_next()).await)?;
-            report(on_progress, file_index, done, source.size);
+            handed_over(done);
         }
 
         (file, hashes) = reader.await.map_err(Error::connection)??;
         source.check_unchanged(&file)?;
         let all: Option<Vec<Hash>> = hashes.iter().copied().collect();
         let all = all.ok_or(Error::Protocol("internal: chunk hash missing"))?;
-        control
-            .send(Body::FileEnd(FileEnd {
-                file_index,
-                hash: layout.file_hash(&all)?.to_vec(),
-            }))
-            .await?;
+        let end = FileEnd {
+            file_index,
+            hash: layout.file_hash(&all)?.to_vec(),
+        };
+        write(&mut receiver.tx, Body::FileEnd(end)).await?;
     }
 }
 
-/// Bytes of a file that the receiver has already, if it wants these chunks.
-/// The ranges must be inside the file.
-pub(crate) fn kept(layout: Layout, wanted: &[ChunkRange]) -> u64 {
+/// Bytes of a file that the receiver has already, if these chunks are missing.
+/// The ranges must be inside the file, and must not overlap.
+pub(crate) fn kept(layout: Layout, missing: impl IntoIterator<Item = Range<u64>>) -> u64 {
     // The last chunk can be shorter than the others.
     let at = |chunk| layout.offset(chunk).min(layout.size());
-    let wanted: u64 = wanted.iter().map(|r| at(r.end) - at(r.start)).sum();
-    layout.size() - wanted
+    let missing = missing.into_iter().map(|r| at(r.end) - at(r.start));
+    layout.size() - missing.sum::<u64>()
 }
 
 fn joined(next: Option<std::result::Result<Result<u64>, tokio::task::JoinError>>) -> Result<u64> {

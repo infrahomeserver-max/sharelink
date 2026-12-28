@@ -10,13 +10,13 @@ use sharelink_net::{
     About, Attempt, Connection, Diagnostics, EndpointId, Error, Inbound, IncomingOffer, Invite,
     LAN_PORT, Link, Medium, Names, NetworkReport, Node, OnProgress, OpenInvite, PairRequest,
     PairedDevice, SecretKey, SourceFile, answer_pairing, answers_at, cancel, pair_by_code,
-    pair_by_link, pause, peer_addresses, receive, refuse_unpaired, tell_removed, temporary_name,
+    pair_by_link, peer_addresses, receive_or_pause, refuse_unpaired, tell_removed, temporary_name,
     watch_link,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -120,12 +120,17 @@ pub enum Event {
 
 type TransferKey = (EndpointId, [u8; 16]);
 
+/// Shows progress, and has the latest number, which may not have been shown.
+type Shown = (OnProgress, Arc<AtomicU64>);
+
 /// An incoming transfer the user has accepted.
 struct Accepted {
     number: u32,
     /// Counts connections, so that an old one cannot report over a newer one.
     attempt: u32,
     conn: Connection,
+    /// Tells the task that receives to pause.
+    pause: Arc<Notify>,
     /// Paused by the user here.
     paused: bool,
 }
@@ -605,10 +610,13 @@ impl Engine {
             let node = engine.0.node.clone();
             let (to, files) = (send.to, &send.files);
             let sizes = files.iter().map(SourceFile::size).collect();
-            let on_progress = engine.progress(transfer, sizes);
+            let (on_progress, latest) = engine.progress(transfer, sizes);
             let addrs = || engine.addresses_with(to, engine.typed_address(to));
             let news = |news: ConnectionNews| match news {
-                ConnectionNews::Lost(_) => engine.emit(Event::Waiting { transfer }),
+                ConnectionNews::Lost(_) => {
+                    engine.show_latest(transfer, &latest);
+                    engine.emit(Event::Waiting { transfer });
+                }
                 ConnectionNews::Runs(link) => engine.emit(Event::Link { transfer, link }),
                 ConnectionNews::Met(about) => engine.met(to, &about),
             };
@@ -618,6 +626,9 @@ impl Engine {
             }
             if lock(&engine.0.sending).remove(&transfer).is_none() {
                 return; // Cancelled, which has been reported.
+            }
+            if matches!(result, Err(Error::Paused | Error::Connection(_))) {
+                engine.show_latest(transfer, &latest);
             }
             engine.emit(match result {
                 Ok(network) => Event::Finished {
@@ -658,7 +669,7 @@ impl Engine {
         if let Some(accepted) = found.filter(|a| !a.paused) {
             accepted.paused = true;
             // Reported when receiving stops.
-            pause(&accepted.conn);
+            accepted.pause.notify_one();
         }
     }
 
@@ -954,7 +965,8 @@ impl Engine {
 
         // Set once the user accepts: the key, number and attempt.
         let current: Mutex<Option<(TransferKey, u32, u32)>> = Mutex::new(None);
-        let sizes: Arc<Mutex<Option<OnProgress>>> = Arc::default();
+        let shown: Arc<Mutex<Option<Shown>>> = Arc::default();
+        let pause = Arc::new(Notify::new());
         let decide = async |offer: IncomingOffer| {
             let key = (id, offer.transfer_id);
             self.met(id, &offer.about);
@@ -964,10 +976,10 @@ impl Engine {
             if !known && !self.ask_to_receive(&conn, &name, &offer).await {
                 return false;
             }
-            let (number, attempt) = self.accept(key, &conn);
+            let (number, attempt) = self.accept(key, &conn, &pause);
             *lock(&current) = Some((key, number, attempt));
             let all = offer.files.iter().map(|(_, size)| *size).collect();
-            *lock(&sizes) = Some(self.progress(number, all));
+            *lock(&shown) = Some(self.progress(number, all));
             self.emit(Event::Started {
                 transfer: number,
                 incoming: true,
@@ -983,10 +995,10 @@ impl Engine {
             true
         };
         let on_progress: OnProgress = {
-            let sizes = sizes.clone();
+            let shown = shown.clone();
             Arc::new(move |p| {
-                let report = lock(&sizes).clone();
-                if let Some(report) = report {
+                let report = lock(&shown).clone();
+                if let Some((report, _)) = report {
                     report(p);
                 }
             })
@@ -1000,7 +1012,9 @@ impl Engine {
             }
         };
         let result = tokio::select! {
-            result = receive(&conn, &self.0.node, &folder, decide, on_progress) => result,
+            result = receive_or_pause(&conn, &self.0.node, &folder, decide, on_progress, &pause) => {
+                result
+            }
             never = watch_link(&conn, on_link) => match never {},
         };
 
@@ -1014,6 +1028,11 @@ impl Engine {
         let Some(entry) = accepted.get_mut(&key).filter(|a| a.attempt == attempt) else {
             return; // Cancelled here, or replaced by a newer connection.
         };
+        if matches!(result, Err(Error::Paused | Error::Connection(_)))
+            && let Some((_, latest)) = &*lock(&shown)
+        {
+            self.show_latest(transfer, latest);
+        }
         // Kept, so that the transfer continues without asking when sent again.
         if (entry.paused && result.is_err()) || matches!(result, Err(Error::Paused)) {
             entry.paused = true;
@@ -1051,24 +1070,35 @@ impl Engine {
         .await
     }
 
-    fn accept(&self, key: TransferKey, conn: &Connection) -> (u32, u32) {
+    fn accept(&self, key: TransferKey, conn: &Connection, pause: &Arc<Notify>) -> (u32, u32) {
         let mut accepted = lock(&self.0.accepted);
         let entry = accepted.entry(key).or_insert_with(|| Accepted {
             number: self.number(),
             attempt: 0,
             conn: conn.clone(),
+            pause: pause.clone(),
             paused: false,
         });
         entry.attempt += 1;
         entry.conn = conn.clone();
+        entry.pause = pause.clone();
         // The sender continued it.
         entry.paused = false;
         (entry.number, entry.attempt)
     }
 
+    /// Progress is shown only now and then. Before a transfer stops, this shows
+    /// the last number, so that both devices show the same.
+    fn show_latest(&self, transfer: u32, latest: &AtomicU64) {
+        let done = latest.load(Ordering::Relaxed);
+        if done > 0 {
+            self.emit(Event::Progress { transfer, done });
+        }
+    }
+
     /// Turns progress per file into progress for the whole transfer, at a rate
-    /// a screen can show.
-    fn progress(&self, transfer: u32, sizes: Vec<u64>) -> OnProgress {
+    /// a screen can show. Also returns the latest number, shown or not.
+    fn progress(&self, transfer: u32, sizes: Vec<u64>) -> Shown {
         let mut before = Vec::with_capacity(sizes.len());
         let mut total = 0;
         for size in sizes {
@@ -1077,14 +1107,18 @@ impl Engine {
         }
         let engine = self.clone();
         let last: Mutex<Option<Instant>> = Mutex::new(None);
-        Arc::new(move |p| {
+        let latest = Arc::new(AtomicU64::new(0));
+        let newest = latest.clone();
+        let report: OnProgress = Arc::new(move |p| {
             let mut last = lock(&last);
             let done = before.get(p.file_index as usize).unwrap_or(&0) + p.file_done;
+            newest.store(done, Ordering::Relaxed);
             if done == total || last.is_none_or(|t| t.elapsed() >= PROGRESS_INTERVAL) {
                 *last = Some(Instant::now());
                 engine.emit(Event::Progress { transfer, done });
             }
-        })
+        });
+        (report, latest)
     }
 }
 

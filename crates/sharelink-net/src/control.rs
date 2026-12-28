@@ -1,6 +1,6 @@
 //! The control stream: framed messages in both directions.
 
-use crate::about::{self, About};
+use crate::about::{self, About, Features};
 use crate::{Error, Node, Result};
 use iroh::endpoint::{RecvStream, SendStream};
 use sharelink_proto::{Body, control_len, decode_control, encode_control};
@@ -12,30 +12,40 @@ pub struct Control {
 
 impl Control {
     pub async fn send(&mut self, body: Body) -> Result<()> {
-        let bytes = encode_control(body)?;
-        self.tx.write_all(&bytes).await.map_err(Error::connection)
+        write(&mut self.tx, body).await
     }
 
-    /// Reads the next message. A cancellation is returned as an error.
     pub async fn next(&mut self) -> Result<Body> {
-        let bytes = read_frame(&mut self.rx).await?;
-        match decode_control(&bytes)? {
-            Body::Cancel(reason) => Err(Error::Peer(reason.text)),
-            body => Ok(body),
-        }
+        read(&mut self.rx).await
     }
 
     pub async fn send_hello(&mut self, me: &Node) -> Result<()> {
         self.send(Body::Hello(about::hello(&me.name()))).await
     }
 
-    /// Returns what the other device says about itself.
-    pub async fn expect_hello(&mut self) -> Result<About> {
+    /// Returns what the other device says about itself, and what it understands.
+    pub async fn expect_hello(&mut self) -> Result<(About, Features)> {
         match self.next().await? {
-            Body::Hello(hello) => Ok(About::from_peer(&hello)),
+            Body::Hello(hello) => Ok((About::from_peer(&hello), Features::from_peer(&hello))),
             Body::Removed(_) => Err(Error::Removed),
             _ => Err(Error::Protocol("expected a hello message")),
         }
+    }
+}
+
+/// Dropping this before it ends can leave half a message behind.
+pub async fn write(tx: &mut SendStream, body: Body) -> Result<()> {
+    let bytes = encode_control(body)?;
+    tx.write_all(&bytes).await.map_err(Error::connection)
+}
+
+/// Reads the next message. A cancellation is returned as an error. Dropping
+/// this before it ends can lose half a message.
+pub async fn read(rx: &mut RecvStream) -> Result<Body> {
+    let bytes = read_frame(rx).await?;
+    match decode_control(&bytes)? {
+        Body::Cancel(reason) => Err(Error::Peer(reason.text)),
+        body => Ok(body),
     }
 }
 

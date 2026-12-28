@@ -87,6 +87,13 @@ fn samples() -> Vec<Vec<u8>> {
         }),
         Body::Cancel(text()),
         Body::Removed(Removed {}),
+        Body::Kept(Kept {
+            file_index: 3,
+            bytes: 1 << 40,
+        }),
+        Body::Continue(Continue {
+            transfer_id: vec![7; 16],
+        }),
     ];
     let value = || PairValue {
         name: "phone".into(),

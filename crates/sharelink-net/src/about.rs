@@ -1,7 +1,7 @@
 //! What devices tell each other about themselves in `Hello`. It is only for
 //! the screen: a device can claim anything here, so nothing may depend on it.
 
-use sharelink_proto::Hello;
+use sharelink_proto::{FEATURE_KEPT, Hello};
 
 /// Longest name, in characters.
 const MAX_NAME: usize = 64;
@@ -61,11 +61,27 @@ impl About {
     }
 }
 
+/// The newer messages that a device understands. Versions up to 0.1.5 know none
+/// of them, and end the transfer when they get one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Features {
+    pub kept: bool,
+}
+
+impl Features {
+    pub(crate) fn from_peer(hello: &Hello) -> Self {
+        let has = |feature| hello.features.iter().any(|f| f == feature);
+        Self {
+            kept: has(FEATURE_KEPT),
+        }
+    }
+}
+
 /// What this device says about itself.
 pub(crate) fn hello(name: &str) -> Hello {
     Hello {
         minor: 0,
-        features: Vec::new(),
+        features: vec![FEATURE_KEPT.into()],
         app_version: crate::VERSION.into(),
         name: clean_name(name).unwrap_or_default(),
         platform: Platform::this_device().map_or("", Platform::as_str).into(),

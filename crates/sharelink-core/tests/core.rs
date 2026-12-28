@@ -283,30 +283,16 @@ async fn accept(node: &Node) -> Connection {
 async fn sending_continues_by_itself_after_losing_the_connection() {
     let (src, dst) = (TempDir::new(), TempDir::new());
     let path = src.0.join("big.bin");
-    let data: Vec<u8> = (0..30 << 20).map(|i: u32| (i % 247) as u8).collect();
+    // What already arrived is still read after a connection ends: at most 100
+    // chunks of 1 MiB that the network accepts unread, and 10 MB on the way.
+    // This is more than twice that, so two losses cannot complete the file.
+    let block: Vec<u8> = (0..247).collect();
+    let mut data = block.repeat((320 << 20) / block.len());
+    data.push(1);
     fs::write(&path, &data).unwrap();
     let files = [SourceFile::new(&path).unwrap()];
     let ((a, _), (b, addrs)) = (node().await, node().await);
     let retries = Arc::new(AtomicU32::new(0));
-    let limits = [10u64 << 20, 20 << 20];
-
-    // What already arrived is still read after a connection ends, and with a
-    // slow disk that can be the whole file. So the sender holds back the rest
-    // until then. At most 8 more chunks of 1 MiB are under way.
-    let (losses, lost) = tokio::sync::watch::channel(0);
-    let hold: OnProgress = {
-        let (retries, runtime) = (retries.clone(), tokio::runtime::Handle::current());
-        Arc::new(move |p| {
-            let attempt = retries.load(Ordering::SeqCst);
-            let limit = limits.get(attempt as usize);
-            if limit.is_some_and(|limit| p.file_done >= *limit) {
-                let mut lost = lost.clone();
-                let wait = async { lost.wait_for(|n| *n > attempt).await.map(|_| ()) };
-                tokio::task::block_in_place(|| runtime.block_on(wait)).unwrap();
-            }
-        })
-    };
-    // In a task of its own, since holding back stops everything in the same task.
     let sender = {
         let (to, retries) = (b.id(), retries.clone());
         tokio::spawn(async move {
@@ -317,18 +303,17 @@ async fn sending_continues_by_itself_after_losing_the_connection() {
             };
             let never = Notify::new();
             let addrs = || ready(addrs.to_vec());
-            send_until_done(&a, to, addrs, &files, hold, retry, &never).await
+            send_until_done(&a, to, addrs, &files, quiet(), retry, &never).await
         })
     };
     let receiver = async {
-        for (attempt, limit) in limits.into_iter().enumerate() {
+        for limit in [10 << 20, 20 << 20] {
             let conn = accept(&b).await;
             let on_progress: OnProgress = {
-                let (conn, losses) = (conn.clone(), losses.clone());
+                let conn = conn.clone();
                 Arc::new(move |p| {
                     if p.file_done >= limit {
                         conn.close(9u32.into(), b"simulated loss");
-                        losses.send_replace(attempt as u32 + 1);
                     }
                 })
             };

@@ -1,14 +1,16 @@
 //! The receiving side of a transfer. Everything read here is untrusted.
 
-use crate::control::Control;
+use crate::control::{Control, write};
 use crate::limit::{Meter, Metered, Wait};
 use crate::send::kept;
 use crate::{
     About, CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_PAUSED, CLOSE_REPLACED, Connection, EndpointId,
     Error, IN_FLIGHT, Node, OnProgress, Progress, Result, closed_with,
 };
-use iroh::endpoint::RecvStream;
-use sharelink_proto::{Accept, Body, ChunkHeader, ChunkRange, FileDone, FileEntry, Reason, Want};
+use iroh::endpoint::{RecvStream, SendStream};
+use sharelink_proto::{
+    Accept, Body, ChunkHeader, ChunkRange, FileDone, FileEntry, Kept, Reason, Want, encode_kept,
+};
 use sharelink_transfer::{
     CheckedFile, FileMeta, Finished, Hash, Layout, PartialFile, check_space, name,
 };
@@ -16,10 +18,15 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::{JoinSet, spawn_blocking};
+use tokio::time::timeout;
+
+/// How often the sender is told how much is stored.
+const TELL_EVERY: Duration = Duration::from_millis(250);
 
 const MAX_FILES: u32 = 200_000;
 /// All paths of one transfer together, in bytes.
@@ -193,7 +200,24 @@ where
     F: FnOnce(IncomingOffer) -> Fut,
     Fut: Future<Output = bool>,
 {
-    let mut result = receive_inner(conn, me, root, decide, on_progress).await;
+    receive_or_pause(conn, me, root, decide, on_progress, &Notify::new()).await
+}
+
+/// The same, but a notice on `pause` stops with `Error::Paused`. What arrived is
+/// stored first, and the sender is told how much that is.
+pub async fn receive_or_pause<F, Fut>(
+    conn: &Connection,
+    me: &Node,
+    root: &Path,
+    decide: F,
+    on_progress: OnProgress,
+    pause: &Notify,
+) -> Result<Vec<PathBuf>>
+where
+    F: FnOnce(IncomingOffer) -> Fut,
+    Fut: Future<Output = bool>,
+{
+    let mut result = receive_inner(conn, me, root, decide, on_progress, pause).await;
     if matches!(result, Err(Error::Connection(_))) {
         if closed_with(conn, CLOSE_CANCELLED) {
             result = Err(Error::Cancelled);
@@ -220,6 +244,7 @@ async fn receive_inner<F, Fut>(
     root: &Path,
     decide: F,
     on_progress: OnProgress,
+    pause: &Notify,
 ) -> Result<Vec<PathBuf>>
 where
     F: FnOnce(IncomingOffer) -> Fut,
@@ -227,7 +252,7 @@ where
 {
     let (tx, rx) = conn.accept_bi().await.map_err(Error::connection)?;
     let mut control = Control { tx, rx };
-    let about = control.expect_hello().await?;
+    let (about, features) = control.expect_hello().await?;
     let (transfer_id, total_size, entries) = read_manifest(&mut control).await?;
     control.send_hello(me).await?;
 
@@ -287,7 +312,15 @@ where
         finished: Arc::new(Mutex::new(finished)),
         active: Arc::new(active),
     };
-    let received = receive_files(conn, &mut control, root, files, &mut saver, &on_progress).await;
+    let metered = Metered::new(conn);
+    let run = Run {
+        conn,
+        meter: &metered.1,
+        on_progress: &on_progress,
+        pause,
+        tell: features.kept,
+    };
+    let received = receive_files(&run, &mut control, root, files, &mut saver).await;
     // After a lost connection too, so that these files are not sent again.
     let saved = saver.wait().await;
     received?;
@@ -300,27 +333,61 @@ where
     Ok(saver.paths.into_iter().flatten().collect())
 }
 
+/// What all files of a transfer have in common while they are received.
+struct Run<'a> {
+    conn: &'a Connection,
+    meter: &'a Arc<Meter>,
+    on_progress: &'a OnProgress,
+    /// Notified when the user pauses.
+    pause: &'a Notify,
+    /// Whether the sender understands `Kept`. Versions up to 0.1.5 end the
+    /// transfer when they get it.
+    tell: bool,
+}
+
+impl Run<'_> {
+    fn report(&self, meta: &FileMeta, done: u64) {
+        (self.on_progress)(Progress {
+            file_index: meta.file_index,
+            file_done: done,
+            file_size: meta.layout.size(),
+        });
+    }
+
+    /// Saves the state, and closes the connection with the number of bytes that
+    /// are stored now.
+    async fn stop(&self, part: PartialFile, meta: &FileMeta) -> Error {
+        let stored = Kept {
+            file_index: meta.file_index,
+            bytes: kept(meta.layout, part.missing()),
+        };
+        self.report(meta, stored.bytes);
+        let error = suspend(part, Error::Paused).await;
+        let code = CLOSE_PAUSED as u32;
+        self.conn.close(code.into(), &encode_kept(&stored));
+        error
+    }
+}
+
 /// Receives each file in turn. The sender is told that a small file is done
 /// once its hash is right, but the last file only once all are in place. A
 /// sender that reports success is therefore never wrong.
 async fn receive_files(
-    conn: &Connection,
+    run: &Run<'_>,
     control: &mut Control,
     root: &Path,
     files: Vec<FileMeta>,
     saver: &mut Saver,
-    on_progress: &OnProgress,
 ) -> Result<()> {
     let last = files.last().map(|f| f.file_index);
-    let metered = Metered::new(conn);
-    let meter = &metered.1;
+    let meter = run.meter;
     for meta in files {
         let file_index = meta.file_index;
         // Files saved by an earlier attempt are not asked for.
         let known = matches!(saver.paths.get(file_index as usize), Some(Some(_)));
         let mut received = Ok(());
         if !known {
-            received = match receive_file(conn, control, root, meta, on_progress, meter).await {
+            received = match receive_file(run, control, root, meta).await {
                 Ok(file) => meter.time(Wait::Files, saver.add(file_index, file)).await,
                 Err(e) => Err(e),
             };
@@ -330,7 +397,7 @@ async fn receive_files(
         }
         let error = match &received {
             Ok(()) => String::new(),
-            Err(Error::Connection(_)) => return received,
+            Err(Error::Connection(_) | Error::Paused) => return received,
             Err(e) => reason(e).into(),
         };
         control
@@ -399,12 +466,10 @@ async fn read_manifest(control: &mut Control) -> Result<([u8; 16], u64, Vec<File
 }
 
 async fn receive_file(
-    conn: &Connection,
+    run: &Run<'_>,
     control: &mut Control,
     root: &Path,
     meta: FileMeta,
-    on_progress: &OnProgress,
-    meter: &Arc<Meter>,
 ) -> Result<CheckedFile> {
     let root = root.to_path_buf();
     let opened = meta.clone();
@@ -434,14 +499,10 @@ async fn receive_file(
             })
             .collect();
         let wanted: u64 = ranges.iter().map(|r| r.end - r.start).sum();
-        let kept = kept(meta.layout, &ranges);
+        let kept = kept(meta.layout, ranges.iter().map(|r| r.start..r.end));
         // Before anything new arrives, since that can take a while.
         if kept > 0 {
-            on_progress(Progress {
-                file_index: meta.file_index,
-                file_done: kept,
-                file_size: meta.layout.size(),
-            });
+            run.report(&meta, kept);
         }
         let request = Body::Want(Want {
             file_index: meta.file_index,
@@ -452,13 +513,18 @@ async fn receive_file(
         }
 
         let (stored, outcome) =
-            receive_chunks(conn, part, &meta, (wanted, kept), on_progress, meter).await?;
+            receive_chunks(run, &mut control.tx, part, &meta, (wanted, kept)).await?;
         part = stored;
         let good = match outcome {
             Ok(good) => good,
+            Err(Error::Paused) => return Err(run.stop(part, &meta).await),
             Err(e) => return Err(suspend(part, e).await),
         };
-        let hash = match control.next().await {
+        let end = tokio::select! {
+            end = control.next() => end,
+            () = run.pause.notified() => return Err(run.stop(part, &meta).await),
+        };
+        let hash = match end {
             Ok(Body::FileEnd(end)) if end.file_index == meta.file_index => end.hash,
             Ok(_) => {
                 let e = Error::Protocol("expected the end of the file");
@@ -480,21 +546,24 @@ async fn receive_file(
 
 /// Receives the streams for one request: the number of chunks, after so many
 /// bytes that are here already. Always gives the file back, so that its state
-/// can be saved. Returns how many chunks were good.
+/// can be saved. Returns how many chunks were good. Meanwhile, the sender is
+/// told on `control` how much is stored.
 async fn receive_chunks(
-    conn: &Connection,
+    run: &Run<'_>,
+    control: &mut SendStream,
     mut part: PartialFile,
     meta: &FileMeta,
     (wanted, mut done): (u64, u64),
-    on_progress: &OnProgress,
-    meter: &Arc<Meter>,
 ) -> Result<(PartialFile, Result<u64>)> {
     let layout = meta.layout;
     let file_index = meta.file_index;
-    let on_progress = on_progress.clone();
+    let on_progress = run.on_progress.clone();
+    let stored_bytes = Arc::new(AtomicU64::new(done));
+    let mut told = done;
 
     let (tx, mut rx) = mpsc::channel::<(ChunkHeader, Vec<u8>)>(2);
-    let meter = meter.clone();
+    let meter = run.meter.clone();
+    let counter = stored_bytes.clone();
     let writer = spawn_blocking(move || {
         let mut good = 0;
         while let Some((header, data)) =
@@ -503,6 +572,7 @@ async fn receive_chunks(
             let stored = meter.time_blocking(Wait::Files, || {
                 part.write_chunk(header.chunk_index, &header.hash, &data)?;
                 done = (done + data.len() as u64).min(layout.size());
+                counter.store(done, Ordering::Relaxed);
                 on_progress(Progress {
                     file_index,
                     file_done: done,
@@ -520,21 +590,44 @@ async fn receive_chunks(
         (part, Ok(good))
     });
 
-    let network = async {
+    let arriving = async {
         let mut streams = JoinSet::new();
         for _ in 0..wanted {
             if streams.len() >= IN_FLIGHT {
                 joined(streams.join_next().await)?;
             }
-            let stream = conn.accept_uni().await.map_err(Error::connection)?;
+            let stream = run.conn.accept_uni().await.map_err(Error::connection)?;
             streams.spawn(receive_chunk(stream, meta.clone(), tx.clone()));
         }
         while !streams.is_empty() {
             joined(streams.join_next().await)?;
         }
         Ok(())
-    }
-    .await;
+    };
+    let (ended, mut end) = oneshot::channel::<()>();
+    let network = async {
+        let result = tokio::select! {
+            result = arriving => result,
+            () = run.pause.notified() => Err(Error::Paused),
+        };
+        drop(ended);
+        result
+    };
+    // Never dropped halfway, since that could cut a message in two.
+    let telling = async {
+        while run.tell && timeout(TELL_EVERY, &mut end).await.is_err() {
+            let bytes = stored_bytes.load(Ordering::Relaxed);
+            if bytes != told {
+                told = bytes;
+                let kept = Body::Kept(Kept { file_index, bytes });
+                // A lost connection ends the rest too.
+                if write(control, kept).await.is_err() {
+                    break;
+                }
+            }
+        }
+    };
+    let (network, ()) = tokio::join!(network, telling);
     drop(tx);
 
     let (part, written) = writer.await.map_err(Error::connection)?;

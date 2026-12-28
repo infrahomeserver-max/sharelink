@@ -24,7 +24,7 @@ pub use pair::{
     Invite, Names, OpenInvite, PairRequest, PairedDevice, answer_pairing, pair_by_code,
     pair_by_link, temporary_name,
 };
-pub use receive::{IncomingOffer, receive, wait_for_sender};
+pub use receive::{IncomingOffer, receive, receive_or_pause, wait_for_sender};
 pub use send::{NetworkReport, SourceFile, send};
 pub use version::{VERSION, VERSION_TEXT};
 

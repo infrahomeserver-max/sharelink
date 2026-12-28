@@ -318,12 +318,18 @@ The connection to the relay runs over HTTPS, so transfers still work, more slowl
 | `Want` | Receiver | Chunk ranges needed per file. The same message starts and resumes |
 | `FileEnd` | Sender | Final BLAKE3 hash of the file |
 | `FileDone` | Receiver | File verified, or failed. For the last file: all files are in place (7.6) |
+| `Kept` | Receiver | File index and how many of its bytes are stored. Only for a sender with the feature `kept` |
 | `Cancel` | Both | Reason |
 | `Removed` | Both | Empty. The first and only message, in place of `Hello` (5.5) |
 
 A connection that ends early is closed with a code: 1 failed, 2 not paired, 3 replaced by a newer connection for the same transfer, 4 cancelled by the user, 5 paused by the user. After code 4 or 5 the other side stops and does not reconnect. With code 1, the closing reason is a short text for the user, such as that the receiver's disk is full. It never contains local paths. Any other code means a lost connection, so the sender tries again.
 
 **Pause.** Either side pauses by closing with code 5. Both keep what they have, as after a lost connection. Only the sender can continue, since it has the files: it sends the same transfer again, which resumes (7.6), and the receiver accepts it without asking the user again. A receiver that paused cannot ask the sender to continue; that would need a new message. An older version reads code 5 as a lost connection: an older sender therefore reconnects at once, and an older receiver waits.
+
+**Stored bytes.** Both sides show what the receiver has stored. While a file arrives, the receiver sends `Kept` 4 times a second if the number has changed. A receiver that pauses first stops and stores what it has, then closes with code 5 and an encoded `Kept` as the reason, since a message would be overtaken by the closing. After a lost connection, or a pause by the sender, the sender shows the last number it was told, which can be a little lower until they connect again.
+
+- **Older versions:** up to 0.1.5, any unknown message ends the transfer. `Kept` is therefore sent only if the sender's `Hello` lists the feature `kept`. A receiver that does not list it sends none, and the sender then counts what it hands to the network, as before. That can be about 110 MB more than what is stored: 100 chunks that the receiver's network accepts unread, and 10 MB on the way. A reason that is not a `Kept`, such as the text of older versions, is ignored.
+- The numbers are only for the screen. A number for a file that does not exist breaks the protocol, and one above the size of the file counts as its size.
 
 A file entry holds: index, relative path, size, modified time, executable flag and chunk size. Links, devices and other special files are skipped and reported.
 

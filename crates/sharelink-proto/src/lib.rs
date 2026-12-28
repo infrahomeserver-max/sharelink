@@ -15,7 +15,7 @@ pub const MAX_CONTROL_LEN: usize = 1024 * 1024;
 
 #[derive(Clone, PartialEq, Message)]
 pub struct Control {
-    #[prost(oneof = "Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
+    #[prost(oneof = "Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12")]
     pub body: Option<Body>,
 }
 
@@ -42,7 +42,20 @@ pub enum Body {
     /// In place of `Hello`: the sending device has removed the other one.
     #[prost(message, tag = "10")]
     Removed(Removed),
+    /// Only for a device with `FEATURE_KEPT`. Others end the transfer when they
+    /// get a message they do not know.
+    #[prost(message, tag = "11")]
+    Kept(Kept),
+    /// In place of `Hello`, and only for a device with `FEATURE_CONTINUE`: the
+    /// receiver asks for a transfer that the other device was sending to it.
+    #[prost(message, tag = "12")]
+    Continue(Continue),
 }
+
+/// In `Hello::features`: understands `Kept`.
+pub const FEATURE_KEPT: &str = "kept";
+/// In `Hello::features`: understands `Continue`.
+pub const FEATURE_CONTINUE: &str = "continue";
 
 #[derive(Clone, PartialEq, Message)]
 pub struct Hello {
@@ -99,6 +112,21 @@ pub struct Accept {}
 
 #[derive(Clone, PartialEq, Message)]
 pub struct Removed {}
+
+/// How much of a file the receiver has stored.
+#[derive(Clone, PartialEq, Message)]
+pub struct Kept {
+    #[prost(uint32, tag = "1")]
+    pub file_index: u32,
+    #[prost(uint64, tag = "2")]
+    pub bytes: u64,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct Continue {
+    #[prost(bytes = "vec", tag = "1")]
+    pub transfer_id: Vec<u8>,
+}
 
 #[derive(Clone, PartialEq, Message)]
 pub struct Reason {
@@ -232,6 +260,17 @@ fn decode<M: Message + Default>(bytes: &[u8]) -> Result<M, FormatError> {
     M::decode(bytes).map_err(|e| FormatError::Malformed(e.to_string()))
 }
 
+/// The final number of a receiver that pauses. It is the reason it gives when
+/// closing the connection, which would overtake a message.
+pub fn encode_kept(kept: &Kept) -> Vec<u8> {
+    kept.encode_to_vec()
+}
+
+/// Versions up to 0.1.5 give a text as the reason, which is not a number.
+pub fn decode_kept(reason: &[u8]) -> Option<Kept> {
+    decode(reason).ok()
+}
+
 /// Checks a length prefix before any memory is reserved for the message.
 pub fn control_len(prefix: [u8; 4]) -> Result<usize, FormatError> {
     let len = u32::from_le_bytes(prefix) as usize;
@@ -362,6 +401,32 @@ mod tests {
         // An older version ends the connection, as for any unknown message.
         let bytes = encode_control(Body::Removed(Removed {})).unwrap();
         assert_eq!(OldControl::decode(&bytes[4..]).unwrap().hello, None);
+    }
+
+    /// Why the two newer messages need a feature: up to 0.1.5, an unknown
+    /// message ends the transfer.
+    #[test]
+    fn an_old_version_does_not_know_the_newer_messages() {
+        let kept = Kept {
+            file_index: 1,
+            bytes: 5 << 30,
+        };
+        let transfer_id = vec![7; 16];
+        for body in [Body::Kept(kept), Body::Continue(Continue { transfer_id })] {
+            let bytes = encode_control(body.clone()).unwrap();
+            assert_eq!(decode_control(&bytes[4..]).unwrap(), body);
+            assert_eq!(OldControl::decode(&bytes[4..]).unwrap().hello, None);
+        }
+    }
+
+    #[test]
+    fn only_a_number_is_read_from_the_reason_of_a_pause() {
+        let kept = Kept {
+            file_index: 1,
+            bytes: 5 << 30,
+        };
+        assert_eq!(decode_kept(&encode_kept(&kept)), Some(kept));
+        assert_eq!(decode_kept(b"paused"), None, "from 0.1.5");
     }
 
     #[test]
