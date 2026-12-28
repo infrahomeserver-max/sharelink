@@ -395,8 +395,29 @@ if grep -q "$APP" <<< "$(adb shell dumpsys notification --noredact | grep 'Notif
 fi
 echo "PASS  no notification is left over"
 
-# The icon among the other apps.
+# The look, with a device and a transfer. The app follows the system, since no theme was chosen.
 sharp on
+for mode in light dark; do
+  adb shell cmd uimode night "$([ "$mode" = dark ] && echo yes || echo no)"
+  sleep 4
+  expect "Paused at" "the app is still there in $mode"
+  picture "app-$mode"
+done
+# A chosen theme wins over the system, which is dark now.
+adb shell am force-stop "$APP"
+adb shell "sed 's/^\(theme.\).*/\1light/' $SETTINGS > /data/local/tmp/settings"
+adb shell "cat /data/local/tmp/settings > $SETTINGS"
+if ! grep -q "light" <<< "$(adb shell grep theme "$SETTINGS")"; then
+  echo "FAIL  the theme is not in the settings"
+  exit 1
+fi
+adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+expect "laptop" "the app starts with a chosen theme"
+sleep 4
+picture app-light-on-dark
+adb shell cmd uimode night no
+
+# The icon among the other apps.
 adb shell input keyevent HOME
 sleep 3
 # The first swipe opens the list, and the others scroll it. The launcher can miss one while it adapts
