@@ -302,7 +302,13 @@ jobs:
           retention-days: 30
 
   # The emulator needs a build for its own processor type, so this shares no work with the job above.
+  # Two halves of the test side by side, since one after the other took 18 minutes. Both build the
+  # app: a job that waits for another one's build would save less.
   emulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [start, use]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -348,13 +354,14 @@ jobs:
         run: flutter build apk --release --no-pub --target-platform android-x64 --split-debug-info=build/symbols
       # It sends files to the app.
       - name: Build the command-line tool
+        if: matrix.part == 'use'
         run: |
           rustup toolchain install stable --profile minimal
           cargo +stable build --release --locked -p sharelink-cli
       - name: Start the app in an emulator
         run: |
           sudo chmod 666 /dev/kvm
-          bash ../scripts/android-smoke.sh build/app/outputs/flutter-apk/app-release.apk ../target/release/sharelink
+          bash ../scripts/android-smoke.sh ${{ matrix.part }} build/app/outputs/flutter-apk/app-release.apk ${{ matrix.part == 'use' && '../target/release/sharelink' || '' }}
 
   desktop:
     strategy:

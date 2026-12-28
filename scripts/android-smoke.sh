@@ -1,12 +1,21 @@
 #!/bin/bash
 # Starts the app in an Android emulator, and checks that the first screen appears. This proves that
-# the Rust core loads and runs on Android. Then checks that the app refuses to share its own files,
-# and how it keeps the device key, and that notifications work, with files from the command-line tool.
+# the Rust core loads and runs on Android. The rest is in two parts, which CI runs side by side:
+#   start  that the app starts on new phones, refuses to share its own files, and how it keeps the
+#          device key
+#   use    the camera, what the idle app needs, notifications with files from the command-line tool,
+#          and pictures
 # Made for GitHub's Linux machines.
-# Usage: android-smoke.sh <x86_64 apk> <command-line tool for this computer>
+# Usage: android-smoke.sh start <x86_64 apk>
+#        android-smoke.sh use <x86_64 apk> <command-line tool for this computer>
 set -euo pipefail
-APK=$1
-CLI=$(realpath "$2")
+PART=$1
+APK=$2
+case "$PART" in
+  start) PHONES=3 ;;
+  use) PHONES=1; CLI=$(realpath -e "$3") ;;
+  *) echo "Usage: android-smoke.sh start <apk> | use <apk> <command-line tool>" >&2; exit 2 ;;
+esac
 IMAGE="system-images;android-36;google_apis;x86_64"
 APP=dev.sharelink.sharelink_app
 TOOLS="$ANDROID_HOME/cmdline-tools/latest/bin"
@@ -124,15 +133,16 @@ steps() { adb logcat -d -s flutter:I | grep -o 'Sharelink start .*' || echo "no 
 # The very first start once failed in CI, with the same app that passed before and after. Only a
 # new phone shows that: later starts are faster. Each failure ends the check, and nothing is tried
 # again. The last phone is used for the rest.
-for phone in 1 2 3; do
+for phone in $(seq "$PHONES"); do
   if [ "$phone" != 1 ]; then shut_down; fi
   boot
   adb install "$APK"
   adb shell am start -W -n "$APP/.MainActivity"
-  expect "Pair your first device" "the app starts on new phone $phone of 3"
+  expect "Pair your first device" "the app starts on new phone $phone of $PHONES"
   steps
 done
 
+if [ "$PART" = start ]; then
 # Another app must not get the app to send its own private files.
 adb shell am start -W -n "$APP/.MainActivity" -a android.intent.action.SEND -t text/plain \
   --eu android.intent.extra.STREAM "file:///data/data/$APP/no_backup/sharelink/device.key"
@@ -194,6 +204,12 @@ for step in "Asking Android for" "Starting the core" "begins to encrypt"; do
   adb shell am start -W -n "$APP/.MainActivity" > /dev/null
   expect "Pair your first device" "and can be used at the next start"
 done
+exit 0
+fi
+
+# From here on, the part "use". Only an emulator image without Google Play allows root.
+adb root
+adb wait-for-device
 
 # The camera for pairing codes. The emulator has one that shows a moving test picture.
 tap() { # tap <text or ID of a button>, scrolling down to it if needed
