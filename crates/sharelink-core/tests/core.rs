@@ -1,4 +1,6 @@
-use sharelink_core::{ConnectionNews, DeviceInfo, HistoryEntry, Settings, Store, send_until_done};
+use sharelink_core::{
+    Appearance, ConnectionNews, DeviceInfo, HistoryEntry, Settings, Store, send_until_done,
+};
 use sharelink_net::{
     About, Connection, DiscoveryKey, Error, Inbound, Node, OnProgress, PairedDevice, Platform,
     SecretKey, SourceFile, receive, refuse_unpaired,
@@ -135,16 +137,29 @@ fn settings_are_kept_and_checked() {
         folder: dir.0.join("with space"),
         reduce_animations: true,
         lan_access: true,
+        appearance: Appearance::Dark,
     };
     let default = store.settings().unwrap();
     assert!(!default.lan_access, "opens nothing unless asked to");
-    store.save_settings(&settings).unwrap();
-    assert_eq!(store.settings().unwrap(), settings);
+    assert_eq!(default.appearance, Appearance::System);
+    for appearance in [Appearance::System, Appearance::Light, Appearance::Dark] {
+        settings.appearance = appearance;
+        store.save_settings(&settings).unwrap();
+        assert_eq!(store.settings().unwrap(), settings);
+    }
     // As written by versions that did not have the last settings.
     fs::write(dir.0.join("settings"), "name\tOld\nfolder\t/in\n").unwrap();
     let old = store.settings().unwrap();
     assert_eq!((old.name.as_str(), old.reduce_animations), ("Old", false));
     assert!(!old.lan_access);
+    assert_eq!(old.appearance, Appearance::System);
+    // As a newer version could write it.
+    fs::write(dir.0.join("settings"), "name\tNew\ntheme\tsepia\n").unwrap();
+    let new = store.settings().unwrap();
+    assert_eq!(
+        (new.name.as_str(), new.appearance),
+        ("New", Appearance::System)
+    );
     for bad in ["", "  ", "\u{202e}\n"] {
         settings.name = bad.into();
         assert!(store.save_settings(&settings).is_err());

@@ -180,9 +180,14 @@ class AppState extends ChangeNotifier {
     engine.settings().reduceAnimations,
   );
 
+  /// Light, dark, or like the system.
+  late final appearance = ValueNotifier(engine.settings().appearance);
+
   Future<void> saveSettings(AppSettings settings) async {
     await engine.setSettings(settings: settings);
-    if (!_disposed) reduceAnimations.value = settings.reduceAnimations;
+    if (_disposed) return;
+    reduceAnimations.value = settings.reduceAnimations;
+    appearance.value = settings.appearance;
   }
 
   final Future<List<String>> Function() pickFiles;
@@ -769,6 +774,7 @@ class AppState extends ChangeNotifier {
     _visible.dispose();
     unawaited(_events.cancel());
     reduceAnimations.dispose();
+    appearance.dispose();
     super.dispose();
   }
 }

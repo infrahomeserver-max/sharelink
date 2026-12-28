@@ -76,12 +76,14 @@ class _SettingsPageState extends State<SettingsPage> {
     String? folder,
     bool? reduceAnimations,
     bool? lanAccess,
+    Appearance? appearance,
   }) => _try(() async {
     final settings = AppSettings(
       name: name ?? _saved.name,
       folder: folder ?? _saved.folder,
       reduceAnimations: reduceAnimations ?? _saved.reduceAnimations,
       lanAccess: lanAccess ?? _saved.lanAccess,
+      appearance: appearance ?? _saved.appearance,
     );
     // Enter also takes the focus away, which asks twice to save a name.
     if (settings == _saved) return;
@@ -107,6 +109,10 @@ class _SettingsPageState extends State<SettingsPage> {
         title: 'General',
         children: [
           NameSetting(controller: _name, focus: _nameFocus, onDone: _saveName),
+          ThemeSetting(
+            appearance: _saved.appearance,
+            onChanged: (choice) => _save(appearance: choice),
+          ),
           AnimationSetting(
             reduce: _saved.reduceAnimations,
             onReduce: (on) => _save(reduceAnimations: on),

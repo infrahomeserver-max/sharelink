@@ -18,6 +18,10 @@ const _sections = ['General', 'Network and LAN', 'Updates', 'Storage', 'About'];
 
 const _rows = [
   'Name of this device',
+  'Theme',
+  'System',
+  'Light',
+  'Dark',
   'Reduce animations',
   'Connect by address',
   'Diagnostics',
@@ -138,6 +142,24 @@ void main() {
     await _tap(tester, 'Check for updates automatically');
     expect(engine.calls.last, 'automatic updates false');
     expect(engine.calls, hasLength(4));
+  }, variant: _linux);
+
+  testWidgets('a theme is used and saved at once', (tester) async {
+    final engine = await _open(tester);
+    Brightness shown() =>
+        Theme.of(tester.element(find.byType(SettingsPage))).brightness;
+    for (final (choice, saved, brightness) in [
+      ('Dark', ' dark', Brightness.dark),
+      ('Light', ' light', Brightness.light),
+      ('System', '', Brightness.light),
+    ]) {
+      await _tap(tester, choice);
+      expect(engine.calls.last, 'settings Desk /in false$saved');
+      expect(shown(), brightness, reason: choice);
+      final chip = find.widgetWithText(ChoiceChip, choice);
+      expect(tester.widget<ChoiceChip>(chip).selected, true);
+    }
+    expect(engine.calls, hasLength(3));
   }, variant: _linux);
 
   testWidgets('a new name is saved with Enter, or when leaving it', (

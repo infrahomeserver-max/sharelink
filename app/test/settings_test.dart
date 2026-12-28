@@ -69,7 +69,14 @@ void main() {
           _checkButtons(tester, size);
 
           // Every row can be reached above the buttons.
-          for (final row in ['Reduce animations', 'Diagnostics', 'About']) {
+          for (final row in [
+            'System',
+            'Light',
+            'Dark',
+            'Reduce animations',
+            'Diagnostics',
+            'About',
+          ]) {
             // In the middle, since huge text can be higher than the list.
             await Scrollable.ensureVisible(
               tester.element(find.text(row)),
@@ -90,6 +97,22 @@ void main() {
       );
     }
   }
+
+  testWidgets('a theme counts once it is saved', (tester) async {
+    final engine = await _openSettings(tester, const Size(360, 740), 1);
+    Brightness shown() =>
+        Theme.of(tester.element(find.text('Devices'))).brightness;
+    await tester.ensureVisible(find.text('Dark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    expect(shown(), Brightness.light);
+    expect(engine.calls, isEmpty);
+    await tester.tap(_save);
+    await tester.pumpAndSettle();
+    expect(engine.calls, ['settings Desk /in false dark']);
+    expect(shown(), Brightness.dark);
+  });
 
   testWidgets('Settings leave room for the keyboard of a phone', (
     tester,

@@ -24,6 +24,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late String _folder = _saved.folder;
   late bool _reduceAnimations = _saved.reduceAnimations;
   late bool _lanAccess = _saved.lanAccess;
+  late Appearance _appearance = _saved.appearance;
   late final bool _savedUpdates = widget.state.updates?.automatic ?? false;
   late bool _automaticUpdates = _savedUpdates;
   String? _error;
@@ -46,6 +47,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
       folder: _folder,
       reduceAnimations: _reduceAnimations,
       lanAccess: _lanAccess,
+      appearance: _appearance,
     );
     try {
       await widget.state.saveSettings(settings);
@@ -77,6 +79,10 @@ class _SettingsDialogState extends State<SettingsDialog> {
       onChoose: _chooseFolder,
     ),
     const SizedBox(height: 16),
+    ThemeSetting(
+      appearance: _appearance,
+      onChanged: (choice) => setState(() => _appearance = choice),
+    ),
     AnimationSetting(
       reduce: _reduceAnimations,
       onReduce: (on) => setState(() => _reduceAnimations = on),

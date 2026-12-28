@@ -1663,14 +1663,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AppSettings dco_decode_app_settings(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return AppSettings(
       name: dco_decode_String(arr[0]),
       folder: dco_decode_String(arr[1]),
       reduceAnimations: dco_decode_bool(arr[2]),
       lanAccess: dco_decode_bool(arr[3]),
+      appearance: dco_decode_appearance(arr[4]),
     );
+  }
+
+  @protected
+  Appearance dco_decode_appearance(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return Appearance.values[raw as int];
   }
 
   @protected
@@ -2094,12 +2101,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_folder = sse_decode_String(deserializer);
     var var_reduceAnimations = sse_decode_bool(deserializer);
     var var_lanAccess = sse_decode_bool(deserializer);
+    var var_appearance = sse_decode_appearance(deserializer);
     return AppSettings(
       name: var_name,
       folder: var_folder,
       reduceAnimations: var_reduceAnimations,
       lanAccess: var_lanAccess,
+      appearance: var_appearance,
     );
+  }
+
+  @protected
+  Appearance sse_decode_appearance(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return Appearance.values[inner];
   }
 
   @protected
@@ -2610,6 +2626,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.folder, serializer);
     sse_encode_bool(self.reduceAnimations, serializer);
     sse_encode_bool(self.lanAccess, serializer);
+    sse_encode_appearance(self.appearance, serializer);
+  }
+
+  @protected
+  void sse_encode_appearance(Appearance self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

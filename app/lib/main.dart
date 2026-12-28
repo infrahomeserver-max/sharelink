@@ -81,6 +81,7 @@ Future<AppState> _startOnAndroid(StartAttempt attempt) async {
       folder: files.receiveFolder,
       reduceAnimations: false,
       lanAccess: false,
+      appearance: Appearance.system,
     );
     await engine.setSettings(settings: settings);
   }
@@ -229,10 +230,12 @@ class SharelinkApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder(
-      valueListenable: state.reduceAnimations,
-      builder: (context, chosen, home) {
-        final reduce = chosen || MediaQuery.disableAnimationsOf(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([state.reduceAnimations, state.appearance]),
+      builder: (context, home) {
+        final reduce =
+            state.reduceAnimations.value ||
+            MediaQuery.disableAnimationsOf(context);
         ThemeData theme(Brightness brightness) => reduce
             ? appTheme(brightness).copyWith(pageTransitionsTheme: _still)
             : appTheme(brightness);
@@ -242,6 +245,11 @@ class SharelinkApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           theme: theme(Brightness.light),
           darkTheme: theme(Brightness.dark),
+          themeMode: switch (state.appearance.value) {
+            Appearance.system => ThemeMode.system,
+            Appearance.light => ThemeMode.light,
+            Appearance.dark => ThemeMode.dark,
+          },
           // Questions appear above every screen.
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(disableAnimations: reduce),

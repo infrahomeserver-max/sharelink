@@ -53,6 +53,7 @@ impl Device {
             folder: dir.join("in"),
             reduce_animations: false,
             lan_access,
+            appearance: Default::default(),
         };
         store.save_settings(&settings).unwrap();
         let key = store.key().unwrap();

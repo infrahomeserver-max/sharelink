@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'diagnostics_screen.dart';
+import 'src/rust/api/engine.dart';
 
 /// The settings that the dialog and the page share. Each only shows a value and
 /// tells about a change. When that is saved is up to the dialog or the page.
@@ -66,6 +67,58 @@ class FolderSetting extends StatelessWidget {
       ],
     );
   }
+}
+
+class ThemeSetting extends StatelessWidget {
+  const ThemeSetting({
+    required this.appearance,
+    required this.onChanged,
+    super.key,
+  });
+
+  final Appearance appearance;
+  final ValueChanged<Appearance> onChanged;
+
+  static String name(Appearance appearance) => switch (appearance) {
+    Appearance.system => 'System',
+    Appearance.light => 'Light',
+    Appearance.dark => 'Dark',
+  };
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    // The choices move below the title if there is no room next to it.
+    child: SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 16,
+        runSpacing: 8,
+        children: [
+          Text('Theme', style: Theme.of(context).textTheme.bodyLarge),
+          Semantics(
+            label: 'Theme',
+            explicitChildNodes: true,
+            // Chips instead of one bar, since they wrap with large text.
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final choice in Appearance.values)
+                  ChoiceChip(
+                    label: Text(name(choice)),
+                    selected: choice == appearance,
+                    onSelected: (_) => onChanged(choice),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class AnimationSetting extends StatelessWidget {

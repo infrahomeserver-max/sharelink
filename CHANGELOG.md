@@ -4,6 +4,9 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+- A calmer look, the same on all systems: grey surfaces and one blue accent instead of teal, in light and dark.
+- Settings has "Theme", with System, Light and Dark. Until you choose one, Sharelink follows your system.
+
 ## 0.1.5 (2026-12-27)
 
 - Sending no longer mistakes the short Wi-Fi pauses of a phone that saves power for a full network, which could make transfers very slow. The device that sends needs this version.

@@ -27,6 +27,37 @@ pub struct Settings {
     pub reduce_animations: bool,
     /// Use a fixed port, and the addresses typed in for paired devices.
     pub lan_access: bool,
+    pub appearance: Appearance,
+}
+
+/// Whether the app is light or dark.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Appearance {
+    /// Like the rest of the system.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    /// Unknown words count as the default, since a newer version may have
+    /// written them.
+    fn from_word(word: Option<&str>) -> Self {
+        match word {
+            Some("light") => Self::Light,
+            Some("dark") => Self::Dark,
+            _ => Self::System,
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
 }
 
 /// What a paired device last said about itself, besides its name.
@@ -143,6 +174,7 @@ impl Store {
             folder: get("folder").map_or_else(downloads_folder, PathBuf::from),
             reduce_animations: get("reduce_animations").as_deref() == Some("yes"),
             lan_access: get("lan_access").as_deref() == Some("yes"),
+            appearance: Appearance::from_word(get("theme").as_deref()),
         })
     }
 
@@ -158,8 +190,10 @@ impl Store {
         let folder = folder.ok_or_else(|| invalid("this folder name is not supported"))?;
         let word = |on| if on { "yes" } else { "no" };
         let (reduce, lan) = (word(settings.reduce_animations), word(settings.lan_access));
+        let theme = settings.appearance.word();
         let text = format!(
-            "name\t{name}\nfolder\t{folder}\nreduce_animations\t{reduce}\nlan_access\t{lan}\n"
+            "name\t{name}\nfolder\t{folder}\nreduce_animations\t{reduce}\nlan_access\t{lan}\n\
+             theme\t{theme}\n"
         );
         self.replace("settings", &text)
     }

@@ -97,4 +97,6 @@ Small decisions made without asking, one line each.
 - 2026-12-27: The digits of a percentage no longer roll. With two decimals and 4 changes a second, they would only blur.
 - 2026-12-27: The list of devices waits 0.7 seconds after the last touch before it changes its order, since a second tap may follow.
 - 2026-12-27: A longer round trip alone no longer slows a sender down, since a phone's sleeping radio causes it too. The fast start ends when sending more brings nothing, as in BBR, instead of going back to iroh's default, which is slow when single packets get lost.
+- 2026-12-28 (owner): Grey surfaces and one blue accent. The accent is one constant in `app/lib/theme.dart`, and its lighter and darker forms are mixed from it. The greys and the green of "online" are fixed. A test fails if text gets hard to read or a surface gets a tint.
+- 2026-12-28: The short start screen, before the settings are read, always follows the system's light or dark mode.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

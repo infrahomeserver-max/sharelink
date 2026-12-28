@@ -77,6 +77,15 @@ pub struct AppSettings {
     /// Connect to paired devices by address too. The fixed port that this needs
     /// is used from the next start on.
     pub lan_access: bool,
+    pub appearance: Appearance,
+}
+
+/// Whether the app is light or dark.
+pub enum Appearance {
+    /// Like the rest of the system.
+    System,
+    Light,
+    Dark,
 }
 
 /// How other devices can reach this one by address.
@@ -463,6 +472,11 @@ impl AppEngine {
             folder: settings.folder.display().to_string(),
             reduce_animations: settings.reduce_animations,
             lan_access: settings.lan_access,
+            appearance: match settings.appearance {
+                sharelink_core::Appearance::System => Appearance::System,
+                sharelink_core::Appearance::Light => Appearance::Light,
+                sharelink_core::Appearance::Dark => Appearance::Dark,
+            },
         }
     }
 
@@ -472,6 +486,11 @@ impl AppEngine {
             folder: settings.folder.into(),
             reduce_animations: settings.reduce_animations,
             lan_access: settings.lan_access,
+            appearance: match settings.appearance {
+                Appearance::System => sharelink_core::Appearance::System,
+                Appearance::Light => sharelink_core::Appearance::Light,
+                Appearance::Dark => sharelink_core::Appearance::Dark,
+            },
         })
     }
 

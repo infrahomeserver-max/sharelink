@@ -229,6 +229,7 @@ void main() {
   _screen('settings-small-window', _smallWindow, settings);
   _screen('settings-large-text', _desktop, settings, textScale: 2);
   _screen('settings-phone', _phone, settings);
+  _screen('settings-phone-dark', _phone, settings, brightness: dark);
   _screen('settings-phone-landscape', _phoneFlat, settings);
 
   _screen('diagnostics', _phone, (tester, engine) async {

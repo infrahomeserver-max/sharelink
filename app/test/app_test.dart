@@ -219,6 +219,7 @@ class FakeEngine implements AppEngine {
   Future<void> openPage({required String url}) async => calls.add('open $url');
 
   bool lanAccess = false;
+  Appearance appearance = Appearance.system;
 
   @override
   AppSettings settings() => AppSettings(
@@ -226,15 +227,18 @@ class FakeEngine implements AppEngine {
     folder: '/in',
     reduceAnimations: false,
     lanAccess: lanAccess,
+    appearance: appearance,
   );
 
   @override
   Future<void> setSettings({required AppSettings settings}) async {
     if (settingsProblem.isNotEmpty) throw settingsProblem;
     lanAccess = settings.lanAccess;
+    appearance = settings.appearance;
+    final theme = appearance == Appearance.system ? '' : ' ${appearance.name}';
     calls.add(
       'settings ${settings.name} ${settings.folder} '
-      '${settings.reduceAnimations}${lanAccess ? ' lan' : ''}',
+      '${settings.reduceAnimations}${lanAccess ? ' lan' : ''}$theme',
     );
   }
 

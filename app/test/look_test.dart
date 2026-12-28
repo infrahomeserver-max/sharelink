@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/device_info.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/theme.dart';
@@ -54,6 +55,9 @@ void main() {
           colors.onSecondaryContainer,
           colors.secondaryContainer,
         ),
+        // The colors that chips have for their text.
+        ('chosen chip', colors.onSecondaryContainer, colors.primaryContainer),
+        ('other chip', colors.onSurfaceVariant, colors.surfaceContainerHigh),
         ('failed icon', colors.onErrorContainer, colors.errorContainer),
         (
           'offline icon',
@@ -79,7 +83,67 @@ void main() {
       // Not a rule of WCAG, but a card must not melt into the page.
       expect(_contrast(card, page), greaterThanOrEqualTo(1.15));
     });
+
+    test('the ${brightness.name} surfaces are grey', () {
+      final theme = appTheme(brightness);
+      final colors = theme.colorScheme;
+      for (final (name, color) in [
+        ('page', theme.scaffoldBackgroundColor),
+        ('app bar', theme.appBarTheme.backgroundColor!),
+        ('card', theme.cardTheme.color!),
+        ('shadow', theme.cardTheme.shadowColor!),
+        ('dialog', theme.dialogTheme.backgroundColor!),
+        ('sheet', colors.surfaceContainerLow),
+        ('highest', colors.surfaceContainerHighest),
+        ('dim', colors.surfaceDim),
+        ('bright', colors.surfaceBright),
+        ('snack bar', colors.inverseSurface),
+        ('second button', colors.secondaryContainer),
+        ('secondary', colors.secondary),
+        ('line', colors.outlineVariant),
+        ('outline', colors.outline),
+      ]) {
+        final parts = [color.r, color.g, color.b]..sort();
+        // Differences this small look like grey.
+        expect(parts.last - parts.first, lessThan(0.04), reason: name);
+      }
+      expect(colors.surfaceTint.a, 0);
+    });
   }
+
+  testWidgets('the theme follows the system until one is chosen', (
+    tester,
+  ) async {
+    final platform = tester.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    platform.platformBrightnessTestValue = Brightness.dark;
+    late AppState state;
+    await open(tester, onState: (s) => state = s);
+    Brightness shown() =>
+        Theme.of(tester.element(find.text('Phone'))).brightness;
+    expect(shown(), Brightness.dark);
+    platform.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpAndSettle();
+    expect(shown(), Brightness.light, reason: 'changes with the system');
+
+    for (final (choice, expected) in [
+      (Appearance.dark, Brightness.dark),
+      (Appearance.system, Brightness.light),
+    ]) {
+      final old = state.engine.settings();
+      await state.saveSettings(
+        AppSettings(
+          name: old.name,
+          folder: old.folder,
+          reduceAnimations: old.reduceAnimations,
+          lanAccess: old.lanAccess,
+          appearance: choice,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(shown(), expected, reason: choice.name);
+    }
+  });
 
   testWidgets('the main actions have the accent color', (tester) async {
     await open(tester);

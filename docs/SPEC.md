@@ -458,6 +458,10 @@ The app remembers what it is sending, so that the user does not have to choose t
 - **File `updates`** in the data folder, one setting per line, with a tab after its name: `automatic` and `told` (`yes` or `no`), `checked` (when the last check began, in seconds since 1970) and `found` (the newest release known). A missing file means on, but not told yet. In a damaged file, whatever is unclear counts as off. Older versions ignore the file.
 - **Shown to the user:** a banner on the main screen, which "Later" hides until the next start, and a dot at Settings. Both go once that version is installed. A failed check is shown only after "Check now".
 
+### 9.7 Theme
+
+The app is light or dark like the system, unless the user chooses one in Settings. The choice is the line `theme` in the file `settings`, with `light`, `dark` or `system`. If the line is missing or has another word, it counts as `system`. Older versions ignore it, and drop it when they save.
+
 ## 10. Open questions
 
 1. **What is Sharelink's license?** AGPL would allow the existing BLE transport. MIT or Apache would not. The answer also sets the CI license check.

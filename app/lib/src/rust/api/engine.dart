@@ -209,12 +209,14 @@ class AppSettings {
   /// Connect to paired devices by address too. The fixed port that this needs
   /// is used from the next start on.
   final bool lanAccess;
+  final Appearance appearance;
 
   const AppSettings({
     required this.name,
     required this.folder,
     required this.reduceAnimations,
     required this.lanAccess,
+    required this.appearance,
   });
 
   @override
@@ -222,7 +224,8 @@ class AppSettings {
       name.hashCode ^
       folder.hashCode ^
       reduceAnimations.hashCode ^
-      lanAccess.hashCode;
+      lanAccess.hashCode ^
+      appearance.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -232,7 +235,16 @@ class AppSettings {
           name == other.name &&
           folder == other.folder &&
           reduceAnimations == other.reduceAnimations &&
-          lanAccess == other.lanAccess;
+          lanAccess == other.lanAccess &&
+          appearance == other.appearance;
+}
+
+/// Whether the app is light or dark.
+enum Appearance {
+  /// Like the rest of the system.
+  system,
+  light,
+  dark,
 }
 
 class Device {

@@ -2186,11 +2186,26 @@ impl SseDecode for crate::api::engine::AppSettings {
         let mut var_folder = <String>::sse_decode(deserializer);
         let mut var_reduceAnimations = <bool>::sse_decode(deserializer);
         let mut var_lanAccess = <bool>::sse_decode(deserializer);
+        let mut var_appearance = <crate::api::engine::Appearance>::sse_decode(deserializer);
         return crate::api::engine::AppSettings {
             name: var_name,
             folder: var_folder,
             reduce_animations: var_reduceAnimations,
             lan_access: var_lanAccess,
+            appearance: var_appearance,
+        };
+    }
+}
+
+impl SseDecode for crate::api::engine::Appearance {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::engine::Appearance::System,
+            1 => crate::api::engine::Appearance::Light,
+            2 => crate::api::engine::Appearance::Dark,
+            _ => unreachable!("Invalid variant for Appearance: {}", inner),
         };
     }
 }
@@ -2793,6 +2808,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::AppSettings {
             self.folder.into_into_dart().into_dart(),
             self.reduce_animations.into_into_dart().into_dart(),
             self.lan_access.into_into_dart().into_dart(),
+            self.appearance.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2805,6 +2821,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::AppSettings>
     for crate::api::engine::AppSettings
 {
     fn into_into_dart(self) -> crate::api::engine::AppSettings {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::engine::Appearance {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::System => 0.into_dart(),
+            Self::Light => 1.into_dart(),
+            Self::Dark => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::engine::Appearance
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::Appearance>
+    for crate::api::engine::Appearance
+{
+    fn into_into_dart(self) -> crate::api::engine::Appearance {
         self
     }
 }
@@ -3202,6 +3240,24 @@ impl SseEncode for crate::api::engine::AppSettings {
         <String>::sse_encode(self.folder, serializer);
         <bool>::sse_encode(self.reduce_animations, serializer);
         <bool>::sse_encode(self.lan_access, serializer);
+        <crate::api::engine::Appearance>::sse_encode(self.appearance, serializer);
+    }
+}
+
+impl SseEncode for crate::api::engine::Appearance {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::engine::Appearance::System => 0,
+                crate::api::engine::Appearance::Light => 1,
+                crate::api::engine::Appearance::Dark => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
