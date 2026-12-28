@@ -151,7 +151,7 @@ Expand-Archive "$HOME\Downloads\sharelink-app-windows.zip" "$env:LOCALAPPDATA\Pr
 
 ### macOS
 
-Needs macOS 12 or later. Tested on Apple silicon only.
+Needs macOS 12 or later on a Mac with Apple silicon (M1 or later). It does not run on Intel Macs. The app up to version 0.1.5 also contained a copy for Intel, which was never tested.
 
 1. Install the app and remove the download block. macOS sets that block because Apple has not checked the app:
 
@@ -188,7 +188,7 @@ With a computer and USB debugging, `adb install sharelink-android.apk` does the 
 
 #### If the APK download is slow or stops
 
-The APK is about 34 MB. Downloads from GitHub can be slow, and can be cut off. A file that is too small does not install: Android then says that there is a problem with the package.
+The APK is about 27 MB (34 MB up to version 0.1.5). Downloads from GitHub can be slow, and can be cut off. A file that is too small does not install: Android then says that there is a problem with the package.
 
 - **In a browser:** open the list of downloads and choose **Resume** or **Retry**. If that fails, delete the file and download it again.
 - **With a computer:** this continues where it stopped. Repeat it until it is complete, then copy the file to the phone.

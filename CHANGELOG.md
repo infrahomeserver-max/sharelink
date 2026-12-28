@@ -8,6 +8,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 - Settings has "Theme", with System, Light and Dark. Until you choose one, Sharelink follows your system.
 - If pairing cannot connect, Sharelink tries once more by itself before it shows an error.
 - The app is smaller on every system, both to download and once installed, most of all on macOS.
+- The macOS app is only for Macs with Apple silicon (M1 or later) and no longer runs on Intel Macs. Older versions contained a copy for Intel that was never tested.
 
 ## 0.1.5 (2026-12-27)
 
