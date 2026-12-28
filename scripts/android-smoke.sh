@@ -213,13 +213,15 @@ adb wait-for-device
 
 # The camera for pairing codes. The emulator has one that shows a moving test picture.
 tap() { # tap <text or ID of a button>, scrolling down to it if needed
-  local node=
+  local node= x y
   for _ in $(seq 20); do
     screen=$(adb exec-out uiautomator dump /dev/tty 2>&1 || true)
     node=$(grep -o "<node [^>]*$1[^>]*>" <<< "$screen" | grep 'clickable="true"' | head -1 || true)
     if [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]]; then
-      adb shell input tap $(((BASH_REMATCH[1] + BASH_REMATCH[3]) / 2)) \
-        $(((BASH_REMATCH[2] + BASH_REMATCH[4]) / 2))
+      x=$(((BASH_REMATCH[1] + BASH_REMATCH[3]) / 2))
+      y=$(((BASH_REMATCH[2] + BASH_REMATCH[4]) / 2))
+      echo "TAP  $1 at $x,$y in ${BASH_REMATCH[0]}, from and to (the phone's time):"
+      adb shell "date +%T.%N; input tap $x $y; date +%T.%N"
       return
     fi
     if grep -q "Nearby devices" <<< "$screen"; then adb shell input swipe 150 400 150 250 500; fi
@@ -292,6 +294,34 @@ logged() { # logged <words in offer.log> <what it proves>
   tail -c 2000 offer.log
   explain || true
   exit 1
+}
+
+# Taps a button of a notification once, and checks that the app gets it. In CI run 52271378237, a tap
+# on "Pause" did nothing, and nobody could tell whether it had reached the app.
+presses() { adb logcat -d -s Sharelink:I | grep -c "Notification button: $1" || true; }
+press() { # press <Accept|Decline|Pause>
+  local name=${1,,} before
+  before=$(presses "$name")
+  tap "text=\"$1\""
+  for _ in $(seq 10); do
+    if [ "$(presses "$name")" -gt "$before" ]; then
+      echo "PASS  the app gets the tap on \"$1\""
+      notification_log
+      return
+    fi
+    sleep 1
+  done
+  echo "FAIL  the tap on \"$1\" did not reach the app"
+  notification_log
+  explain || true
+  exit 1
+}
+# When Android got a new version of a notification, and which taps on buttons it saw.
+notification_log() {
+  echo "--- notifications, newest last"
+  adb logcat -d -b events | grep -E 'notification_(enqueue|action_clicked|cancel)' | grep "$APP" \
+    | tail -n 12 | cut -c 1-200 || true
+  adb logcat -d -s Sharelink:I | grep "Notification button" | tail -n 3 || true
 }
 
 adb shell pm clear "$APP" > /dev/null
@@ -381,7 +411,7 @@ expect "laptop wants to send you a file" "a second offer arrives"
 adb shell cmd statusbar expand-notifications
 expect 'text="laptop wants to send you a file"' "an offer is in the notifications"
 picture offer
-tap 'text="Decline"'
+press Decline
 logged "declined" "declining there reaches the sender"
 
 # With another app in front. Large enough to still be running when the script looks.
@@ -393,14 +423,14 @@ offer large.bin
 sleep 3
 adb shell cmd statusbar expand-notifications
 expect 'text="laptop wants to send you a file"' "an offer is shown over other apps"
-tap 'text="Accept"'
+press Accept
 # Android closes the notifications when the answered offer goes away.
 sleep 3
 adb shell cmd statusbar expand-notifications
 expect 'text="Pause"' "accepting there starts the transfer, with its progress"
 expect 'text="Cancel"' "which can be cancelled"
 picture progress
-tap 'text="Pause"'
+press Pause
 logged "paused" "pausing there reaches the sender"
 adb shell cmd statusbar collapse
 adb shell am start -W -n "$APP/.MainActivity" > /dev/null

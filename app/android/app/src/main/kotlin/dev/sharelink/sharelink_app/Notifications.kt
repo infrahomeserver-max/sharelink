@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.util.Log
 import java.util.UUID
 
 /**
@@ -158,12 +159,15 @@ object Notifications {
     }
 
     private const val RUN = "run"
-    private const val BUTTON = "button"
+    const val BUTTON = "button"
     private const val NUMBER = "number"
 }
 
 /** Receives the buttons. Not exported, so only this app's own notifications can call it. */
 class NotificationButtons : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) =
+    override fun onReceive(context: Context, intent: Intent) {
+        // For scripts/android-smoke.sh: tells a tap that got lost from one that did not work.
+        Log.i("Sharelink", "Notification button: ${intent.getStringExtra(Notifications.BUTTON)}")
         Notifications.pressed(context.applicationContext, intent)
+    }
 }
