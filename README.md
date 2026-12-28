@@ -4,7 +4,7 @@
 
 Sharelink runs on **Linux, Windows, macOS and Android**. There is an app for all four, and a command-line tool for the three desktop systems.
 
-> **Status: early test version (0.1.x).** Automated tests pass on Linux, Windows and macOS, and the app starts on all three and in an Android emulator. It has not been tried on real phones or between real computers yet, and its security has not been independently reviewed. Do not rely on it for sensitive files.
+> **Status: early test version (0.1.x).** Automated tests pass on Linux, Windows and macOS, and the app starts on all three and in an Android emulator. Trials on real devices have only begun, with one phone and one laptop, and its security has not been independently reviewed. Do not rely on it for sensitive files.
 
 ## Highlights
 
@@ -28,7 +28,7 @@ Install Sharelink on **both** devices. On Linux, macOS and Windows, one command 
 
 **Android**: open this link on the phone, then follow the [Android steps](#android):
 
-**[Download the newest APK](https://github.com/infrahomeserver-max/sharelink/releases/latest/download/sharelink-android.apk)** (about 34 MB). If the download is slow or stops, see [below](#if-the-apk-download-is-slow-or-stops). All versions are on the [Releases](https://github.com/infrahomeserver-max/sharelink/releases) page.
+**[Download the newest APK](https://github.com/infrahomeserver-max/sharelink/releases/latest/download/sharelink-android.apk)** (about 27 MB, or 34 MB up to version 0.1.5). If the download is slow or stops, see [below](#if-the-apk-download-is-slow-or-stops). All versions are on the [Releases](https://github.com/infrahomeserver-max/sharelink/releases) page.
 
 **Linux and macOS**, in a terminal:
 
@@ -299,7 +299,7 @@ If the other device does not appear, there are two more ways. Confirm on the fir
 
 The other device asks first. Choose **Accept**. Received files are in your Downloads folder, or in **Downloads/Sharelink** on Android. On a computer, you can choose another folder in **Settings**.
 
-If the connection is lost, Sharelink waits and continues by itself. After a pause or a restart, choose **Continue** on the sending device.
+If the connection is lost, Sharelink waits and continues by itself. After a pause, or a restart of the sending device, choose **Continue** on either device. On the receiving one, this needs a version after 0.1.5 on both, and it cannot continue what was paused on the other device. If the receiving app was closed, continue on the sending device.
 
 ## Command line
 
