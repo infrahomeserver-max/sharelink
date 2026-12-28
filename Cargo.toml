@@ -35,6 +35,12 @@ sharelink-transfer = { path = "crates/sharelink-transfer" }
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# Errors still name the file and line, but a debugger cannot show the values of variables. All of it
+# makes one set of test builds 6.4 instead of 2.7 GB. When it is needed, for one build:
+# CARGO_PROFILE_DEV_DEBUG=full
+[profile.dev]
+debug = "line-tables-only"
+
 # Without this, tests spend most of their time in slow encryption and network code: the engine
 # tests kept all 3 processors of GitHub's macOS machine busy for longer than their time limit.
 # Our own crates stay easy to debug.

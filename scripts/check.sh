@@ -45,4 +45,10 @@ if step build "${TEST[@]}" --no-run; then
 else
   FAILED=1
 fi
+
+# Cargo keeps old builds forever.
+SIZE="$(du -sm target/debug 2>/dev/null | cut -f 1)"
+if [ "${SIZE:-0}" -gt 15000 ]; then
+  echo "NOTE  target/debug has $((SIZE / 1000)) GB. To empty it: bash scripts/clean-target.sh"
+fi
 exit $FAILED
