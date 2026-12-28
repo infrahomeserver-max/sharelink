@@ -63,7 +63,7 @@ abstract class AppEngine implements RustOpaqueInterface {
   /// Looks for devices on this network at once, and shows this one to them.
   Future<void> refresh();
 
-  /// Only for transfers this device sends.
+  /// If this device receives, it asks the sender until that is there.
   Future<void> resume({required int transfer});
 
   /// The address typed in for a paired device. Empty if there is none.
@@ -153,6 +153,9 @@ class AppEvent {
   /// Total size, or bytes done.
   final PlatformInt64 bytes;
   final bool incoming;
+
+  /// For a transfer that is paused or waits: whether `resume` can help.
+  final bool canResume;
   final List<Device> devices;
 
   const AppEvent({
@@ -165,6 +168,7 @@ class AppEvent {
     required this.count,
     required this.bytes,
     required this.incoming,
+    required this.canResume,
     required this.devices,
   });
 
@@ -179,6 +183,7 @@ class AppEvent {
       count.hashCode ^
       bytes.hashCode ^
       incoming.hashCode ^
+      canResume.hashCode ^
       devices.hashCode;
 
   @override
@@ -195,6 +200,7 @@ class AppEvent {
           count == other.count &&
           bytes == other.bytes &&
           incoming == other.incoming &&
+          canResume == other.canResume &&
           devices == other.devices;
 }
 

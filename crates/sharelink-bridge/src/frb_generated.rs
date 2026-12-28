@@ -2163,6 +2163,7 @@ impl SseDecode for crate::api::engine::AppEvent {
         let mut var_count = <u32>::sse_decode(deserializer);
         let mut var_bytes = <i64>::sse_decode(deserializer);
         let mut var_incoming = <bool>::sse_decode(deserializer);
+        let mut var_canResume = <bool>::sse_decode(deserializer);
         let mut var_devices = <Vec<crate::api::engine::Device>>::sse_decode(deserializer);
         return crate::api::engine::AppEvent {
             kind: var_kind,
@@ -2174,6 +2175,7 @@ impl SseDecode for crate::api::engine::AppEvent {
             count: var_count,
             bytes: var_bytes,
             incoming: var_incoming,
+            can_resume: var_canResume,
             devices: var_devices,
         };
     }
@@ -2787,6 +2789,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::AppEvent {
             self.count.into_into_dart().into_dart(),
             self.bytes.into_into_dart().into_dart(),
             self.incoming.into_into_dart().into_dart(),
+            self.can_resume.into_into_dart().into_dart(),
             self.devices.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -3229,6 +3232,7 @@ impl SseEncode for crate::api::engine::AppEvent {
         <u32>::sse_encode(self.count, serializer);
         <i64>::sse_encode(self.bytes, serializer);
         <bool>::sse_encode(self.incoming, serializer);
+        <bool>::sse_encode(self.can_resume, serializer);
         <Vec<crate::api::engine::Device>>::sse_encode(self.devices, serializer);
     }
 }

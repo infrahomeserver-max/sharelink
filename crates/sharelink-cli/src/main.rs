@@ -6,9 +6,9 @@ use sharelink_core::{
     send_until_done,
 };
 use sharelink_net::{
-    About, Attempt, EndpointId, Inbound, IncomingOffer, Invite, Names, Node, OnProgress,
-    PairRequest, PairedDevice, SecretKey, SourceFile, answer_pairing, pair_by_code, pair_by_link,
-    receive, refuse_unpaired, tell_removed, temporary_name, wait_for_sender,
+    About, Attempt, Continues, EndpointId, Inbound, IncomingOffer, Invite, Names, Node, OnProgress,
+    PairRequest, PairedDevice, SecretKey, SourceFile, answer_asked, answer_pairing, pair_by_code,
+    pair_by_link, receive, refuse_unpaired, tell_removed, temporary_name, wait_for_sender,
 };
 use std::error::Error;
 use std::io::Write;
@@ -405,6 +405,11 @@ async fn receive_one(
     if let Err(sharelink_net::Error::Removed) = received {
         note_removed(store, id, &sharelink_net::Error::Removed);
         return Err(format!("{} removed this device", device.name).into());
+    }
+    if let Err(sharelink_net::Error::Asked(_)) = received {
+        // This tool remembers nothing that it was sending.
+        answer_asked(&conn, Continues::Gone);
+        return Err(format!("{} asked for a transfer that has ended", device.name).into());
     }
     for path in received? {
         println!("\nSaved {}", path.display());

@@ -1643,8 +1643,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AppEvent dco_decode_app_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return AppEvent(
       kind: dco_decode_event_kind(arr[0]),
       number: dco_decode_u_32(arr[1]),
@@ -1655,7 +1655,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       count: dco_decode_u_32(arr[6]),
       bytes: dco_decode_i_64(arr[7]),
       incoming: dco_decode_bool(arr[8]),
-      devices: dco_decode_list_device(arr[9]),
+      canResume: dco_decode_bool(arr[9]),
+      devices: dco_decode_list_device(arr[10]),
     );
   }
 
@@ -2079,6 +2080,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_count = sse_decode_u_32(deserializer);
     var var_bytes = sse_decode_i_64(deserializer);
     var var_incoming = sse_decode_bool(deserializer);
+    var var_canResume = sse_decode_bool(deserializer);
     var var_devices = sse_decode_list_device(deserializer);
     return AppEvent(
       kind: var_kind,
@@ -2090,6 +2092,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       count: var_count,
       bytes: var_bytes,
       incoming: var_incoming,
+      canResume: var_canResume,
       devices: var_devices,
     );
   }
@@ -2616,6 +2619,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.count, serializer);
     sse_encode_i_64(self.bytes, serializer);
     sse_encode_bool(self.incoming, serializer);
+    sse_encode_bool(self.canResume, serializer);
     sse_encode_list_device(self.devices, serializer);
   }
 
@@ -3065,7 +3069,7 @@ class AppEngineImpl extends RustOpaque implements AppEngine {
   Future<void> refresh() =>
       RustLib.instance.api.crateApiEngineAppEngineRefresh(that: this);
 
-  /// Only for transfers this device sends.
+  /// If this device receives, it asks the sender until that is there.
   Future<void> resume({required int transfer}) => RustLib.instance.api
       .crateApiEngineAppEngineResume(that: this, transfer: transfer);
 

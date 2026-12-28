@@ -10,6 +10,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 - On Android, the progress in a transfer's notification changes every 5 seconds instead of every second. A tap on "Pause" or "Cancel" should get lost less often.
 - A transfer whose connection is lost, or whose other device closes the app, says "Interrupted" and how far it got. When it starts again, both devices show at once what was kept, instead of 0 B.
 - Both devices show the same progress: what the receiving one has stored. The sending one used to be ahead, sometimes by many MB. Both devices need this version for that. With older versions, transfers work as before.
+- The receiving device has a button to continue a paused or interrupted transfer. If the other device is not there, it waits for it. It cannot continue what was paused on the other device. Both devices need this version for that.
 - When you close Sharelink on a computer, the other device sees at once that a transfer was interrupted.
 - The app is smaller on every system, both to download and once installed, most of all on macOS.
 - The macOS app is only for Macs with Apple silicon (M1 or later) and no longer runs on Intel Macs. Older versions contained a copy for Intel that was never tested.

@@ -2,7 +2,7 @@
 
 use sharelink_net::{
     About, Connection, Error, Inbound, IncomingOffer, Limit, Node, OnProgress, Platform, SecretKey,
-    SourceFile, answers_at, receive, receive_or_pause, send, watch_link,
+    SourceFile, answers_at, receive, receive_or_pause, send, send_or_pause, watch_link,
 };
 use sharelink_proto::{
     Accept, Body, ChunkHeader, ChunkRange, FileDone, FileEnd, FileEntry, Hello, ManifestPart,
@@ -449,7 +449,9 @@ async fn an_older_sender_gets_no_message_it_does_not_know() {
         assert_eq!(done, Some(Body::FileDone(FileDone::default())));
         out.close(0u32.into(), b"done");
     };
-    let (got, ()) = tokio::join!(receive(&inc, &b, &dst.0, yes, quiet()), older);
+    // Nor is it ever asked to continue.
+    let decide = async |offer: IncomingOffer| !offer.can_continue;
+    let (got, ()) = tokio::join!(receive(&inc, &b, &dst.0, decide, quiet()), older);
     let expected = data.repeat(CHUNKS as usize);
     assert!(fs::read(&got.unwrap()[0]).unwrap() == expected);
 }
@@ -490,9 +492,67 @@ async fn files_can_be_sent_to_an_older_version_with_progress() {
     assert_eq!(*seen.lock().unwrap(), [mib, 2 * mib, 3 * mib]);
 }
 
+/// The sender must hear of the pause first. If it saw that its chunks are no
+/// longer taken, it would connect again and undo the pause, as 0.1.5 does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_comes_before_the_chunks_are_dropped() {
+    let dst = TempDir::new();
+    let (a, b) = (node().await, node().await);
+    let (out, inc) = link(&a, &b).await;
+    let pause = tokio::sync::Notify::new();
+    let data = vec![7; MIB];
+    let layout = Layout::for_size(MIB as u64);
+    let older = async {
+        let (mut tx, mut rx) = out.open_bi().await.unwrap();
+        say(&mut tx, Body::Hello(old_hello())).await;
+        let offer = Offer {
+            transfer_id: vec![3; 16],
+            total_size: layout.size(),
+            file_count: 1,
+        };
+        say(&mut tx, Body::Offer(offer)).await;
+        let files = vec![entry("old", layout.size())];
+        say(&mut tx, Body::ManifestPart(ManifestPart { files })).await;
+        for _ in 0..3 {
+            hear(&mut rx).await.unwrap();
+        }
+        let header = ChunkHeader {
+            transfer_id: [3; 16],
+            file_index: 0,
+            chunk_index: 0,
+            len: MIB as u32,
+            hash: layout.hash_chunk(0, &data),
+        };
+        let mut stream = out.open_uni().await.unwrap();
+        stream.write_all(&header.encode()).await.unwrap();
+        stream.write_all(&data[..MIB / 2]).await.unwrap();
+        // Until the receiver has begun to read it.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        pause.notify_one();
+        let ended = stream.stopped().await;
+        assert!(ended.is_err(), "it was dropped first: {ended:?}");
+        out.close_reason().unwrap().to_string()
+    };
+    let (got, why) = tokio::join!(
+        receive_or_pause(&inc, &b, &dst.0, yes, quiet(), &pause),
+        older
+    );
+    assert!(matches!(got, Err(Error::Paused)), "{got:?}");
+    assert_eq!(why, "closed by peer: 5");
+}
+
 /// The sender must show what the receiver has stored, not what it handed over.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pause_gives_both_sides_the_same_number() {
+async fn a_pause_by_the_receiver_gives_both_sides_the_same_number() {
+    pause_with_equal_numbers(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_by_the_sender_gives_both_sides_the_same_number() {
+    pause_with_equal_numbers(true).await;
+}
+
+async fn pause_with_equal_numbers(sender: bool) {
     let (src, dst) = (TempDir::new(), TempDir::new());
     let (a, b) = (node().await, node().await);
     let files = [src.file("big", 160 * MIB).0];
@@ -509,9 +569,15 @@ async fn a_pause_gives_both_sides_the_same_number() {
             }
         })
     };
+    let never = tokio::sync::Notify::new();
+    let (here, there) = if sender {
+        (&*pause, &never)
+    } else {
+        (&never, &*pause)
+    };
     let (sent, got) = tokio::join!(
-        send(&out, &a, &files, |_| {}, by_sender),
-        receive_or_pause(&inc, &b, &dst.0, yes, by_receiver, &pause)
+        send_or_pause(&out, &a, &files, |_| {}, by_sender, here),
+        receive_or_pause(&inc, &b, &dst.0, yes, by_receiver, there)
     );
     assert!(matches!(sent, Err(Error::Paused)), "{sent:?}");
     assert!(matches!(got, Err(Error::Paused)), "{got:?}");

@@ -174,6 +174,8 @@ pub struct IncomingOffer {
     /// Names as sent by the peer, in order. Escape them before display.
     pub files: Vec<(String, u64)>,
     pub total_size: u64,
+    /// Whether the sender understands `ask_to_continue`.
+    pub can_continue: bool,
 }
 
 /// Waits after `receive` until the sender has read that everything arrived, and
@@ -233,6 +235,8 @@ where
             tokio::spawn(async move { wait_for_sender(&conn).await });
         }
         Err(Error::Rejected(_)) => wait_for_sender(conn).await,
+        // The caller answers.
+        Err(Error::Asked(_)) => {}
         Err(e) => conn.close((CLOSE_FAILED as u32).into(), reason(e).as_bytes()),
     }
     result
@@ -262,6 +266,7 @@ where
         transfer_id,
         files: entries.iter().map(|e| (e.path.clone(), e.size)).collect(),
         total_size,
+        can_continue: features.can_continue,
     };
     let peer = *conn.remote_id().as_bytes();
     let files: Vec<FileMeta> = entries
@@ -590,14 +595,26 @@ async fn receive_chunks(
         (part, Ok(good))
     });
 
-    let arriving = async {
-        let mut streams = JoinSet::new();
+    let (stop, stopping) = watch::channel(false);
+    let arriving = async |streams: &mut JoinSet<Result<()>>| {
         for _ in 0..wanted {
             if streams.len() >= IN_FLIGHT {
                 joined(streams.join_next().await)?;
             }
-            let stream = run.conn.accept_uni().await.map_err(Error::connection)?;
-            streams.spawn(receive_chunk(stream, meta.clone(), tx.clone()));
+            let mut stream = run.conn.accept_uni().await.map_err(Error::connection)?;
+            let (conn, mut stopping) = (run.conn.clone(), stopping.clone());
+            let (meta, tx) = (meta.clone(), tx.clone());
+            streams.spawn(async move {
+                tokio::select! {
+                    result = receive_chunk(&mut stream, meta, tx) => return result,
+                    _ = stopping.wait_for(|stop| *stop) => {}
+                }
+                // Dropping a stream tells the sender at once, which would look
+                // like a lost connection if that came before the pause.
+                conn.closed().await;
+                drop(stream);
+                Err(Error::Paused)
+            });
         }
         while !streams.is_empty() {
             joined(streams.join_next().await)?;
@@ -606,10 +623,16 @@ async fn receive_chunks(
     };
     let (ended, mut end) = oneshot::channel::<()>();
     let network = async {
+        let mut streams = JoinSet::new();
         let result = tokio::select! {
-            result = arriving => result,
+            result = arriving(&mut streams) => result,
             () = run.pause.notified() => Err(Error::Paused),
         };
+        if matches!(result, Err(Error::Paused)) {
+            // `Run::stop` closes the connection, which ends them.
+            stop.send_replace(true);
+            streams.detach_all();
+        }
         drop(ended);
         result
     };
@@ -641,7 +664,7 @@ fn joined(next: Option<std::result::Result<Result<()>, tokio::task::JoinError>>)
 }
 
 async fn receive_chunk(
-    mut stream: RecvStream,
+    stream: &mut RecvStream,
     meta: FileMeta,
     tx: mpsc::Sender<(ChunkHeader, Vec<u8>)>,
 ) -> Result<()> {

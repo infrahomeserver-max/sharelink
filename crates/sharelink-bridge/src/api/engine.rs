@@ -217,6 +217,8 @@ pub struct AppEvent {
     /// Total size, or bytes done.
     pub bytes: i64,
     pub incoming: bool,
+    /// For a transfer that is paused or waits: whether `resume` can help.
+    pub can_resume: bool,
     pub devices: Vec<Device>,
 }
 
@@ -431,7 +433,7 @@ impl AppEngine {
         self.engine.pause(transfer);
     }
 
-    /// Only for transfers this device sends.
+    /// If this device receives, it asks the sender until that is there.
     pub async fn resume(&self, transfer: u32) -> Result<(), String> {
         self.engine.resume(transfer)
     }
@@ -601,6 +603,7 @@ fn convert(event: Event) -> AppEvent {
         count: 0,
         bytes: 0,
         incoming: false,
+        can_resume: false,
         devices: Vec::new(),
     };
     out.kind = match event {
@@ -669,8 +672,12 @@ fn convert(event: Event) -> AppEvent {
             out.bytes = done as i64;
             EventKind::Progress
         }
-        Event::Waiting { transfer } => {
+        Event::Waiting {
+            transfer,
+            can_resume,
+        } => {
             out.number = transfer;
+            out.can_resume = can_resume;
             EventKind::Waiting
         }
         Event::Reachable(found) => {
@@ -701,8 +708,13 @@ fn convert(event: Event) -> AppEvent {
             });
             EventKind::Link
         }
-        Event::Paused { transfer, reason } => {
+        Event::Paused {
+            transfer,
+            reason,
+            can_resume,
+        } => {
             out.number = transfer;
+            out.can_resume = can_resume;
             out.text = reason.unwrap_or_default();
             EventKind::Paused
         }

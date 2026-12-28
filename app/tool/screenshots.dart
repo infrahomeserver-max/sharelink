@@ -122,7 +122,14 @@ Future<void> _transfers(WidgetTester tester, FakeEngine engine) async {
   add(event(EventKind.finished, number: 1, items: ['/in/report-2026.pdf']));
   start(2, 'Living room tablet', '214 files', 1900000000);
   add(event(EventKind.progress, number: 2, bytes: 640000000));
-  add(event(EventKind.paused, number: 2, text: 'the app was closed'));
+  add(
+    event(
+      EventKind.paused,
+      number: 2,
+      text: 'the app was closed',
+      canResume: true,
+    ),
+  );
   start(3, 'Office laptop', 'backup.tar', 88000000000);
   add(event(EventKind.failed, number: 3, text: 'the receiver declined'));
   start(4, 'Pixel 9', 'Holiday video.mp4', 3400000000, incoming: true);
@@ -256,7 +263,13 @@ void main() {
   });
   _screen('no-transfers', _desktop, (_, _) async {});
   _screen('no-devices', _desktop, _transfers, paired: []);
-  _screen('welcome-dark', _phone, (_, _) async {}, paired: [], brightness: dark);
+  _screen(
+    'welcome-dark',
+    _phone,
+    (_, _) async {},
+    paired: [],
+    brightness: dark,
+  );
   _screen('pair-dark', _phone, brightness: dark, (tester, engine) async {
     await tester.pump();
     await tester.tap(find.text('Pair a device'));

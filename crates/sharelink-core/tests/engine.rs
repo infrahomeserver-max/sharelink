@@ -1,7 +1,10 @@
 //! The engine behind the app, with two devices on this computer.
 
 use sharelink_core::{Engine, Event, Settings, Store, Unsent};
-use sharelink_net::{Invite, LAN_PORT, Platform, VERSION};
+use sharelink_net::{
+    Continues, Error, Invite, LAN_PORT, Node, Platform, SecretKey, SourceFile, VERSION,
+    ask_to_continue, transfer_id,
+};
 use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
@@ -533,7 +536,12 @@ async fn pause_from(sender: bool) {
     assert_eq!(a.wait(paused).await, sent);
     assert_eq!(b.wait(paused).await, received);
 
-    assert!(b.engine.resume(received).is_err(), "only the sender can");
+    if sender {
+        // What the sender's user paused, the receiver cannot continue.
+        b.engine.resume(received).unwrap();
+        let answer = b.wait(stopped).await;
+        assert_eq!(answer, (Some("Paused on laptop".into()), true));
+    }
     a.engine.resume(sent).unwrap();
     let (number, paths) = b
         .wait(|e| {
@@ -559,10 +567,128 @@ async fn paused_at(device: &mut Device) -> (u32, Option<u64>) {
     (transfer, last)
 }
 
-/// Paused on the phone, then the laptop's app is closed and opened again, and
-/// the same file is sent. Only the missing part may be sent.
+/// The reason of a pause, and whether `resume` can help.
+fn stopped(e: &Event) -> Option<(Option<String>, bool)> {
+    match e {
+        Event::Paused {
+            reason, can_resume, ..
+        } => Some((reason.clone(), *can_resume)),
+        Event::Failed { message, .. } => panic!("failed: {message}"),
+        _ => None,
+    }
+}
+
+/// How a transfer continues after the sender's app was closed.
+#[derive(Clone, Copy, PartialEq)]
+enum Again {
+    Sent,
+    AskedBefore,
+    AskedAfter,
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pause_and_a_closed_sender_lose_nothing() {
+    after_a_pause_and_a_closed_sender(Again::Sent).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_receiver_can_continue_before_the_sender_is_back() {
+    after_a_pause_and_a_closed_sender(Again::AskedBefore).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_receiver_can_continue_once_the_sender_is_back() {
+    after_a_pause_and_a_closed_sender(Again::AskedAfter).await;
+}
+
+/// The receiver paused, and the sender runs all the time.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_receiver_can_pause_and_continue() {
+    let (mut a, mut b) = paired().await;
+    let (path, data) = a.file("big", 400 << 20);
+    a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    b.answer_offer(true).await;
+    let received = b.wait(progress).await;
+    b.engine.pause(received);
+    assert_eq!(b.wait(stopped).await, (None, true));
+    a.wait(paused).await;
+    b.engine.resume(received).unwrap();
+    let (number, paths) = b
+        .wait(|e| {
+            assert_eq!(offer(e), None, "asked again");
+            finished(e)
+        })
+        .await;
+    assert_eq!(number, received);
+    assert!(fs::read(&paths[0]).unwrap() == data);
+    a.wait(finished).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_receiver_is_told_that_the_sender_no_longer_has_the_transfer() {
+    let (mut a, mut b) = paired().await;
+    let path = a.file("big", 400 << 20).0;
+    let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    b.answer_offer(true).await;
+    let received = b.wait(progress).await;
+    b.engine.pause(received);
+    b.wait(paused).await;
+    a.wait(paused).await;
+    a.engine.cancel(sent);
+    a.wait(failed).await;
+    b.engine.resume(received).unwrap();
+    let why = "laptop no longer has it. Send it again on laptop";
+    assert_eq!(b.wait(stopped).await, (Some(why.into()), false));
+}
+
+/// Only the device that a transfer goes to can ask for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_else_can_make_a_device_send() {
+    let (mut a, mut b) = paired().await;
+    let mut c = Device::new("phone").await;
+    pair(&a, &mut c).await;
+    let path = a.file("big", 400 << 20).0;
+    let files = [SourceFile::new(&path).unwrap()];
+    let id = transfer_id(a.engine.id(), b.engine.id(), &files);
+    a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    b.answer_offer(true).await;
+    let received = b.wait(progress).await;
+    b.engine.pause(received);
+    a.wait(paused).await;
+
+    // The devices as an attacker who has their keys would run them.
+    let (mut nodes, to) = (Vec::new(), a.address());
+    for device in [&b, &c] {
+        device.engine.stop().await;
+        let key = Store::open(&device.dir.join("store"))
+            .unwrap()
+            .key()
+            .unwrap();
+        nodes.push(Node::start(key, false).await.unwrap());
+    }
+    nodes.push(Node::start(SecretKey::generate(), false).await.unwrap());
+    let ask = async |node: &Node, id| {
+        let conn = node.connect(a.engine.id(), &[to]).await.unwrap();
+        ask_to_continue(&conn, id).await
+    };
+    let mut wrong = id;
+    wrong[15] ^= 1;
+    assert_eq!(ask(&nodes[0], wrong).await.unwrap(), Continues::Gone);
+    assert_eq!(ask(&nodes[1], id).await.unwrap(), Continues::Gone);
+    let stranger = ask(&nodes[2], id).await;
+    assert!(matches!(stranger, Err(Error::Removed)), "{stranger:?}");
+    while let Ok(event) = a.events.try_recv() {
+        assert!(!matches!(event, Event::Started { .. }), "it sends");
+    }
+    // The same request from the right device works.
+    assert_eq!(ask(&nodes[0], id).await.unwrap(), Continues::Yes);
+    a.wait(|e| matches!(e, Event::Started { .. }).then_some(()))
+        .await;
+}
+
+/// Paused on the phone, then the laptop's app is closed and opened again. Only
+/// the missing part may be sent.
+async fn after_a_pause_and_a_closed_sender(again: Again) {
     let (mut a, mut b) = paired().await;
     let (path, data) = a.file("big", 400 << 20);
     a.engine
@@ -584,9 +710,22 @@ async fn a_pause_and_a_closed_sender_lose_nothing() {
     assert_eq!(paused_at(&mut a).await.1, Some(shown));
     a.engine.stop().await;
 
+    if again == Again::AskedBefore {
+        b.engine.resume(first).unwrap();
+        let waits = b.wait(|e| match e {
+            Event::Waiting { can_resume, .. } => Some(*can_resume),
+            _ => None,
+        });
+        assert!(!waits.await, "it is being tried already");
+    }
     (a.engine, a.events) = Device::start("laptop", &a.dir).await;
     a.engine.add_address(b.engine.id(), b.address());
-    a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    b.engine.add_address(a.engine.id(), a.address());
+    match again {
+        Again::Sent => drop(a.engine.send(b.engine.id(), vec![path]).await.unwrap()),
+        Again::AskedBefore => {}
+        Again::AskedAfter => b.engine.resume(first).unwrap(),
+    }
     // The first number is what was kept.
     let kept = b
         .wait(|e| match e {

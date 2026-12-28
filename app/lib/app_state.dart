@@ -106,9 +106,13 @@ class Transfer {
     _doneThen = bytes;
   }
 
+  /// Whether the engine can continue it, or ask the sender to.
+  bool _canResume = false;
+
   /// After an interruption, the old speed says nothing.
-  void interrupt(TransferStatus to) {
+  void interrupt(TransferStatus to, {bool canResume = false}) {
     status = to;
+    _canResume = canResume;
     link = null;
     speed = null;
     _measured = null;
@@ -134,8 +138,10 @@ class Transfer {
       status == TransferStatus.running ||
       (status == TransferStatus.waiting && !incoming);
 
-  /// Only the sender has the files to continue with.
-  bool get canResume => status == TransferStatus.paused && !incoming;
+  /// Not while it is being tried already, nor if the sender cannot be asked.
+  bool get canResume =>
+      _canResume &&
+      (status == TransferStatus.paused || status == TransferStatus.waiting);
 
   /// An empty transfer has no size to divide by.
   double get fraction => total == 0 ? 0 : (done / total).clamp(0, 1).toDouble();
@@ -734,10 +740,10 @@ class AppState extends ChangeNotifier {
           return;
         }
       case EventKind.waiting:
-        transfer?.interrupt(TransferStatus.waiting);
+        transfer?.interrupt(TransferStatus.waiting, canResume: event.canResume);
       case EventKind.paused:
         transfer
-          ?..interrupt(TransferStatus.paused)
+          ?..interrupt(TransferStatus.paused, canResume: event.canResume)
           ..message = event.text;
       case EventKind.finished:
         if (transfer != null && event.text.isNotEmpty) {

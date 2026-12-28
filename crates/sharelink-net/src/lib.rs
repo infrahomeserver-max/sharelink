@@ -25,13 +25,13 @@ pub use pair::{
     pair_by_link, temporary_name,
 };
 pub use receive::{IncomingOffer, receive, receive_or_pause, wait_for_sender};
-pub use send::{NetworkReport, SourceFile, send};
+pub use send::{NetworkReport, SourceFile, send, send_or_pause, transfer_id};
 pub use version::{VERSION, VERSION_TEXT};
 
 use discovery::Discovery;
 use iroh::endpoint::{BindOpts, ConnectionError, QuicTransportConfig, presets};
 use iroh::{Endpoint, EndpointAddr, RelayMode, TransportAddr};
-use sharelink_proto::{ALPN_PAIR, ALPN_TRANSFER, Body, FormatError, Removed};
+use sharelink_proto::{ALPN_PAIR, ALPN_TRANSFER, Body, Continue, FormatError, Removed};
 use std::fmt::Display;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -55,6 +55,10 @@ const CLOSE_NOT_PAIRED: u64 = 2;
 const CLOSE_REPLACED: u64 = 3;
 const CLOSE_CANCELLED: u64 = 4;
 const CLOSE_PAUSED: u64 = 5;
+/// Answers to `Continue`.
+const CLOSE_CONTINUES: u64 = 6;
+const CLOSE_PAUSED_HERE: u64 = 7;
+const CLOSE_GONE: u64 = 8;
 
 #[derive(Debug)]
 pub enum Error {
@@ -71,6 +75,9 @@ pub enum Error {
     /// Paused, here or on the other device. What arrived is kept, and
     /// sending again continues.
     Paused,
+    /// Not a transfer: the other device asks for one with this ID that this one
+    /// was sending to it. Answer with `answer_asked`.
+    Asked([u8; 16]),
     /// The other device reported a problem.
     Peer(String),
     /// The other device broke the protocol.
@@ -97,6 +104,7 @@ impl Display for Error {
             Self::Removed => write!(f, "the other device removed this one. Pair them again"),
             Self::Cancelled => write!(f, "cancelled on the other device"),
             Self::Paused => write!(f, "paused"),
+            Self::Asked(_) => write!(f, "the other device asked to continue a transfer"),
             Self::Peer(why) => write!(f, "the other device reported: {}", why.escape_debug()),
             Self::Protocol(what) => write!(f, "the other device broke the protocol: {what}"),
             Self::SourceChanged(name) => write!(f, "{name} changed while it was being sent"),
@@ -404,6 +412,59 @@ pub async fn tell_removed(conn: &Connection) -> Result<()> {
     let _ = tokio::time::timeout(TELL_TIMEOUT, conn.closed()).await;
     refuse_unpaired(conn);
     Ok(())
+}
+
+/// What a sender says when the receiver asks it to continue a transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Continues {
+    /// It connects by itself.
+    Yes,
+    /// Its user paused it.
+    PausedThere,
+    /// It was cancelled, has ended, or its files are gone.
+    Gone,
+}
+
+/// Asks a sender, over a connection to it, to continue a transfer. Only for a
+/// device that said it understands this, see `IncomingOffer::can_continue`.
+pub async fn ask_to_continue(conn: &Connection, transfer_id: [u8; 16]) -> Result<Continues> {
+    let ask = async {
+        let (tx, rx) = conn.open_bi().await.map_err(Error::connection)?;
+        let mut control = control::Control { tx, rx };
+        let transfer_id = transfer_id.to_vec();
+        control
+            .send(Body::Continue(Continue { transfer_id }))
+            .await?;
+        // It answers by closing, so that no answer can be overtaken by that.
+        let _ = tokio::time::timeout(TELL_TIMEOUT, conn.closed()).await;
+        Ok(())
+    };
+    // A refusal can come before the question is out, and counts all the same.
+    let asked: Result<()> = ask.await;
+    for (code, answer) in [
+        (CLOSE_CONTINUES, Continues::Yes),
+        (CLOSE_PAUSED_HERE, Continues::PausedThere),
+        (CLOSE_GONE, Continues::Gone),
+    ] {
+        if closed_with(conn, code) {
+            return Ok(answer);
+        }
+    }
+    if closed_with(conn, CLOSE_NOT_PAIRED) {
+        return Err(Error::Removed);
+    }
+    asked?;
+    Err(Error::Connection("no answer".into()))
+}
+
+/// Answers `Error::Asked`.
+pub fn answer_asked(conn: &Connection, answer: Continues) {
+    let code = match answer {
+        Continues::Yes => CLOSE_CONTINUES,
+        Continues::PausedThere => CLOSE_PAUSED_HERE,
+        Continues::Gone => CLOSE_GONE,
+    };
+    conn.close((code as u32).into(), b"");
 }
 
 /// Ends a transfer for good. The other device is told, and does not retry.

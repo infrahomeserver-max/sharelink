@@ -1,5 +1,6 @@
 //! The sending side of a transfer.
 
+use crate::about::Features;
 use crate::control::{Control, read, write};
 use crate::limit::{Meter, Metered, Wait};
 use crate::{
@@ -19,9 +20,11 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::{JoinSet, spawn_blocking};
 
+/// How long a pause may take until the receiver has confirmed everything.
+const PAUSE_LIMIT: Duration = Duration::from_secs(2);
 /// Keeps each manifest message well under the size limit.
 const ENTRIES_PER_PART: usize = 200;
 
@@ -113,7 +116,7 @@ fn modified_ms(meta: &Metadata) -> i64 {
 
 /// The same files between the same devices give the same ID, so sending them
 /// again resumes an unfinished transfer.
-fn transfer_id(from: EndpointId, to: EndpointId, files: &[SourceFile]) -> [u8; 16] {
+pub fn transfer_id(from: EndpointId, to: EndpointId, files: &[SourceFile]) -> [u8; 16] {
     let mut hasher = blake3::Hasher::new_derive_key("sharelink 2026-12-20 transfer id v1");
     hasher.update(from.as_bytes());
     hasher.update(to.as_bytes());
@@ -174,9 +177,24 @@ pub async fn send(
     on_about: impl FnOnce(About),
     on_progress: OnProgress,
 ) -> Result<NetworkReport> {
+    let never = Notify::new();
+    send_or_pause(conn, me, files, on_about, on_progress, &never).await
+}
+
+/// Like `send`. A notice on `pause` ends it with `Error::Paused`. The receiver
+/// first gets up to 2 seconds to confirm what is on the way, so that both sides
+/// show the same number.
+pub async fn send_or_pause(
+    conn: &Connection,
+    me: &Node,
+    files: &[SourceFile],
+    on_about: impl FnOnce(About),
+    on_progress: OnProgress,
+    pause: &Notify,
+) -> Result<NetworkReport> {
     // Dropping this future before it ends means that the user cancelled.
     let _guard = CancelOnDrop(conn);
-    let mut result = send_inner(conn, me, files, on_about, &on_progress).await;
+    let mut result = send_inner(conn, me, files, on_about, &on_progress, pause).await;
     // If the receiver ended the transfer on purpose, trying again is no use.
     if let (Err(Error::Connection(_)), Some(ConnectionError::ApplicationClosed(close))) =
         (&result, conn.close_reason())
@@ -205,6 +223,7 @@ pub async fn send(
     let report = NetworkReport::new(conn);
     match &result {
         Ok(()) => conn.close(0u32.into(), b"done"),
+        Err(Error::Paused) => crate::pause(conn),
         Err(_) => conn.close((CLOSE_FAILED as u32).into(), b"failed"),
     }
     result.map(|()| report)
@@ -225,8 +244,55 @@ async fn send_inner(
     files: &[SourceFile],
     on_about: impl FnOnce(About),
     on_progress: &OnProgress,
+    pause: &Notify,
 ) -> Result<()> {
     let id = transfer_id(me.id(), conn.remote_id(), files);
+    let (control, features) = tokio::select! {
+        accepted = offer(conn, me, files, id, on_about) => accepted?,
+        () = pause.notified() => return Err(Error::Paused),
+    };
+    let metered = Metered::new(conn);
+    let (answers, rx) = mpsc::channel(4);
+    let (stop, stopping) = watch::channel(false);
+    let (tell_stored, stored) = watch::channel((0, 0));
+    let mut receiver = Receiver {
+        tx: control.tx,
+        rx,
+        tells: features.kept,
+        stopping,
+        stored,
+    };
+    let sending = async {
+        for (i, file) in files.iter().enumerate() {
+            let meter = &metered.1;
+            send_file(conn, &mut receiver, id, i as u32, file, on_progress, meter).await?;
+        }
+        Ok(())
+    };
+    let too_long = async {
+        pause.notified().await;
+        stop.send_replace(true);
+        tokio::time::sleep(PAUSE_LIMIT).await;
+        // Before `sending` is dropped, since the receiver could take chunks
+        // that end halfway for a lost connection.
+        crate::pause(conn);
+    };
+    // In the same task, so that nothing is reported once this has ended.
+    tokio::select! {
+        result = sending => result,
+        never = read_answers(control.rx, files, on_progress, answers, tell_stored) => match never {},
+        () = too_long => Err(Error::Paused),
+    }
+}
+
+/// Offers the files, and waits until the receiver accepts.
+async fn offer(
+    conn: &Connection,
+    me: &Node,
+    files: &[SourceFile],
+    id: [u8; 16],
+    on_about: impl FnOnce(About),
+) -> Result<(Control, Features)> {
     let (tx, rx) = conn.open_bi().await.map_err(Error::connection)?;
     let mut control = Control { tx, rx };
 
@@ -260,28 +326,9 @@ async fn send_inner(
     let (about, features) = control.expect_hello().await?;
     on_about(about);
     match control.next().await? {
-        Body::Accept(_) => {}
-        Body::Reject(reason) => return Err(Error::Rejected(reason.text)),
-        _ => return Err(Error::Protocol("expected an answer to the offer")),
-    }
-    let metered = Metered::new(conn);
-    let (answers, rx) = mpsc::channel(4);
-    let mut receiver = Receiver {
-        tx: control.tx,
-        rx,
-        tells: features.kept,
-    };
-    let sending = async {
-        for (i, file) in files.iter().enumerate() {
-            let meter = &metered.1;
-            send_file(conn, &mut receiver, id, i as u32, file, on_progress, meter).await?;
-        }
-        Ok(())
-    };
-    // In the same task, so that nothing is reported once this has ended.
-    tokio::select! {
-        result = sending => result,
-        never = read_answers(control.rx, files, on_progress, answers) => match never {},
+        Body::Accept(_) => Ok((control, features)),
+        Body::Reject(reason) => Err(Error::Rejected(reason.text)),
+        _ => Err(Error::Protocol("expected an answer to the offer")),
     }
 }
 
@@ -291,6 +338,10 @@ struct Receiver {
     rx: mpsc::Receiver<Result<Body>>,
     /// Whether it says how much it has stored.
     tells: bool,
+    /// Set once the user here pauses.
+    stopping: watch::Receiver<bool>,
+    /// The latest file and how much of it is stored.
+    stored: watch::Receiver<(u32, u64)>,
 }
 
 impl Receiver {
@@ -307,11 +358,15 @@ async fn read_answers(
     files: &[SourceFile],
     on_progress: &OnProgress,
     answers: mpsc::Sender<Result<Body>>,
+    stored: watch::Sender<(u32, u64)>,
 ) -> Infallible {
     loop {
         let answer = match read(&mut rx).await {
             Ok(Body::Kept(kept)) => match report_kept(on_progress, files, &kept) {
-                Ok(()) => continue,
+                Ok(()) => {
+                    stored.send_replace((kept.file_index, kept.bytes));
+                    continue;
+                }
                 Err(e) => Err(e),
             },
             answer => answer,
@@ -345,10 +400,20 @@ async fn send_file(
     let mut file = File::open(&source.path)?;
     source.check_unchanged(&file)?;
     let mut hashes = vec![None; layout.chunk_count() as usize];
+    let mut stopping = receiver.stopping.clone();
+    // Nothing is on the way before the first request.
+    let mut first = tokio::select! {
+        answer = receiver.next() => Some(answer?),
+        _ = stopping.wait_for(|stop| *stop) => return Err(Error::Paused),
+    };
 
     // The receiver asks again if a chunk arrived damaged.
     loop {
-        let want = match receiver.next().await? {
+        let answer = match first.take() {
+            Some(answer) => answer,
+            None => receiver.next().await?,
+        };
+        let want = match answer {
             Body::Want(want) if want.file_index == file_index => want,
             Body::FileDone(done) if done.file_index == file_index => {
                 if !done.error.is_empty() {
@@ -363,6 +428,7 @@ async fn send_file(
         };
         check_ranges(&want.ranges, layout.chunk_count())?;
         let mut done = kept(layout, want.ranges.iter().map(|r| r.start..r.end));
+        let before = done;
         // Before anything new is sent, since that can take a while.
         if done > 0 {
             report(on_progress, file_index, done, source.size);
@@ -383,6 +449,9 @@ async fn send_file(
             if streams.len() >= IN_FLIGHT {
                 done += joined(meter.time(Wait::Network, streams.join_next()).await)?;
                 handed_over(done);
+            }
+            if *stopping.borrow() {
+                break;
             }
             let (conn, meter) = (conn.clone(), meter.clone());
             let header = ChunkHeader {
@@ -412,6 +481,13 @@ async fn send_file(
         while !streams.is_empty() {
             done += joined(meter.time(Wait::Network, streams.join_next()).await)?;
             handed_over(done);
+        }
+        if *stopping.borrow() {
+            if receiver.tells && done > before {
+                let all = |stored: &(u32, u64)| stored.0 == file_index && stored.1 >= done;
+                let _ = receiver.stored.wait_for(all).await;
+            }
+            return Err(Error::Paused);
         }
 
         (file, hashes) = reader.await.map_err(Error::connection)??;

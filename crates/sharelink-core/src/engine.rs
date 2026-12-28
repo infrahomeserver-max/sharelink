@@ -3,20 +3,20 @@
 
 use crate::lan::{Lan, is_private, parse_address};
 use crate::{
-    ConnectionNews, DeviceInfo, HistoryEntry, Removed, Settings, Store, Unsent, Updates,
-    connect_to_pair, remove_old_transfers, send_until_done, update,
+    ConnectionNews, DeviceInfo, HistoryEntry, LONGEST_WAIT, Removed, Settings, Store, Unsent,
+    Updates, connect_to_pair, remove_old_transfers, send_until_done, update,
 };
 use sharelink_net::{
-    About, Attempt, Connection, Diagnostics, EndpointId, Error, Inbound, IncomingOffer, Invite,
-    LAN_PORT, Link, Medium, Names, NetworkReport, Node, OnProgress, OpenInvite, PairRequest,
-    PairedDevice, SecretKey, SourceFile, answer_pairing, answers_at, cancel, pair_by_code,
-    pair_by_link, peer_addresses, receive_or_pause, refuse_unpaired, tell_removed, temporary_name,
-    watch_link,
+    About, Attempt, Connection, Continues, Diagnostics, EndpointId, Error, Inbound, IncomingOffer,
+    Invite, LAN_PORT, Link, Medium, Names, NetworkReport, Node, OnProgress, OpenInvite,
+    PairRequest, PairedDevice, SecretKey, SourceFile, answer_asked, answer_pairing, answers_at,
+    ask_to_continue, cancel, pair_by_code, pair_by_link, peer_addresses, receive_or_pause,
+    refuse_unpaired, tell_removed, temporary_name, transfer_id, watch_link,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -92,12 +92,17 @@ pub enum Event {
     /// The connection was lost. The transfer continues once it is back.
     Waiting {
         transfer: u32,
+        /// Whether `Engine::resume` can help. Not while it is trying already.
+        can_resume: bool,
     },
-    /// Paused on either device. What arrived is kept. Only the sender can
-    /// continue, with `Engine::resume`. A reason is given if no user did it.
+    /// Paused on either device. What arrived is kept. Continues with
+    /// `Engine::resume`. A reason is given if no user did it here.
     Paused {
         transfer: u32,
         reason: Option<String>,
+        /// False for a receiver whose sender has an older version or no longer
+        /// has the transfer.
+        can_resume: bool,
     },
     Finished {
         transfer: u32,
@@ -133,12 +138,29 @@ struct Accepted {
     pause: Arc<Notify>,
     /// Paused by the user here.
     paused: bool,
+    /// Whether files are arriving now.
+    running: bool,
+    /// Whether the sender can be asked to continue.
+    can_continue: bool,
+    asking: Option<Asking>,
+}
+
+/// Asks a sender to continue, until this is dropped.
+struct Asking(AbortHandle);
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// A transfer being sent.
 struct Outgoing {
     task: AbortHandle,
     pause: Arc<Notify>,
+    key: TransferKey,
+    /// Paused by the user here, and not on the other device.
+    paused_here: Arc<AtomicBool>,
 }
 
 /// What is needed to send a paused transfer again.
@@ -146,6 +168,9 @@ struct PausedSend {
     to: EndpointId,
     files: Vec<SourceFile>,
     started: Event,
+    transfer_id: [u8; 16],
+    /// The receiver may not continue what the user paused here.
+    paused_here: bool,
 }
 
 /// When paired devices were on this network.
@@ -569,7 +594,13 @@ impl Engine {
             total,
             skipped,
         };
-        Ok(PausedSend { to, files, started })
+        Ok(PausedSend {
+            to,
+            transfer_id: transfer_id(self.id(), to, &files),
+            files,
+            started,
+            paused_here: false,
+        })
     }
 
     /// Shows what was still being sent when the app closed, as paused.
@@ -583,8 +614,11 @@ impl Engine {
             let started = send.started.clone();
             lock(&self.0.paused_sends).insert(transfer, send);
             self.emit(started);
-            let reason = Some("the app was closed".into());
-            self.emit(Event::Paused { transfer, reason });
+            self.emit(Event::Paused {
+                transfer,
+                reason: Some("the app was closed".into()),
+                can_resume: true,
+            });
         }
     }
 
@@ -599,10 +633,13 @@ impl Engine {
         let _ = lock(&self.0.store).save_unsent(all.values());
     }
 
-    fn start_sending(&self, transfer: u32, send: PausedSend) {
+    fn start_sending(&self, transfer: u32, mut send: PausedSend) {
         self.emit(send.started.clone());
         let engine = self.clone();
         let pause = Arc::new(Notify::new());
+        let paused_here = Arc::new(AtomicBool::new(false));
+        let here = paused_here.clone();
+        let key = (send.to, send.transfer_id);
         // Held until the task is registered, so that it cannot finish first.
         let mut sending = lock(&self.0.sending);
         let paused = pause.clone();
@@ -615,7 +652,11 @@ impl Engine {
             let news = |news: ConnectionNews| match news {
                 ConnectionNews::Lost(_) => {
                     engine.show_latest(transfer, &latest);
-                    engine.emit(Event::Waiting { transfer });
+                    let can_resume = false; // It tries by itself.
+                    engine.emit(Event::Waiting {
+                        transfer,
+                        can_resume,
+                    });
                 }
                 ConnectionNews::Runs(link) => engine.emit(Event::Link { transfer, link }),
                 ConnectionNews::Met(about) => engine.met(to, &about),
@@ -624,10 +665,21 @@ impl Engine {
             if matches!(result, Err(Error::Removed)) {
                 engine.removed_by(to);
             }
-            if lock(&engine.0.sending).remove(&transfer).is_none() {
-                return; // Cancelled, which has been reported.
+            let stopped = matches!(result, Err(Error::Paused | Error::Connection(_)));
+            {
+                // Always in one of the two, so that a receiver that asks for it
+                // is not told that it is gone.
+                let mut sending = lock(&engine.0.sending);
+                if sending.remove(&transfer).is_none() {
+                    return; // Cancelled, which has been reported.
+                }
+                if stopped {
+                    let paused = matches!(result, Err(Error::Paused));
+                    send.paused_here = paused && here.load(Ordering::Relaxed);
+                    lock(&engine.0.paused_sends).insert(transfer, send);
+                }
             }
-            if matches!(result, Err(Error::Paused | Error::Connection(_))) {
+            if stopped {
                 engine.show_latest(transfer, &latest);
             }
             engine.emit(match result {
@@ -636,17 +688,17 @@ impl Engine {
                     paths: Vec::new(),
                     network: Some(network),
                 },
-                Err(Error::Paused) => {
-                    lock(&engine.0.paused_sends).insert(transfer, send);
-                    let reason = None;
-                    Event::Paused { transfer, reason }
-                }
+                Err(Error::Paused) => Event::Paused {
+                    transfer,
+                    reason: None,
+                    can_resume: true,
+                },
                 // Tried for minutes. The user can continue once it is back.
-                Err(Error::Connection(_)) => {
-                    lock(&engine.0.paused_sends).insert(transfer, send);
-                    let reason = Some("the other device could not be reached".into());
-                    Event::Paused { transfer, reason }
-                }
+                Err(Error::Connection(_)) => Event::Paused {
+                    transfer,
+                    reason: Some("the other device could not be reached".into()),
+                    can_resume: true,
+                },
                 Err(e) => Event::Failed {
                     transfer,
                     message: e.to_string(),
@@ -654,13 +706,20 @@ impl Engine {
             });
         });
         let task = task.abort_handle();
-        sending.insert(transfer, Outgoing { task, pause });
+        let outgoing = Outgoing {
+            task,
+            pause,
+            key,
+            paused_here,
+        };
+        sending.insert(transfer, outgoing);
     }
 
     /// Pauses a transfer in either direction. The other device is told, and
     /// both keep what they have.
     pub fn pause(&self, transfer: u32) {
         if let Some(outgoing) = lock(&self.0.sending).get(&transfer) {
+            outgoing.paused_here.store(true, Ordering::Relaxed);
             // The task reports it once the other device has been told.
             return outgoing.pause.notify_one();
         }
@@ -673,12 +732,105 @@ impl Engine {
         }
     }
 
-    /// Continues a paused transfer that this device sends.
+    /// Continues a paused transfer. A receiver asks the sender to, and tries
+    /// again until it is there.
     pub fn resume(&self, transfer: u32) -> Result<()> {
         let send = lock(&self.0.paused_sends).remove(&transfer);
-        let send = send.ok_or("only the sending device can continue this transfer")?;
-        self.start_sending(transfer, send);
+        if let Some(send) = send {
+            self.start_sending(transfer, send);
+            return Ok(());
+        }
+        let mut accepted = lock(&self.0.accepted);
+        let mut all = accepted.iter_mut();
+        let found = all.find(|(_, a)| a.number == transfer && !a.running);
+        let (key, entry) = found.ok_or("this transfer is not paused")?;
+        if !entry.can_continue {
+            return Err("only the sending device can continue this transfer".into());
+        }
+        let task = tokio::spawn(self.clone().ask_sender(*key, transfer));
+        entry.asking = Some(Asking(task.abort_handle()));
+        let can_resume = false; // It is being done.
+        self.emit(Event::Waiting {
+            transfer,
+            can_resume,
+        });
         Ok(())
+    }
+
+    /// Ends when the transfer continues or is cancelled, or if the sender says
+    /// that it will not continue.
+    async fn ask_sender(self, key: TransferKey, transfer: u32) {
+        let (sender, transfer_id) = key;
+        let node = &self.0.node;
+        let mut wait = Duration::from_secs(1);
+        while !node.is_closed() {
+            let ask = async {
+                let typed = self.typed_address(sender);
+                let addrs = self.addresses_with(sender, typed).await;
+                let conn = node.connect(sender, &addrs).await?;
+                ask_to_continue(&conn, transfer_id).await
+            };
+            let answer = tokio::time::timeout(CONNECT_TIMEOUT, ask).await;
+            let name = self.name_of(sender);
+            let (reason, can_resume) = match answer {
+                Ok(Ok(Continues::PausedThere)) => (format!("Paused on {name}"), true),
+                Ok(Ok(Continues::Gone)) => {
+                    let reason = format!("{name} no longer has it. Send it again on {name}");
+                    (reason, false)
+                }
+                Ok(Err(Error::Removed)) => {
+                    self.removed_by(sender);
+                    let reason = format!("{name} removed this device. Pair them again");
+                    (reason, false)
+                }
+                // Also after a yes: if it does not come, it is asked again.
+                _ => {
+                    tokio::select! {
+                        () = tokio::time::sleep(wait) => {}
+                        () = node.wait_for(sender) => {}
+                    }
+                    wait = (wait * 2).min(LONGEST_WAIT);
+                    continue;
+                }
+            };
+            let mut accepted = lock(&self.0.accepted);
+            if let Some(entry) = accepted.get_mut(&key).filter(|a| !a.running) {
+                self.emit(Event::Paused {
+                    transfer,
+                    reason: Some(reason),
+                    can_resume,
+                });
+                entry.asking = None;
+            }
+            return;
+        }
+    }
+
+    /// A paired device asks this one to continue sending to it. Nothing else can
+    /// be asked for. `None` if it is too early to tell.
+    fn asked(&self, by: EndpointId, transfer_id: [u8; 16]) -> Option<Continues> {
+        let key = (by, transfer_id);
+        let sending = lock(&self.0.sending);
+        if sending.values().any(|o| o.key == key) {
+            return Some(Continues::Yes);
+        }
+        let mut paused = lock(&self.0.paused_sends);
+        let mut all = paused.iter();
+        let found = all.find(|(_, p)| (p.to, p.transfer_id) == key);
+        let Some((number, here)) = found.map(|(n, p)| (*n, p.paused_here)) else {
+            // After a start, the files are looked up again first.
+            let unknown = |n: &u32| !paused.contains_key(n) && !sending.contains_key(n);
+            let unsent = lock(&self.0.unsent);
+            let early = unsent.iter().any(|(n, u)| u.to == by && unknown(n));
+            return (!early).then_some(Continues::Gone);
+        };
+        if here {
+            return Some(Continues::PausedThere);
+        }
+        let send = paused.remove(&number)?;
+        drop((paused, sending));
+        self.start_sending(number, send);
+        Some(Continues::Yes)
     }
 
     /// Cancels a transfer in either direction. The other device is told,
@@ -801,6 +953,13 @@ impl Engine {
         self.record(&event);
         // Fails only when the app is closing.
         let _ = self.0.events.send(event);
+    }
+
+    /// The name of a paired device, for a text on the screen.
+    fn name_of(&self, id: EndpointId) -> String {
+        let devices = self.devices().unwrap_or_default();
+        let found = devices.into_iter().find(|d| d.id == id);
+        found.map_or_else(|| "the other device".into(), |d| d.name)
     }
 
     fn number(&self) -> u32 {
@@ -976,7 +1135,7 @@ impl Engine {
             if !known && !self.ask_to_receive(&conn, &name, &offer).await {
                 return false;
             }
-            let (number, attempt) = self.accept(key, &conn, &pause);
+            let (number, attempt) = self.accept(key, &conn, &pause, offer.can_continue);
             *lock(&current) = Some((key, number, attempt));
             let all = offer.files.iter().map(|(_, size)| *size).collect();
             *lock(&shown) = Some(self.progress(number, all));
@@ -1021,9 +1180,17 @@ impl Engine {
         if matches!(result, Err(Error::Removed)) {
             self.removed_by(id);
         }
+        if let Err(Error::Asked(transfer_id)) = result {
+            // Without an answer, it asks again.
+            if let Some(answer) = self.asked(id, transfer_id) {
+                answer_asked(&conn, answer);
+            }
+            return;
+        }
         let Some((key, transfer, attempt)) = *lock(&current) else {
             return; // Never accepted.
         };
+        let sender = self.name_of(id);
         let mut accepted = lock(&self.0.accepted);
         let Some(entry) = accepted.get_mut(&key).filter(|a| a.attempt == attempt) else {
             return; // Cancelled here, or replaced by a newer connection.
@@ -1033,14 +1200,23 @@ impl Engine {
         {
             self.show_latest(transfer, latest);
         }
+        entry.running = false;
+        let can_resume = entry.can_continue;
         // Kept, so that the transfer continues without asking when sent again.
         if (entry.paused && result.is_err()) || matches!(result, Err(Error::Paused)) {
+            let there = !entry.paused;
             entry.paused = true;
-            let reason = None;
-            return self.emit(Event::Paused { transfer, reason });
+            return self.emit(Event::Paused {
+                transfer,
+                reason: there.then(|| format!("Paused on {sender}")),
+                can_resume,
+            });
         }
         if matches!(result, Err(Error::Connection(_))) {
-            return self.emit(Event::Waiting { transfer });
+            return self.emit(Event::Waiting {
+                transfer,
+                can_resume,
+            });
         }
         accepted.remove(&key);
         // Writing the history must not hold up other transfers.
@@ -1070,7 +1246,13 @@ impl Engine {
         .await
     }
 
-    fn accept(&self, key: TransferKey, conn: &Connection, pause: &Arc<Notify>) -> (u32, u32) {
+    fn accept(
+        &self,
+        key: TransferKey,
+        conn: &Connection,
+        pause: &Arc<Notify>,
+        can_continue: bool,
+    ) -> (u32, u32) {
         let mut accepted = lock(&self.0.accepted);
         let entry = accepted.entry(key).or_insert_with(|| Accepted {
             number: self.number(),
@@ -1078,12 +1260,18 @@ impl Engine {
             conn: conn.clone(),
             pause: pause.clone(),
             paused: false,
+            running: true,
+            can_continue,
+            asking: None,
         });
         entry.attempt += 1;
         entry.conn = conn.clone();
         entry.pause = pause.clone();
         // The sender continued it.
         entry.paused = false;
+        entry.running = true;
+        entry.can_continue = can_continue;
+        entry.asking = None;
         (entry.number, entry.attempt)
     }
 

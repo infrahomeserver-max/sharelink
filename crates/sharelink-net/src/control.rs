@@ -28,6 +28,10 @@ impl Control {
         match self.next().await? {
             Body::Hello(hello) => Ok((About::from_peer(&hello), Features::from_peer(&hello))),
             Body::Removed(_) => Err(Error::Removed),
+            Body::Continue(asked) => {
+                let id = <[u8; 16]>::try_from(asked.transfer_id);
+                Err(id.map_or(Error::Protocol("transfer ID length"), Error::Asked))
+            }
             _ => Err(Error::Protocol("expected a hello message")),
         }
     }

@@ -25,7 +25,11 @@ class TransferTile extends StatelessWidget {
     return switch (transfer.status) {
       TransferStatus.running => '$done$skipped',
       TransferStatus.waiting => '$interrupted. Waiting for ${transfer.peer}',
-      TransferStatus.paused when transfer.incoming =>
+      // Says what the sender answered, or that its user paused it.
+      TransferStatus.paused
+          when transfer.incoming && transfer.message.isNotEmpty =>
+        '$done. ${transfer.message}',
+      TransferStatus.paused when transfer.incoming && !transfer.canResume =>
         'Paused at $done. Continues when ${transfer.peer} sends it again',
       TransferStatus.paused when transfer.message.isNotEmpty =>
         '$interrupted, since ${transfer.message}',

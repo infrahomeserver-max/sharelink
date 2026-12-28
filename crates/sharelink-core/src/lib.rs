@@ -25,7 +25,7 @@ pub use update::{Updates, release_page};
 
 use sharelink_net::{
     About, Connection, EndpointId, Error, Link, NetworkReport, Node, OnProgress, Result,
-    SourceFile, send, watch_link,
+    SourceFile, send_or_pause, watch_link,
 };
 use sharelink_transfer::cleanup::{KEEP, find_old};
 use std::net::SocketAddr;
@@ -110,17 +110,11 @@ pub async fn send_until_done<Addrs: Future<Output = Vec<SocketAddr>>>(
         let result = match conn {
             Ok(conn) => {
                 let met = |about| on_news(ConnectionNews::Met(about));
-                let sending = send(&conn, node, files, met, tracked);
-                tokio::pin!(sending);
+                let sending = send_or_pause(&conn, node, files, met, tracked, pause);
                 tokio::select! {
-                    result = &mut sending => result,
+                    result = sending => result,
                     never = watch_link(&conn, |link| on_news(ConnectionNews::Runs(link))) => {
                         match never {}
-                    }
-                    () = pause.notified() => {
-                        // Before `sending` is dropped, which would cancel.
-                        sharelink_net::pause(&conn);
-                        return Err(Error::Paused);
                     }
                 }
             }

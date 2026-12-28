@@ -299,9 +299,11 @@ AppEvent event(
   int count = 0,
   int bytes = 0,
   bool incoming = false,
+  bool canResume = false,
   List<Device> devices = const [],
   List<Link> links = const [],
 }) => AppEvent(
+  canResume: canResume,
   kind: kind,
   links: links,
   number: number,
@@ -500,7 +502,64 @@ void main() {
     }
   });
 
-  testWidgets('pauses, and only the sender continues', (tester) async {
+  testWidgets('the receiver can ask the sender to continue', (tester) async {
+    final engine = await open(tester);
+    final resume = find.byTooltip('Continue a.zip');
+    const at = '500 kB of 2.0 MB';
+    for (final next in [
+      event(
+        EventKind.started,
+        number: 1,
+        peer: 'Laptop',
+        text: 'a.zip',
+        bytes: 2000000,
+        incoming: true,
+      ),
+      event(EventKind.progress, number: 1, bytes: 500000),
+      event(EventKind.paused, number: 1, canResume: true),
+    ]) {
+      await emit(tester, engine, next);
+    }
+    expect(find.text('Paused at $at'), findsOneWidget);
+    await tester.tap(resume);
+    expect(engine.calls.last, 'resume 1');
+
+    // It is being tried, which only the X ends.
+    await emit(tester, engine, event(EventKind.waiting, number: 1));
+    expect(find.text('Interrupted at $at. Waiting for Laptop'), findsOneWidget);
+    expect(resume, findsNothing);
+    expect(find.byTooltip('Cancel a.zip'), findsOneWidget);
+
+    // What the sender answered.
+    for (final (text, canResume) in [
+      ('Paused on Laptop', true),
+      ('Laptop no longer has it. Send it again on Laptop', false),
+    ]) {
+      await emit(
+        tester,
+        engine,
+        event(EventKind.paused, number: 1, text: text, canResume: canResume),
+      );
+      expect(find.text('$at. $text'), findsOneWidget);
+      expect(resume, canResume ? findsOneWidget : findsNothing);
+    }
+
+    // After a lost connection too.
+    await emit(
+      tester,
+      engine,
+      event(EventKind.waiting, number: 1, canResume: true),
+    );
+    expect(resume, findsOneWidget);
+    await emit(
+      tester,
+      engine,
+      event(EventKind.progress, number: 1, bytes: 600000),
+    );
+    expect(resume, findsNothing);
+  });
+
+  testWidgets('a receiver cannot ask an older sender', (tester) async {
     final engine = await open(tester);
     for (final incoming in [false, true]) {
       final number = incoming ? 2 : 1;
@@ -520,7 +579,11 @@ void main() {
       );
       await tester.tap(find.byTooltip('Pause file $number'));
       expect(engine.calls.last, 'pause $number');
-      await emit(tester, engine, event(EventKind.paused, number: number));
+      await emit(
+        tester,
+        engine,
+        event(EventKind.paused, number: number, canResume: !incoming),
+      );
       expect(find.byTooltip('Pause file $number'), findsNothing);
       if (incoming) {
         expect(find.byTooltip('Continue file 2'), findsNothing);
@@ -2010,7 +2073,12 @@ void main() {
     await emit(
       tester,
       engine,
-      event(EventKind.paused, number: 1, text: 'the app was closed'),
+      event(
+        EventKind.paused,
+        number: 1,
+        text: 'the app was closed',
+        canResume: true,
+      ),
     );
     // Without a number, since only the other device knows it by now.
     expect(find.text('Interrupted, since the app was closed'), findsOneWidget);
