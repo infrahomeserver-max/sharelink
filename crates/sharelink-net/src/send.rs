@@ -286,10 +286,11 @@ async fn send_file(
             _ => return Err(Error::Protocol("unexpected message during a file")),
         };
         check_ranges(&want.ranges, layout.chunk_count())?;
-        let wanted: u64 = want.ranges.iter().map(|r| r.end - r.start).sum();
-        let mut done = source
-            .size
-            .saturating_sub(wanted * u64::from(layout.chunk_size()));
+        let mut done = kept(layout, &want.ranges);
+        // Before anything new is sent, since that can take a while.
+        if done > 0 {
+            report(on_progress, file_index, done, source.size);
+        }
 
         let (tx, mut rx) = mpsc::channel::<(u64, Hash, Vec<u8>)>(2);
         let reader = spawn_blocking(move || read_chunks(file, layout, &want.ranges, hashes, &tx));
@@ -341,6 +342,15 @@ async fn send_file(
             }))
             .await?;
     }
+}
+
+/// Bytes of a file that the receiver has already, if it wants these chunks.
+/// The ranges must be inside the file.
+pub(crate) fn kept(layout: Layout, wanted: &[ChunkRange]) -> u64 {
+    // The last chunk can be shorter than the others.
+    let at = |chunk| layout.offset(chunk).min(layout.size());
+    let wanted: u64 = wanted.iter().map(|r| at(r.end) - at(r.start)).sum();
+    layout.size() - wanted
 }
 
 fn joined(next: Option<std::result::Result<Result<u64>, tokio::task::JoinError>>) -> Result<u64> {

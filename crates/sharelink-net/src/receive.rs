@@ -2,6 +2,7 @@
 
 use crate::control::Control;
 use crate::limit::{Meter, Metered, Wait};
+use crate::send::kept;
 use crate::{
     About, CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_PAUSED, CLOSE_REPLACED, Connection, EndpointId,
     Error, IN_FLIGHT, Node, OnProgress, Progress, Result, closed_with,
@@ -433,6 +434,15 @@ async fn receive_file(
             })
             .collect();
         let wanted: u64 = ranges.iter().map(|r| r.end - r.start).sum();
+        let kept = kept(meta.layout, &ranges);
+        // Before anything new arrives, since that can take a while.
+        if kept > 0 {
+            on_progress(Progress {
+                file_index: meta.file_index,
+                file_done: kept,
+                file_size: meta.layout.size(),
+            });
+        }
         let request = Body::Want(Want {
             file_index: meta.file_index,
             ranges,
@@ -442,7 +452,7 @@ async fn receive_file(
         }
 
         let (stored, outcome) =
-            receive_chunks(conn, part, &meta, wanted, on_progress, meter).await?;
+            receive_chunks(conn, part, &meta, (wanted, kept), on_progress, meter).await?;
         part = stored;
         let good = match outcome {
             Ok(good) => good,
@@ -468,21 +478,19 @@ async fn receive_file(
     }
 }
 
-/// Receives the streams for one request. Always gives the file back, so that
-/// its state can be saved. Returns how many chunks were good.
+/// Receives the streams for one request: the number of chunks, after so many
+/// bytes that are here already. Always gives the file back, so that its state
+/// can be saved. Returns how many chunks were good.
 async fn receive_chunks(
     conn: &Connection,
     mut part: PartialFile,
     meta: &FileMeta,
-    wanted: u64,
+    (wanted, mut done): (u64, u64),
     on_progress: &OnProgress,
     meter: &Arc<Meter>,
 ) -> Result<(PartialFile, Result<u64>)> {
     let layout = meta.layout;
     let file_index = meta.file_index;
-    let mut done = layout
-        .size()
-        .saturating_sub(wanted * u64::from(layout.chunk_size()));
     let on_progress = on_progress.clone();
 
     let (tx, mut rx) = mpsc::channel::<(ChunkHeader, Vec<u8>)>(2);

@@ -546,6 +546,61 @@ async fn pause_from(sender: bool) {
     assert_eq!(a.wait(finished).await.0, sent);
 }
 
+/// Paused on the phone, then the laptop's app is closed and opened again, and
+/// the same file is sent. Only the missing part may be sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_and_a_closed_sender_lose_nothing() {
+    let (mut a, mut b) = paired().await;
+    let (path, data) = a.file("big", 400 << 20);
+    a.engine
+        .send(b.engine.id(), vec![path.clone()])
+        .await
+        .unwrap();
+    b.answer_offer(true).await;
+    let (first, shown) = b
+        .wait(|e| match e {
+            Event::Progress { transfer, done } if *done >= 100 << 20 => Some((*transfer, *done)),
+            _ => None,
+        })
+        .await;
+    b.engine.pause(first);
+    assert_eq!(b.wait(paused).await, first);
+    a.wait(paused).await;
+    a.engine.stop().await;
+
+    (a.engine, a.events) = Device::start("laptop", &a.dir).await;
+    a.engine.add_address(b.engine.id(), b.address());
+    a.engine.send(b.engine.id(), vec![path]).await.unwrap();
+    // The first number is what was kept.
+    let kept = b
+        .wait(|e| match e {
+            Event::Progress { transfer, done } => Some((*transfer, *done)),
+            Event::Failed { message, .. } => panic!("failed: {message}"),
+            _ => {
+                assert_eq!(offer(e), None, "asked again");
+                None
+            }
+        })
+        .await;
+    assert_eq!(kept.0, first);
+    let (kept, total) = (kept.1, data.len() as u64);
+    assert!(kept >= shown && kept < total, "{kept} after {shown}");
+    let (second, paths) = b.wait(finished).await;
+    assert_eq!(first, second);
+    assert!(fs::read(&paths[0]).unwrap() == data);
+
+    let network = a.wait(|e| match e {
+        Event::Finished { network, .. } => network.clone(),
+        Event::Failed { message, .. } => panic!("failed: {message}"),
+        _ => None,
+    });
+    let network = network.await;
+    // No packet is larger than 1500 bytes. Lost ones have to be sent again.
+    let sent = (network.packets - network.lost) * 1500;
+    let missing = total - kept;
+    assert!(sent < missing + missing / 2, "{sent} for {missing}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_paused_transfer_can_be_cancelled() {
     let (mut a, mut b) = paired().await;

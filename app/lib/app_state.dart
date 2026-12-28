@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -163,7 +164,10 @@ class AppState extends ChangeNotifier {
     _events = engine.events().listen(_handle);
     // While it is hidden, Android lets the app hear no other devices, so they
     // may have forgotten this one.
-    _visible = AppLifecycleListener(onShow: () => unawaited(engine.refresh()));
+    _visible = AppLifecycleListener(
+      onShow: () => unawaited(engine.refresh()),
+      onExitRequested: _close,
+    );
     // Files that an earlier run did not get to. If this fails, the next
     // start tries again.
     unawaited(publish?.call(const []).catchError((_) {}));
@@ -783,6 +787,17 @@ class AppState extends ChangeNotifier {
       ..savedAt = paths.firstOrNull ?? ''
       ..link = null;
     if (!_disposed) notifyListeners();
+  }
+
+  /// Only on computers, when the window closes. Other devices then see at once
+  /// that a transfer was interrupted, instead of after a timeout.
+  Future<AppExitResponse> _close() async {
+    try {
+      await engine.stop().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // They still notice it, only later.
+    }
+    return AppExitResponse.exit;
   }
 
   bool _disposed = false;

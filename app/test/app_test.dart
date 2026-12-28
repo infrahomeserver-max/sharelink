@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -108,6 +109,15 @@ class FakeEngine implements AppEngine {
 
   @override
   Future<void> refresh() async => calls.add('refresh');
+
+  /// Completes when the core has closed its connections.
+  Future<void> closing = Future.value();
+
+  @override
+  Future<void> stop() {
+    calls.add('stop');
+    return closing;
+  }
 
   Diagnostics found = const Diagnostics(
     problem: '',
@@ -467,7 +477,10 @@ void main() {
     expect(bar.fraction, 0.25);
 
     await emit(tester, engine, event(EventKind.waiting, number: 1));
-    expect(find.textContaining('Connection lost'), findsOneWidget);
+    expect(
+      find.text('Interrupted at 500 kB of 2.0 MB. Waiting for Phone'),
+      findsOneWidget,
+    );
     await emit(tester, engine, started);
     expect(find.text('500 kB of 2.0 MB'), findsOneWidget);
     await tester.tap(find.byTooltip('Cancel 2 files'));
@@ -1999,9 +2012,45 @@ void main() {
       engine,
       event(EventKind.paused, number: 1, text: 'the app was closed'),
     );
-    expect(find.text('Paused, since the app was closed'), findsOneWidget);
+    // Without a number, since only the other device knows it by now.
+    expect(find.text('Interrupted, since the app was closed'), findsOneWidget);
     await tester.tap(find.byTooltip('Continue a.jpg'));
     expect(engine.calls, ['resume 1']);
+  });
+
+  testWidgets('says how far it got when a device cannot be reached', (
+    tester,
+  ) async {
+    final engine = await open(tester);
+    const why = 'the other device could not be reached';
+    for (final next in [
+      event(EventKind.started, number: 1, text: 'a.jpg', bytes: 2000000),
+      event(EventKind.progress, number: 1, bytes: 500000),
+      event(EventKind.paused, number: 1, text: why),
+    ]) {
+      await emit(tester, engine, next);
+    }
+    expect(
+      find.text('Interrupted at 500 kB of 2.0 MB, since $why'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('closes its connections before the window closes', (
+    tester,
+  ) async {
+    final engine = await open(tester);
+    expect(await tester.binding.handleRequestAppExit(), AppExitResponse.exit);
+    expect(engine.calls, ['stop']);
+
+    // A core that hangs must not keep the window open.
+    engine.closing = Completer<void>().future;
+    AppExitResponse? answer;
+    unawaited(tester.binding.handleRequestAppExit().then((a) => answer = a));
+    await tester.pump(const Duration(milliseconds: 1900));
+    expect(answer, isNull);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(answer, AppExitResponse.exit);
   });
 
   testWidgets('shows where received files are', (tester) async {

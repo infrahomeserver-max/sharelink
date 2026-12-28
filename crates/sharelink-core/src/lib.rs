@@ -31,7 +31,7 @@ use sharelink_transfer::cleanup::{KEEP, find_old};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 use tokio::time::{sleep, timeout};
@@ -93,11 +93,12 @@ pub async fn send_until_done<Addrs: Future<Output = Vec<SocketAddr>>>(
     let mut deadline = Instant::now() + GIVE_UP_AFTER;
     let mut wait = Duration::from_millis(500);
     loop {
-        let progressed = Arc::new(AtomicBool::new(false));
+        // The first report can be about what the receiver had before.
+        let reports = Arc::new(AtomicU64::new(0));
         let tracked: OnProgress = {
-            let (progressed, on_progress) = (progressed.clone(), on_progress.clone());
+            let (reports, on_progress) = (reports.clone(), on_progress.clone());
             Arc::new(move |p| {
-                progressed.store(true, Ordering::Relaxed);
+                reports.fetch_add(1, Ordering::Relaxed);
                 on_progress(p);
             })
         };
@@ -129,7 +130,7 @@ pub async fn send_until_done<Addrs: Future<Output = Vec<SocketAddr>>>(
         let Err(e @ Error::Connection(_)) = result else {
             return result;
         };
-        if progressed.load(Ordering::Relaxed) {
+        if reports.load(Ordering::Relaxed) > 1 {
             deadline = Instant::now() + GIVE_UP_AFTER;
             wait = Duration::from_millis(500);
         }

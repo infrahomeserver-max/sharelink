@@ -15,17 +15,20 @@ class TransferTile extends StatelessWidget {
   String get _status {
     final size = formatBytes(transfer.total);
     final done = '${formatBytes(transfer.done)} of $size';
+    // Without a number if it is not known, as after a restart of the app.
+    final interrupted = transfer.done == 0
+        ? 'Interrupted'
+        : 'Interrupted at $done';
     final skipped = transfer.skipped == 0
         ? ''
         : '. ${transfer.skipped} links or special files were left out';
     return switch (transfer.status) {
       TransferStatus.running => '$done$skipped',
-      TransferStatus.waiting =>
-        'Connection lost. Continues when ${transfer.peer} is back',
+      TransferStatus.waiting => '$interrupted. Waiting for ${transfer.peer}',
       TransferStatus.paused when transfer.incoming =>
         'Paused at $done. Continues when ${transfer.peer} sends it again',
       TransferStatus.paused when transfer.message.isNotEmpty =>
-        'Paused, since ${transfer.message}',
+        '$interrupted, since ${transfer.message}',
       TransferStatus.paused => 'Paused at $done',
       TransferStatus.saving => '$size received. Saving in Downloads/Sharelink',
       TransferStatus.finished =>

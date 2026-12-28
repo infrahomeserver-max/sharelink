@@ -206,20 +206,29 @@ async fn a_lost_connection_resumes_where_it_stopped() {
     );
 
     let (out, inc) = link(&a, &b).await;
-    let resent = Arc::new(AtomicU64::new(0));
-    let on_progress: OnProgress = {
-        let resent = resent.clone();
-        Arc::new(move |_| {
-            resent.fetch_add(MIB as u64, Ordering::SeqCst);
-        })
-    };
+    let (at_sender, by_sender) = recorded();
+    let (at_receiver, by_receiver) = recorded();
     let (sent, got) = tokio::join!(
-        send(&out, &a, &files, |_| {}, quiet()),
-        receive(&inc, &b, &dst.0, yes, on_progress)
+        send(&out, &a, &files, |_| {}, by_sender),
+        receive(&inc, &b, &dst.0, yes, by_receiver)
     );
     sent.unwrap();
     assert!(fs::read(&got.unwrap()[0]).unwrap() == data);
-    assert_eq!(resent.load(Ordering::SeqCst), 40 * MIB as u64 - stored);
+    // Both say at once what was kept, before anything new arrives.
+    assert_eq!(at_sender.lock().unwrap().first(), Some(&stored));
+    let at_receiver = at_receiver.lock().unwrap();
+    assert_eq!(at_receiver.first(), Some(&stored));
+    // And only the rest is received, one report for each chunk.
+    let received = (at_receiver.len() - 1) * MIB;
+    assert_eq!(received as u64, 40 * MIB as u64 - stored);
+}
+
+/// Keeps every number that is reported.
+fn recorded() -> (Arc<Mutex<Vec<u64>>>, OnProgress) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let adding = seen.clone();
+    let on_progress = move |p: sharelink_net::Progress| adding.lock().unwrap().push(p.file_done);
+    (seen, Arc::new(on_progress))
 }
 
 /// The connection ends once the whole file is here, but before the sender hears
