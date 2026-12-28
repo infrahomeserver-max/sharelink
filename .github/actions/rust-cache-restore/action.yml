@@ -1,0 +1,41 @@
+name: Restore compiled libraries
+description: >
+  Gets the libraries that an earlier run on main has compiled. Our own code is never in there, so
+  each run compiles and tests it anew. Does nothing for a tag: a release is built from scratch.
+inputs:
+  name:
+    description: The job, with its part. Each one has its own cache.
+    required: true
+outputs:
+  key:
+    description: For rust-cache-save. Empty if there is nothing to save.
+    value: ${{ steps.save.outputs.key }}
+runs:
+  using: composite
+  steps:
+    - id: rust
+      if: github.ref_type != 'tag'
+      shell: bash
+      run: echo "version=$(rustc +stable -V | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+    # Without an exact match, the newest cache of the same Rust version still has most libraries.
+    # A new Rust version starts an empty one, so old libraries cannot pile up for long.
+    # This is v6.1.0. The list of paths must be the same as in rust-cache-save.
+    - id: cache
+      if: github.ref_type != 'tag'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          target
+          app/.dart_tool/hooks_runner/shared/*/build/*/target
+        key: rust-${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'crates/sharelink-bridge/rust-toolchain.toml') }}
+        restore-keys: |
+          rust-${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.version }}-
+    # Only a push to main writes, and only what is not there yet.
+    - id: save
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        KEY: ${{ steps.cache.outputs.cache-primary-key }}
+      run: echo "key=$KEY" >> "$GITHUB_OUTPUT"

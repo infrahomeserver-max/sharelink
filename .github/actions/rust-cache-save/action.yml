@@ -1,0 +1,24 @@
+name: Save compiled libraries
+description: >
+  Keeps the compiled libraries for later runs. Only for a push to main, never for a tag. Must be the
+  last step of a job, since it deletes what our own code was compiled to.
+inputs:
+  key:
+    description: The output "key" of rust-cache-restore. Nothing is saved if it is empty.
+    required: true
+runs:
+  using: composite
+  steps:
+    - if: inputs.key != '' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      shell: bash
+      run: bash scripts/ci-cache-trim.sh
+    # This is v6.1.0. The list of paths must be the same as in rust-cache-restore.
+    - if: inputs.key != '' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          target
+          app/.dart_tool/hooks_runner/shared/*/build/*/target
+        key: ${{ inputs.key }}

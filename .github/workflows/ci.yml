@@ -36,6 +36,8 @@ jobs:
         run: bash scripts/bump-version-test.sh
       - name: Test the install script
         run: bash scripts/install-test.sh
+      - name: Test the script that shrinks the caches
+        run: bash scripts/ci-cache-trim-test.sh
       - name: Check the version tag
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -102,6 +104,10 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      # Only libraries, and never for a tag. The slow jobs have this, the others gain too little.
+      - id: cache
+        uses: ./.github/actions/rust-cache-restore
+        with: { name: "test-${{ matrix.name }}" }
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
       # In the PowerShell that comes with Windows.
@@ -109,6 +115,8 @@ jobs:
         if: ${{ !cancelled() && matrix.name == 'windows' }}
         shell: powershell
         run: .\scripts\install-test.ps1
+      - uses: ./.github/actions/rust-cache-save
+        with: { key: "${{ steps.cache.outputs.key }}" }
 
   # Link-local IPv6 addresses made about 1 in 3 runs fail here. The sandbox has none.
   discovery:
@@ -259,6 +267,9 @@ jobs:
         run: |
           if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then echo "FAIL  the Android signing secrets are missing"; exit 1; fi
           base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.jks"
+      - id: cache
+        uses: ./.github/actions/rust-cache-restore
+        with: { name: android }
       # The Rust core is built by hook/build.dart, with the version in its rust-toolchain.toml.
       - name: Build
         env:
@@ -300,6 +311,8 @@ jobs:
           path: ${{ runner.temp }}/sharelink-android.apk
           if-no-files-found: error
           retention-days: 30
+      - uses: ./.github/actions/rust-cache-save
+        with: { key: "${{ steps.cache.outputs.key }}" }
 
   # The emulator needs a build for its own processor type, so this shares no work with the job above.
   # Two halves of the test side by side, since one after the other took 18 minutes. Both build the
@@ -350,18 +363,26 @@ jobs:
           "$sdk" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null
       - name: Get packages
         run: flutter pub get --enforce-lockfile
+      # For the command-line tool. Before the cache, which has the version of Rust in its name.
+      - name: Install Rust
+        if: matrix.part == 'use'
+        run: rustup toolchain install stable --profile minimal
+      - id: cache
+        uses: ./.github/actions/rust-cache-restore
+        with: { name: "emulator-${{ matrix.part }}" }
       - name: Build
         run: flutter build apk --release --no-pub --target-platform android-x64 --split-debug-info=build/symbols
       # It sends files to the app.
       - name: Build the command-line tool
         if: matrix.part == 'use'
         run: |
-          rustup toolchain install stable --profile minimal
           cargo +stable build --release --locked -p sharelink-cli
       - name: Start the app in an emulator
         run: |
           sudo chmod 666 /dev/kvm
           bash ../scripts/android-smoke.sh ${{ matrix.part }} build/app/outputs/flutter-apk/app-release.apk ${{ matrix.part == 'use' && '../target/release/sharelink' || '' }}
+      - uses: ./.github/actions/rust-cache-save
+        with: { key: "${{ steps.cache.outputs.key }}" }
 
   desktop:
     strategy:
@@ -399,6 +420,9 @@ jobs:
           sudo apt-get install -qy clang cmake ninja-build libgtk-3-dev libgl1-mesa-dri xvfb
       - name: Get packages
         run: flutter pub get --enforce-lockfile
+      - id: cache
+        uses: ./.github/actions/rust-cache-restore
+        with: { name: "desktop-${{ matrix.name }}" }
       # The Rust core is built by hook/build.dart, with the version in its rust-toolchain.toml.
       - name: Build
         run: flutter build ${{ matrix.name }} --release --no-pub --split-debug-info=build/symbols
@@ -441,6 +465,8 @@ jobs:
       - name: Measure the idle app on Windows
         if: matrix.name == 'windows'
         run: bash ../scripts/idle.sh windows sharelink-app/sharelink_app.exe
+      - uses: ./.github/actions/rust-cache-save
+        with: { key: "${{ steps.cache.outputs.key }}" }
 
   # Two jobs side by side, since one after the other took 27 minutes, the longest of all. Not more:
   # GitHub often has no Mac free, and each job needs its own. It then cancels the job after 15
@@ -468,6 +494,9 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component clippy --component rustfmt
           rustup default stable
+      - id: cache
+        uses: ./.github/actions/rust-cache-restore
+        with: { name: "macos-${{ matrix.part }}" }
       - name: Format
         if: matrix.part == 'checks'
         run: cargo fmt --all -- --check
@@ -546,6 +575,8 @@ jobs:
         if: matrix.part == 'builds'
         working-directory: app
         run: bash ../scripts/idle.sh macos "$APP/Contents/MacOS/sharelink_app"
+      - uses: ./.github/actions/rust-cache-save
+        with: { key: "${{ steps.cache.outputs.key }}" }
 
   # For a tag or a manual run, and only if everything above passed. Publishes nothing.
   package:
