@@ -158,7 +158,7 @@ class AppState extends ChangeNotifier {
   }) {
     if (notifications != null) {
       addListener(_updateNotifications);
-      _progressed.addListener(_updateNotifications);
+      _progressed.addListener(() => _updateNotifications(progress: true));
     }
     _events = engine.events().listen(_handle);
     // While it is hidden, Android lets the app hear no other devices, so they
@@ -352,8 +352,11 @@ class AppState extends ChangeNotifier {
   /// Null on computers.
   final PhoneNotifications? notifications;
 
-  /// Progress in the notifications. Android drops changes that come faster.
-  final _progressed = Paced(const Duration(seconds: 1));
+  /// Progress in the notifications. Android makes the buttons of a notification
+  /// anew each time it changes, and a tap at that moment can get lost. So the
+  /// progress alone changes it rarely.
+  static const progressEvery = Duration(seconds: 5);
+  final _progressed = Paced(progressEvery);
   late final StreamSubscription<AppEvent> _events;
 
   /// The sender gives up after 5 minutes. A receiver is not told, so it must
@@ -438,7 +441,27 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  void _updateNotifications() {
+  /// The note as it is shown already, if only its progress is different.
+  TransferNote _withoutProgress(TransferNote note) {
+    for (final shown in _shownTransfers) {
+      final same =
+          note ==
+          (
+            number: shown.number,
+            title: shown.title,
+            text: shown.text,
+            percent: note.percent,
+            canPause: shown.canPause,
+            canCancel: shown.canCancel,
+          );
+      if (same && note.percent != null && shown.percent != null) return shown;
+    }
+    return note;
+  }
+
+  /// Shows what has changed. New [progress] alone counts only if it is asked
+  /// for, since this also runs for changes that have nothing to do with it.
+  void _updateNotifications({bool progress = false}) {
     if (_disposed) return;
     bool any(TransferStatus status) =>
         _transfers.values.any((t) => t.status == status);
@@ -459,7 +482,8 @@ class AppState extends ChangeNotifier {
     final busy = [
       if (!_waitedTooLong)
         for (final t in _transfers.values)
-          if (t.active && t.status != TransferStatus.paused) _transferNote(t),
+          if (t.active && t.status != TransferStatus.paused)
+            progress ? _transferNote(t) : _withoutProgress(_transferNote(t)),
     ];
     if (!listEquals(busy, _shownTransfers)) {
       _shownTransfers = busy;

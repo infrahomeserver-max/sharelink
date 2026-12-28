@@ -7,6 +7,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 - A calmer look, the same on all systems: grey surfaces and one blue accent instead of teal, in light and dark.
 - Settings has "Theme", with System, Light and Dark. Until you choose one, Sharelink follows your system.
 - If pairing cannot connect, Sharelink tries once more by itself before it shows an error.
+- On Android, the progress in a transfer's notification changes every 5 seconds instead of every second. A tap on "Pause" or "Cancel" should get lost less often.
 - The app is smaller on every system, both to download and once installed, most of all on macOS.
 - The macOS app is only for Macs with Apple silicon (M1 or later) and no longer runs on Intel Macs. Older versions contained a copy for Intel that was never tested.
 

@@ -2267,19 +2267,52 @@ void main() {
       expect(find.text('Do not pair'), findsOneWidget);
     });
 
-    testWidgets('show progress once a second, and pause and cancel', (
+    testWidgets('show a new state at once, although progress waits', (
+      tester,
+    ) async {
+      final phone = FakeNotifications();
+      final engine = await open(tester, notifications: phone);
+      await emit(tester, engine, started);
+      await emit(
+        tester,
+        engine,
+        event(EventKind.progress, number: 1, bytes: 100),
+      );
+      expect(phone.transfers.single.percent, 10);
+      final before = phone.updates;
+      await emit(
+        tester,
+        engine,
+        event(EventKind.progress, number: 1, bytes: 200),
+      );
+      await emit(tester, engine, event(EventKind.nearby));
+      expect(phone.updates, before);
+      expect(phone.transfers.single.percent, 10);
+
+      await emit(tester, engine, event(EventKind.waiting, number: 1));
+      expect(phone.updates, before + 1);
+      expect(phone.transfers.single.text, 'waits for Laptop');
+      expect(phone.transfers.single.percent, null);
+      await emit(tester, engine, event(EventKind.failed, number: 1));
+      expect(phone.transfers, isEmpty);
+    });
+
+    testWidgets('show progress every 5 seconds, and pause and cancel', (
       tester,
     ) async {
       final phone = FakeNotifications();
       final engine = await open(tester, notifications: phone);
       await emit(tester, engine, started);
       final before = phone.updates;
+      // 16 seconds, in which other devices come and go.
       for (var i = 1; i <= 40; i++) {
-        engine.sink.add(event(EventKind.progress, number: 1, bytes: i * 10));
-        await tester.pump(const Duration(milliseconds: 100));
+        engine.sink
+          ..add(event(EventKind.progress, number: 1, bytes: i * 10))
+          ..add(event(EventKind.nearby));
+        await tester.pump(const Duration(milliseconds: 400));
       }
-      expect(phone.updates - before, inInclusiveRange(3, 5));
-      await tester.pump(const Duration(seconds: 1));
+      expect(phone.updates - before, inInclusiveRange(3, 4));
+      await tester.pump(AppState.progressEvery);
       expect(phone.transfers.single, (
         number: 1,
         title: 'a.jpg',
