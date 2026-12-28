@@ -23,7 +23,7 @@ PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
 # The emulator and its image need several GB.
 df -h "$ANDROID_HOME"
-"$TOOLS/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
+bash "$(dirname "$0")/ci-retry.sh" "$TOOLS/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
 df -h "$ANDROID_HOME"
 # Without this, the two programs can use different folders: on GitHub's machine, the emulator
 # did not find the device that avdmanager had made.
