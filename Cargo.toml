@@ -41,5 +41,9 @@ unsafe_code = "forbid"
 [profile.dev.package."*"]
 opt-level = 2
 
+# Smallest without being slower: measured with scripts/compare-profiles.sh, see docs/DECISIONS.md.
+# A panic still unwinds, so that one in a single transfer does not end the whole app.
 [profile.release]
-lto = "thin"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

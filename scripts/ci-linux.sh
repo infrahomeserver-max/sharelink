@@ -27,5 +27,5 @@ step build-cli cargo build --release --locked -p sharelink-cli
 # CI also runs this on a 64 MB tmpfs, which needs root here.
 step disk-full bash scripts/disk-full.sh
 step dart-format bash -c 'cd app && dart format --output=none --set-exit-if-changed lib/*.dart test hook'
-step flutter-build-linux bash -c 'cd app && flutter build linux --release --no-pub'
+step flutter-build-linux bash -c 'cd app && flutter build linux --release --no-pub --split-debug-info=build/symbols'
 exit $FAILED

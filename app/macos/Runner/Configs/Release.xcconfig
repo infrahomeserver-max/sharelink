@@ -1,2 +1,5 @@
 #include "../../Flutter/Flutter-Release.xcconfig"
 #include "Warnings.xcconfig"
+
+// Only for Apple silicon, as the README says. A second copy for Intel would double the size.
+EXCLUDED_ARCHS = x86_64

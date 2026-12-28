@@ -266,7 +266,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ github.event_name == 'push' && github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
         run: |
           version=$(cut -f 1 ../build-version)
-          flutter build apk --release --no-pub --target-platform android-arm64 --build-name "$version"
+          # Without what is needed only to read Dart's error traces, which nothing shows.
+          flutter build apk --release --no-pub --target-platform android-arm64 --build-name "$version" --split-debug-info=build/symbols
           mv build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/sharelink-android.apk"
       # Against docs/android-signing-cert.txt. "release" checks it once more before it publishes.
       - name: Check the signature
@@ -344,7 +345,7 @@ jobs:
       - name: Get packages
         run: flutter pub get --enforce-lockfile
       - name: Build
-        run: flutter build apk --release --no-pub --target-platform android-x64
+        run: flutter build apk --release --no-pub --target-platform android-x64 --split-debug-info=build/symbols
       # It sends files to the app.
       - name: Build the command-line tool
         run: |
@@ -393,7 +394,7 @@ jobs:
         run: flutter pub get --enforce-lockfile
       # The Rust core is built by hook/build.dart, with the version in its rust-toolchain.toml.
       - name: Build
-        run: flutter build ${{ matrix.name }} --release --no-pub
+        run: flutter build ${{ matrix.name }} --release --no-pub --split-debug-info=build/symbols
       - name: Check that it has its version
         run: bash ../scripts/build-version.sh check build/${{ matrix.name == 'linux' && 'linux/x64/release/bundle' || 'windows/x64/runner/Release' }}
       - name: Pack for Linux
@@ -433,34 +434,6 @@ jobs:
       - name: Measure the idle app on Windows
         if: matrix.name == 'windows'
         run: bash ../scripts/idle.sh windows sharelink-app/sharelink_app.exe
-
-  # Temporary, to decide on the build settings for 0.1.6: old and new take turns on one machine,
-  # since the machines differ by more than the settings do.
-  speed:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-    steps:
-      # This is v7.0.1.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-      - name: Build the speed test with old and new settings
-        run: bash scripts/compare-profiles.sh build-speed now fat1
-      - name: Compare the network and encryption
-        run: bash scripts/compare-profiles.sh speed fat1 local 16
-      - name: Compare whole transfers
-        run: bash scripts/compare-profiles.sh speed fat1 files 16
 
   # Everything for macOS in one job. GitHub often has no Mac free, and each job needs its own.
   # It then cancels the job after 15 minutes, without any steps. timeout-minutes cannot shorten
@@ -515,7 +488,7 @@ jobs:
       # The Rust core is built by hook/build.dart, with the version in its rust-toolchain.toml.
       - name: Build the app
         working-directory: app
-        run: flutter build macos --release --no-pub
+        run: flutter build macos --release --no-pub --split-debug-info=build/symbols
       - name: Check that the app has its version
         working-directory: app
         run: bash ../scripts/build-version.sh check "$APP"
@@ -539,12 +512,6 @@ jobs:
       - name: Measure the idle app
         working-directory: app
         run: bash ../scripts/idle.sh macos "$APP/Contents/MacOS/sharelink_app"
-      # Temporary, like the job "speed". Here, since a second Mac is often not free.
-      - name: Compare the speed of old and new build settings
-        run: |
-          bash scripts/compare-profiles.sh build-speed now fat1
-          bash scripts/compare-profiles.sh speed fat1 local 16
-          bash scripts/compare-profiles.sh speed fat1 files 16
 
   # For a tag or a manual run, and only if everything above passed. Publishes nothing.
   package:
