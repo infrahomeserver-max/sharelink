@@ -512,6 +512,10 @@ jobs:
       - name: Measure the idle app
         working-directory: app
         run: bash ../scripts/idle.sh macos "$APP/Contents/MacOS/sharelink_app"
+      # Temporary: this test failed once here, in run 52218665497, and never on Linux.
+      - name: Repeat the test that failed once
+        if: ${{ !cancelled() }}
+        run: bash scripts/stress-test.sh sharelink-net transfer files_that_arrived_are_not_received_again 4 240
 
   # For a tag or a manual run, and only if everything above passed. Publishes nothing.
   package:

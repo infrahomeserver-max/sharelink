@@ -57,17 +57,20 @@ fn address(node: &Node) -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], v4.port()))
 }
 
-async fn accept(node: &Node) -> Inbound {
-    node.accept().await.unwrap().finish().await.unwrap()
-}
-
 /// Connects the first node to the second, and returns both ends.
 async fn link(from: &Node, to: &Node) -> (Connection, Connection) {
     let addrs = [address(to)];
-    let (out, incoming) = tokio::join!(from.connect(to.id(), &addrs), accept(to));
-    match incoming {
-        Inbound::Transfer(conn) => (out.unwrap(), conn),
-        Inbound::Pairing(_) => panic!("expected a transfer"),
+    let incoming = async { to.accept().await.unwrap().finish().await };
+    let (out, incoming) = tokio::join!(from.connect(to.id(), &addrs), incoming);
+    // Both ends, since the one that fails first often knows only that the other gave up.
+    match (out, incoming) {
+        (Ok(out), Ok(Inbound::Transfer(conn))) => (out, conn),
+        (Ok(_), Ok(Inbound::Pairing(_))) => panic!("expected a transfer"),
+        (out, incoming) => panic!(
+            "connecting: {:?}, accepting: {:?}",
+            out.map(|_| "worked"),
+            incoming.map(|_| "worked")
+        ),
     }
 }
 
