@@ -415,9 +415,9 @@ jobs:
           path: ${{ matrix.file }}
           if-no-files-found: error
           retention-days: 30
-      - name: Show the size of each part on Linux
-        if: matrix.name == 'linux'
-        run: bash ../scripts/sizes.sh folder sharelink-app
+      - name: Show the size of each part
+        run: bash ../scripts/sizes.sh folder sharelink-app "../$FILE"
+        env: { FILE: "${{ matrix.file }}" }
       - name: Start the app on Linux
         if: matrix.name == 'linux'
         run: bash ../scripts/desktop-smoke.sh xvfb-run -a sharelink-app/sharelink_app
@@ -430,6 +430,37 @@ jobs:
       - name: Start the app on Windows
         if: matrix.name == 'windows'
         run: bash ../scripts/desktop-smoke.sh sharelink-app/sharelink_app.exe
+      - name: Measure the idle app on Windows
+        if: matrix.name == 'windows'
+        run: bash ../scripts/idle.sh windows sharelink-app/sharelink_app.exe
+
+  # Temporary, to decide on the build settings for 0.1.6: old and new take turns on one machine,
+  # since the machines differ by more than the settings do.
+  speed:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the speed test with old and new settings
+        run: bash scripts/compare-profiles.sh build-speed now fat1
+      - name: Compare the network and encryption
+        run: bash scripts/compare-profiles.sh speed fat1 local 16
+      - name: Compare whole transfers
+        run: bash scripts/compare-profiles.sh speed fat1 files 16
 
   # Everything for macOS in one job. GitHub often has no Mac free, and each job needs its own.
   # It then cancels the job after 15 minutes, without any steps. timeout-minutes cannot shorten
@@ -502,6 +533,18 @@ jobs:
       - name: Start the app
         working-directory: app
         run: bash ../scripts/desktop-smoke.sh "$APP/Contents/MacOS/sharelink_app"
+      - name: Show the size of each part
+        working-directory: app
+        run: bash ../scripts/sizes.sh folder "$APP" ../sharelink-app-macos.zip
+      - name: Measure the idle app
+        working-directory: app
+        run: bash ../scripts/idle.sh macos "$APP/Contents/MacOS/sharelink_app"
+      # Temporary, like the job "speed". Here, since a second Mac is often not free.
+      - name: Compare the speed of old and new build settings
+        run: |
+          bash scripts/compare-profiles.sh build-speed now fat1
+          bash scripts/compare-profiles.sh speed fat1 local 16
+          bash scripts/compare-profiles.sh speed fat1 files 16
 
   # For a tag or a manual run, and only if everything above passed. Publishes nothing.
   package:
