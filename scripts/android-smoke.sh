@@ -94,8 +94,7 @@ explain() {
   adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'
   adb shell uptime
   # For the next two: only an emulator image without Google Play allows root.
-  adb root
-  adb wait-for-device
+  bash "$(dirname "$0")/adb-root.sh"
   echo "--- data folder"
   adb shell ls -l "/data/data/$APP/no_backup/sharelink"
   pid=$(adb shell pidof "$APP" | tr -d '\r')
@@ -162,8 +161,7 @@ restart() {
   adb shell "$1 > $KEY"
   adb shell am start -W -n "$APP/.MainActivity"
 }
-adb root
-adb wait-for-device
+bash "$(dirname "$0")/adb-root.sh"
 key_is_sealed "a new key is encrypted"
 restart "head -c 32 /dev/urandom"
 expect "Pair your first device" "the app starts with a key from an older version"
@@ -207,9 +205,8 @@ done
 exit 0
 fi
 
-# From here on, the part "use". Only an emulator image without Google Play allows root.
-adb root
-adb wait-for-device
+# From here on, the part "use".
+bash "$(dirname "$0")/adb-root.sh"
 
 # The camera for pairing codes. The emulator has one that shows a moving test picture.
 tap() { # tap <text or ID of a button>, scrolling down to it if needed
