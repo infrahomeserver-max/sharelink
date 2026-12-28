@@ -4,6 +4,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+## 0.1.6 (2026-12-28)
+
 - A calmer look, the same on all systems: grey surfaces and one blue accent instead of teal, in light and dark.
 - Settings has "Theme", with System, Light and Dark. Until you choose one, Sharelink follows your system.
 - If pairing cannot connect, Sharelink tries once more by itself before it shows an error.
