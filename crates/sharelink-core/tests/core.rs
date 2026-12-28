@@ -1,5 +1,6 @@
 use sharelink_core::{
-    Appearance, ConnectionNews, DeviceInfo, HistoryEntry, Settings, Store, send_until_done,
+    Appearance, ConnectionNews, DeviceInfo, HistoryEntry, Settings, Store, connect_to_pair,
+    send_until_done,
 };
 use sharelink_net::{
     About, Connection, DiscoveryKey, Error, Inbound, Node, OnProgress, PairedDevice, Platform,
@@ -11,6 +12,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
 struct TempDir(PathBuf);
@@ -376,6 +378,54 @@ async fn a_pause_stops_sending_without_retrying() {
     let addrs = || ready(addrs.to_vec());
     let sent = send_until_done(&a, b.id(), addrs, &files, quiet(), retry, &pause).await;
     assert!(matches!(sent, Err(Error::Paused)), "{sent:?}");
+}
+
+/// Turns away the first attempts to pair. Returns whether pairing connected,
+/// how many attempts there were, and how long it took.
+async fn pair_with_failures(failures: u32) -> (bool, u32, Duration) {
+    let ((a, _), (b, addrs)) = (node().await, node().await);
+    b.allow_pairing(true);
+    let id = b.id();
+    let attempts = Arc::new(AtomicU32::new(0));
+    let counter = attempts.clone();
+    tokio::spawn(async move {
+        while let Some(attempt) = b.accept().await {
+            if counter.fetch_add(1, Ordering::SeqCst) < failures {
+                drop(attempt); // This refuses it.
+                continue;
+            }
+            let Ok(Inbound::Pairing(conn)) = attempt.finish().await else {
+                panic!("expected pairing");
+            };
+            conn.closed().await;
+        }
+    });
+    let start = Instant::now();
+    let connected = connect_to_pair(&a, id, &addrs).await.is_ok();
+    let took = start.elapsed();
+    // A third attempt would come within this time.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    (connected, attempts.load(Ordering::SeqCst), took)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_connects_at_once_if_it_can() {
+    let (connected, attempts, took) = pair_with_failures(0).await;
+    assert!(connected && attempts == 1, "{connected}, {attempts}");
+    assert!(took < Duration::from_secs(3), "{took:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_tries_a_second_time_by_itself() {
+    let (connected, attempts, took) = pair_with_failures(1).await;
+    assert!(connected && attempts == 2, "{connected}, {attempts}");
+    assert!(took >= Duration::from_secs(3), "{took:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_gives_up_after_the_second_attempt() {
+    let (connected, attempts, _) = pair_with_failures(u32::MAX).await;
+    assert!(!connected && attempts == 2, "{connected}, {attempts}");
 }
 
 fn must_not_retry(news: ConnectionNews) {

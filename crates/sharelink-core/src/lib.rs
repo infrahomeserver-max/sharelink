@@ -24,8 +24,8 @@ pub use unsent::Unsent;
 pub use update::{Updates, release_page};
 
 use sharelink_net::{
-    About, EndpointId, Error, Link, NetworkReport, Node, OnProgress, Result, SourceFile, send,
-    watch_link,
+    About, Connection, EndpointId, Error, Link, NetworkReport, Node, OnProgress, Result,
+    SourceFile, send, watch_link,
 };
 use sharelink_transfer::cleanup::{KEEP, find_old};
 use std::net::SocketAddr;
@@ -34,15 +34,38 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
+use tokio::time::{sleep, timeout};
 
 /// How long to keep trying without any progress.
 const GIVE_UP_AFTER: Duration = Duration::from_secs(300);
 const LONGEST_WAIT: Duration = Duration::from_secs(10);
+/// For each of the two attempts to connect for pairing, and between them.
+const PAIR_TIMEOUT: Duration = Duration::from_secs(20);
+const PAIR_AGAIN_AFTER: Duration = Duration::from_secs(3);
 
 /// Deletes what unfinished transfers left in the receive folder, once nothing
 /// has arrived for them in 7 days. Reads the whole folder, so it can be slow.
 pub fn remove_old_transfers(folder: &Path) -> Removed {
     find_old(folder, KEEP).remove()
+}
+
+/// Connects to a device to pair with it. Tries once more after a few seconds if
+/// that fails. Nobody has been asked anything by then, so no question can appear
+/// twice. Pairing itself is never repeated.
+pub async fn connect_to_pair(
+    node: &Node,
+    id: EndpointId,
+    addrs: &[SocketAddr],
+) -> std::result::Result<Connection, String> {
+    let attempt = async || match timeout(PAIR_TIMEOUT, node.connect_to_pair(id, addrs)).await {
+        Ok(result) => result.map_err(|e| e.to_string()),
+        Err(_) => Err("the other device did not answer".into()),
+    };
+    if let Ok(conn) = attempt().await {
+        return Ok(conn);
+    }
+    sleep(PAIR_AGAIN_AFTER).await;
+    attempt().await
 }
 
 /// What happens to the connection while files are sent.

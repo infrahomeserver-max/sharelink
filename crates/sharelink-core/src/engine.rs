@@ -4,7 +4,7 @@
 use crate::lan::{Lan, is_private, parse_address};
 use crate::{
     ConnectionNews, DeviceInfo, HistoryEntry, Removed, Settings, Store, Unsent, Updates,
-    remove_old_transfers, send_until_done, update,
+    connect_to_pair, remove_old_transfers, send_until_done, update,
 };
 use sharelink_net::{
     About, Attempt, Connection, Diagnostics, EndpointId, Error, Inbound, IncomingOffer, Invite,
@@ -501,7 +501,7 @@ impl Engine {
     /// Pairs using a link shown by the other device.
     pub async fn pair_with_link(&self, link: &str) -> Result<String> {
         let invite: Invite = link.parse().map_err(text)?;
-        let conn = self.dial(invite.id, &invite.addrs).await?;
+        let conn = connect_to_pair(&self.0.node, invite.id, &invite.addrs).await?;
         let name = self.settings().name;
         let device = pair_by_link(&conn, self.id(), &name, &invite).await;
         self.paired(&conn, device.map_err(text)?)
@@ -510,7 +510,7 @@ impl Engine {
     /// Pairs with a nearby device. Asks the user to compare codes.
     pub async fn pair_nearby(&self, id: EndpointId) -> Result<String> {
         let addrs = self.known_addresses(id);
-        let conn = self.dial(id, &addrs).await?;
+        let conn = connect_to_pair(&self.0.node, id, &addrs).await?;
         let (shown, real) = (self.shown_name()?, self.settings().name);
         let names = Names {
             shown: &shown,
@@ -826,14 +826,6 @@ impl Engine {
     fn remember(&self, conn: &Connection) {
         for addr in peer_addresses(conn) {
             self.add_address(conn.remote_id(), addr);
-        }
-    }
-
-    async fn dial(&self, id: EndpointId, addrs: &[SocketAddr]) -> Result<Connection> {
-        let connect = self.0.node.connect_to_pair(id, addrs);
-        match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
-            Ok(result) => result.map_err(text),
-            Err(_) => Err("the other device did not answer".into()),
         }
     }
 

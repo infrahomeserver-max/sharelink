@@ -2,7 +2,8 @@
 
 use clap::{Parser, Subcommand};
 use sharelink_core::{
-    ConnectionNews, KeyError, Store, device_name, remove_old_transfers, send_until_done,
+    ConnectionNews, KeyError, Store, connect_to_pair, device_name, remove_old_transfers,
+    send_until_done,
 };
 use sharelink_net::{
     About, Attempt, EndpointId, Inbound, IncomingOffer, Invite, Names, Node, OnProgress,
@@ -201,7 +202,7 @@ async fn join_by_link(
     addr: Option<SocketAddr>,
 ) -> Result<PairedDevice> {
     link.addrs.extend(addr);
-    let conn = node.connect_to_pair(link.id, &link.addrs).await?;
+    let conn = connect_to_pair(node, link.id, &link.addrs).await?;
     eprintln!("Confirm on the other device.");
     Ok(pair_by_link(&conn, node.id(), name, &link).await?)
 }
@@ -213,7 +214,7 @@ async fn join_by_code(
     addr: Option<SocketAddr>,
 ) -> Result<PairedDevice> {
     let addrs: Vec<SocketAddr> = addr.into_iter().collect();
-    let conn = node.connect_to_pair(id, &addrs).await?;
+    let conn = connect_to_pair(node, id, &addrs).await?;
     let shown = temporary_name()?;
     println!("This device appears as \"{shown}\".");
     let names = Names {

@@ -155,6 +155,8 @@ The private key is in the file `device.key` in the data folder. The reasons are 
 - **0-RTT is not used.** Its early data can be replayed and lacks full forward secrecy.
 - **No second encryption layer.** TLS already runs end to end through relays. Adding Noise would cost CPU and add review work without covering another attacker.
 
+**Connecting to pair** (sections 5.3 and 5.4) is tried twice, 3 seconds apart and for at most 20 seconds each, before an error is shown. Only connecting is repeated. Once there is a connection, a failure ends pairing, so that no user is asked twice and no code or proof gets a second try by itself.
+
 ### 5.3 Pairing by QR code or link
 
 The displayed code contains a format version, the device ID, address hints, relay URL and a random 128-bit one-time secret. It expires after 5 minutes and works once.
