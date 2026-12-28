@@ -110,11 +110,14 @@ echo "      took $((SECONDS - BEGIN)) s"
 check "identical file" cmp "$WORK/big.bin" "$WORK/in/big.bin"
 kill $RECEIVER; wait $RECEIVER 2>/dev/null
 
+# What a sender says when the receiver does not know it.
+REFUSED='the other device removed this one'
 echo "--- a device that was unpaired"
 "$BIN" --identity "$WORK/b" unpair sender
 start_receiver
 send "$WORK/big.bin" > "$WORK/send.log" 2>&1
-check "is refused" grep -q 'not paired' "$WORK/send.log"
+check "is refused" grep -q "$REFUSED" "$WORK/send.log"
+tail -n 1 "$WORK/send.log" | sed 's/^/      /'
 check "nothing was written" test -z "$(ls -A "$WORK/in" | grep -v '^big')"
 kill $RECEIVER; wait $RECEIVER 2>/dev/null
 
@@ -123,7 +126,7 @@ echo "--- finding the device without an address"
 LISTENER=$!
 timeout 20 "$BIN" --identity "$WORK/a" send "$0" --to receiver > "$WORK/send.log" 2>&1
 # The listener refuses the transfer, which proves that it was found.
-if grep -q 'not paired' "$WORK/send.log"; then echo "PASS  found by mDNS"
+if grep -q "$REFUSED" "$WORK/send.log"; then echo "PASS  found by mDNS"
 else echo "SKIP  not found by mDNS. Expected where multicast is not available"; fi
 kill $LISTENER; wait $LISTENER 2>/dev/null
 
