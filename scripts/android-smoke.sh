@@ -5,16 +5,19 @@
 #          device key
 #   use    the camera, what the idle app needs, notifications with files from the command-line tool,
 #          and pictures
+#   update that the app updates itself, only with its own key and after Android's question
 # Made for GitHub's Linux machines.
 # Usage: android-smoke.sh start <x86_64 apk>
 #        android-smoke.sh use <x86_64 apk> <command-line tool for this computer>
+#        android-smoke.sh update <apk 9.9.8> <apk 9.9.9> <apk 9.9.9 with another key>
 set -euo pipefail
 PART=$1
 APK=$2
 case "$PART" in
   start) PHONES=3 ;;
   use) PHONES=1; CLI=$(realpath -e "$3") ;;
-  *) echo "Usage: android-smoke.sh start <apk> | use <apk> <command-line tool>" >&2; exit 2 ;;
+  update) PHONES=1; NEW=$(realpath -e "$3"); OTHER=$(realpath -e "$4") ;;
+  *) echo "Usage: android-smoke.sh start <apk> | use <apk> <command-line tool> | update <apk> <apk> <apk>" >&2; exit 2 ;;
 esac
 IMAGE="system-images;android-36;google_apis;x86_64"
 APP=dev.sharelink.sharelink_app
@@ -228,6 +231,84 @@ tap() { # tap <text or ID of a button>, scrolling down to it if needed
   explain || true
   exit 1
 }
+
+if [ "$PART" = update ]; then
+  # The app is 9.9.8 and offers 9.9.9, which this computer serves. See ci-update-build.sh.
+  DATA="/data/data/$APP/no_backup/sharelink"
+  SITE="$RUNNER_TEMP/site/sharelink-test-server/v9.9.9"
+  mkdir -p "$SITE"
+  serve() { # serve <apk>
+    cp "$1" "$SITE/sharelink-android.apk"
+    (cd "$SITE" && sha256sum sharelink-android.apk > SHA256SUMS)
+  }
+  python3 -m http.server 29499 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" > server.log 2>&1 &
+  SERVER=$!
+  trap 'kill "$SERVER" "$EMULATOR" 2>/dev/null || true' EXIT
+  adb reverse tcp:29499 tcp:29499
+  # Google's own scan of new apps needs its servers.
+  adb shell settings put global package_verifier_enable 0
+  installed() { adb shell dumpsys package "$APP" | tr -d '\r' | grep -m 1 -o 'versionName=.*'; }
+  key() { adb shell md5sum "$DATA/device.key"; }
+  open_app() {
+    adb shell am force-stop "$APP"
+    adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+    expect "Version 9.9.9 is available" "the app offers the new version"
+  }
+
+  # As after a check that has found it. The file must belong to the app.
+  adb shell am force-stop "$APP"
+  adb shell "printf 'automatic\tno\ntold\tyes\nfound\t9.9.9\n' > $DATA/updates
+    chown \$(stat -c %u:%g $DATA/device.key) $DATA/updates
+    chmod 600 $DATA/updates
+    restorecon $DATA/updates"
+  before=$(key)
+  serve "$OTHER"
+
+  open_app
+  tap 'content-desc="Update"'
+  expect "Allow Sharelink to install its updates" "the app explains the permission first"
+  picture allow-installing
+  tap 'content-desc="Continue"'
+  expect "Allow from this source" "then Android shows its page"
+  if grep -q GET server.log; then echo "FAIL  something was downloaded before that"; exit 1; fi
+  adb shell input keyevent BACK
+  expect "may not install updates" "without the permission, the app says so"
+  if grep -q GET server.log; then echo "FAIL  it was downloaded anyway"; exit 1; fi
+
+  # The switch on that page has no name that could be tapped here.
+  adb shell am force-stop "$APP"
+  adb shell appops set "$APP" REQUEST_INSTALL_PACKAGES allow
+  open_app
+  tap 'content-desc="Update"'
+  expect "signed with another key" "an update with another key is refused"
+  serve "$NEW"
+  tap 'content-desc="Update"'
+  expect "update this app" "Android asks before it installs"
+  picture install
+  if [ "$(installed)" != versionName=9.9.8 ]; then echo "FAIL  it did not wait for the answer"; exit 1; fi
+  tap 'text="Cancel"'
+  expect "Not updated: it was cancelled" "a no is respected"
+  tap 'content-desc="Update"'
+  expect "update this app" "it can be tried again"
+  tap 'text="Update"'
+  for _ in $(seq 60); do if [ "$(installed)" = versionName=9.9.9 ]; then break; fi; sleep 1; done
+  if [ "$(installed)" != versionName=9.9.9 ]; then
+    echo "FAIL  the update is installed: $(installed)"
+    adb logcat -d -s Sharelink:I PackageInstaller PackageInstallerSession PackageManager | tail -60
+    explain || true
+    exit 1
+  fi
+  echo "PASS  the update is installed"
+  sleep 3
+  adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+  expect "Pair your first device" "the new version starts"
+  if grep -q "is available" <<< "$screen"; then echo "FAIL  it still offers an update"; exit 1; fi
+  if [ "$(key)" != "$before" ]; then echo "FAIL  the device key has changed"; exit 1; fi
+  if [ -n "$(adb shell ls "$DATA/update" 2>/dev/null)" ]; then echo "FAIL  the download is left over"; exit 1; fi
+  echo "PASS  and keeps the device key, without the download"
+  exit 0
+fi
+
 camera_allowed() { grep -q 'permission.CAMERA: granted=true' <<< "$(adb shell dumpsys package "$APP")"; }
 camera_on() { # whether Android lists the app among those that use a camera now
   local users

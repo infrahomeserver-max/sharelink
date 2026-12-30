@@ -373,6 +373,54 @@ jobs:
       - uses: ./.github/actions/rust-cache-save
         with: { key: "${{ steps.cache.outputs.key }}" }
 
+  # The app updates itself in the emulator, with builds made only for that. Never for a tag, whose run
+  # stays as it is.
+  android-update:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    env:
+      FLUTTER_VERSION: 3.50.3
+      FLUTTER_COMMIT: 493b58a7f990b9f69491a0116208c713946ece77
+    steps:
+      # This is v7.0.1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Flutter
+        run: bash ../scripts/ci-flutter.sh
+      # The same as in the job "android".
+      - name: Free disk space if there is too little
+        run: |
+          df -h /
+          free=$(df --output=avail -BG / | tail -n 1 | tr -dc 0-9)
+          if [ "$free" -ge 40 ]; then exit 0; fi
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Use Java 21
+        run: |
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Install the Android tools
+        run: bash ../scripts/ci-retry.sh bash ../scripts/ci-android-tools.sh
+      - name: Get packages
+        run: bash ../scripts/ci-retry.sh flutter pub get --enforce-lockfile
+      # Only reads. The job "emulator" writes it.
+      - uses: ./.github/actions/rust-cache-restore
+        with: { name: emulator-start }
+      - name: Build two versions
+        working-directory: .
+        run: bash scripts/ci-update-apks.sh "$RUNNER_TEMP/apks"
+      - name: Update the app in an emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          apks="$RUNNER_TEMP/apks"
+          bash ../scripts/android-smoke.sh update "$apks/old.apk" "$apks/new.apk" "$apks/other.apk"
+
   desktop:
     strategy:
       fail-fast: false
@@ -452,6 +500,11 @@ jobs:
         run: bash ../scripts/idle.sh windows sharelink-app/sharelink_app.exe
       - uses: ./.github/actions/rust-cache-save
         with: { key: "${{ steps.cache.outputs.key }}" }
+      # With two builds of its own, after everything else, since it changes the source. Never for a tag.
+      - name: Update the app
+        if: github.ref_type != 'tag'
+        working-directory: .
+        run: ${{ matrix.name == 'linux' && 'xvfb-run -a' || '' }} bash scripts/ci-update-test.sh ${{ matrix.name }}
 
   # Everything for macOS in one job. GitHub often has no Mac free, and each job needs its own.
   # It then cancels the job after 15 minutes, without any steps. timeout-minutes cannot shorten
@@ -532,6 +585,10 @@ jobs:
         run: bash ../scripts/idle.sh macos "$APP/Contents/MacOS/sharelink_app"
       - uses: ./.github/actions/rust-cache-save
         with: { key: "${{ steps.cache.outputs.key }}" }
+      # With two builds of its own, after everything else, since it changes the source. Never for a tag.
+      - name: Update the app
+        if: github.ref_type != 'tag'
+        run: bash scripts/ci-update-test.sh macos
 
   # For a tag or a manual run, and only if everything above passed. Publishes nothing.
   package:
