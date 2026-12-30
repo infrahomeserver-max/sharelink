@@ -13,15 +13,11 @@ class LanSettings extends StatefulWidget {
     required this.state,
     required this.enabled,
     required this.onEnabled,
-    this.savesAtOnce = false,
     super.key,
   });
 
   final AppState state;
-
-  /// The switch, which counts only once it is saved.
   final bool enabled;
-  final bool savesAtOnce;
   final ValueChanged<bool> onEnabled;
 
   @override
@@ -32,11 +28,10 @@ class _LanSettingsState extends State<LanSettings> {
   late final Future<LanInfo> _lan = widget.state.engine.lan();
 
   String get _restart {
-    final save = widget.savesAtOnce ? '' : 'choose Save, ';
     final close = defaultTargetPlatform == TargetPlatform.android
         ? 'swipe Sharelink away from the recent apps'
         : 'close Sharelink';
-    return 'Takes effect after a restart: $save$close, and open it again.';
+    return 'Takes effect after a restart: $close, and open it again.';
   }
 
   Future<void> _copy(String address) async {

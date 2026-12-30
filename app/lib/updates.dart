@@ -85,18 +85,15 @@ class _Banner extends StatelessWidget {
   );
 }
 
-/// The part of Settings about new versions. The switch is saved together with
-/// the other settings.
+/// The part of Settings about new versions.
 class UpdateSettings extends StatefulWidget {
   const UpdateSettings({
     required this.state,
-    required this.automatic,
     required this.onAutomatic,
     super.key,
   });
 
   final AppState state;
-  final bool automatic;
   final ValueChanged<bool> onAutomatic;
 
   @override
@@ -115,9 +112,11 @@ class _UpdateSettingsState extends State<UpdateSettings> {
     var result = '';
     try {
       await widget.state.checkForUpdate();
-      if (widget.state.newVersion.isEmpty) result = "You're up to date";
+      if (widget.state.newVersion.isEmpty) {
+        result = 'You have the latest version';
+      }
     } catch (e) {
-      result = "Couldn't check: $e";
+      result = 'Could not check: $e';
     }
     if (!mounted) return;
     setState(() {
@@ -136,7 +135,6 @@ class _UpdateSettingsState extends State<UpdateSettings> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return ListenableBuilder(
       listenable: widget.state,
       builder: (context, _) {
@@ -145,7 +143,6 @@ class _UpdateSettingsState extends State<UpdateSettings> {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 4,
           children: [
-            Text('Updates', style: theme.textTheme.titleMedium),
             Text('Installed: ${widget.state.engine.version()}'),
             if (newer.isNotEmpty)
               Text('Version $newer is available. $_checkFile'),
@@ -155,7 +152,7 @@ class _UpdateSettingsState extends State<UpdateSettings> {
               children: [
                 TextButton.icon(
                   icon: const Icon(Icons.refresh, size: 18),
-                  label: Text(_busy ? 'Checking' : 'Check now'),
+                  label: Text(_busy ? 'Checking…' : 'Check for updates'),
                   onPressed: _busy ? null : _check,
                 ),
                 if (newer.isNotEmpty)
@@ -168,9 +165,8 @@ class _UpdateSettingsState extends State<UpdateSettings> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Check for updates automatically'),
-              subtitle: const Text('Once a day at most. $_whatGitHubSees'),
-              value: widget.automatic,
+              title: const Text('Check automatically, once a day at most'),
+              value: widget.state.updates?.automatic ?? false,
               onChanged: widget.onAutomatic,
             ),
           ],

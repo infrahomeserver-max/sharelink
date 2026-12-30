@@ -111,7 +111,7 @@ Future<void> showDeviceDetails(
         children: [
           _Detail('System', systemName(device.system) ?? 'Not known yet'),
           _Detail('Sharelink version', device.version ?? 'Not known yet'),
-          _Detail('Connection', presence(context, state, device)),
+          _Detail('Connection', presenceDetails(context, state, device)),
           _Detail('Device ID', device.id),
           if (device.system == null || device.version == null)
             Text(

@@ -4,6 +4,10 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+- Settings is the same page on every system, in clearer groups. On Android too, each change now counts at once, without "Save".
+- Each paired device has one short line, such as "Linux · Nearby" or "Linux · last seen yesterday". Its ID is in its menu, and its address and connection type are in "Details".
+- About has only the version and "Copy version info".
+
 ## 0.1.6 (2026-12-28)
 
 - A calmer look, the same on all systems: grey surfaces and one blue accent instead of teal, in light and dark.

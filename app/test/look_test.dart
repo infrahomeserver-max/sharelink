@@ -176,7 +176,7 @@ void main() {
       event(EventKind.reachable, items: ['id1'], links: [link(Medium.wifi)]),
     );
     expect(dot().color, onlineColor(colors));
-    expect(find.text('Nearby · Wi-Fi'), findsOneWidget);
+    expect(find.text('Nearby'), findsOneWidget);
   });
 
   testWidgets('empty lists say what to do next', (tester) async {

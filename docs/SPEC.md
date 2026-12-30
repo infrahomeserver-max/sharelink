@@ -191,7 +191,7 @@ An attacker in the middle has a different session with each side, and must fix i
 
 Unpairing deletes the peer's key locally and ends all transfers with it, in both directions, including paused ones. There is no central revocation, so a lost device must be removed on each device that paired with it. The UI must say so.
 
-A device that is installed again has a new key, so it is a new device with an old name. Names prove nothing, so entries are never merged or removed because of them. When a device is paired whose name another entry has that is not nearby, the app asks whether it replaces that entry, and unpairs the old one only after a yes. Each entry shows the first 8 characters of its device ID, to tell equal names apart.
+A device that is installed again has a new key, so it is a new device with an old name. Names prove nothing, so entries are never merged or removed because of them. When a device is paired whose name another entry has that is not nearby, the app asks whether it replaces that entry, and unpairs the old one only after a yes. The menu of each entry shows the first 8 characters of its device ID, to tell equal names apart.
 
 **The other device is told,** so that it does not keep an entry that no longer works:
 
@@ -470,11 +470,11 @@ The app remembers what it is sending, so that the user does not have to choose t
 ### 9.6 Update check
 
 - **What it does:** it asks GitHub for the newest release and compares plain `MAJOR.MINOR.PATCH` numbers. Drafts, pre-releases, other tags and unclear answers are never offered. It never downloads or installs anything: "Download" opens the page of that release in the browser, where the user checks the file against `SHA256SUMS`.
-- **When:** when the app starts, at most once in 24 hours, also counting checks that failed. The user can turn this off, and is told about it at the first start. Before the user has answered that notice, and while it is off, nothing is asked. "Check now" in Settings always asks. There is no check in the background.
+- **When:** when the app starts, at most once in 24 hours, also counting checks that failed. The user can turn this off, and is told about it at the first start. Before the user has answered that notice, and while it is off, nothing is asked. "Check for updates" in Settings always asks. There is no check in the background.
 - **Request:** one `GET` over HTTPS to `api.github.com/repos/infrahomeserver-max/sharelink/releases/latest`, with the name `Sharelink` and nothing about the device, its version or its user. GitHub sees the IP address and the time. Redirects are not followed, so no other host is contacted. The answer may have 1 MiB and take 20 seconds.
 - **Encryption:** rustls with the same algorithms as transfers, and the root certificates of `webpki-roots`, which come with the app.
 - **File `updates`** in the data folder, one setting per line, with a tab after its name: `automatic` and `told` (`yes` or `no`), `checked` (when the last check began, in seconds since 1970) and `found` (the newest release known). A missing file means on, but not told yet. In a damaged file, whatever is unclear counts as off. Older versions ignore the file.
-- **Shown to the user:** a banner on the main screen, which "Later" hides until the next start, and a dot at Settings. Both go once that version is installed. A failed check is shown only after "Check now".
+- **Shown to the user:** a banner on the main screen, which "Later" hides until the next start, and a dot at Settings. Both go once that version is installed. A failed check is shown only after "Check for updates".
 
 ### 9.7 Theme
 

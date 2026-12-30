@@ -9,31 +9,37 @@ String? _mediumName(Medium medium) => switch (medium) {
   Medium.unknown => null,
 };
 
-/// Whether a device can be reached, and how. "Connected" only while files are
+/// Whether a device can be reached. "Connected" only while files are
 /// transferred, since the app keeps no connections open otherwise.
 ///
 /// Sending may still work if a device is not seen: some networks block
 /// discovery, and a transfer waits until the device appears.
 String presence(BuildContext context, AppState state, Device device) {
   if (device.removedUs) return 'Removed you. Pair again to send files.';
-  final link = state.linkOf(device);
-  if (link != null) return 'Connected · direct, ${link.address}';
-  if (!state.reachable.contains(device.id)) {
-    final seen = state.lastSeen[device.id];
-    return seen == null
-        ? 'Not seen nearby'
-        : 'Last seen ${_when(context, seen, state.now())}';
-  }
-  final medium = _mediumName(
-    state.reachableBy[device.id]?.medium ?? Medium.unknown,
-  );
-  return medium == null ? 'Nearby' : 'Nearby · $medium';
+  if (state.linkOf(device) != null) return 'Connected';
+  if (state.reachable.contains(device.id)) return 'Nearby';
+  final seen = state.lastSeen[device.id];
+  return seen == null
+      ? 'Not seen nearby'
+      : 'Last seen ${_when(context, seen, state.now())}';
 }
 
-/// The time if it was today, and the date otherwise. Unlike "5 minutes ago",
-/// this stays right while it is on the screen.
+/// The same, with how the device is reached.
+String presenceDetails(BuildContext context, AppState state, Device device) {
+  final link = state.linkOf(device);
+  final how = link != null
+      ? 'direct, ${link.address}'
+      : _mediumName(state.reachableBy[device.id]?.medium ?? Medium.unknown);
+  final short = presence(context, state, device);
+  return how == null || device.removedUs ? short : '$short · $how';
+}
+
+/// The time if it was today, and the day otherwise.
 String _when(BuildContext context, DateTime time, DateTime now) {
   final words = MaterialLocalizations.of(context);
+  // Not 24 hours less, since not every day has as many.
+  final yesterday = DateTime(now.year, now.month, now.day - 1);
+  if (DateUtils.isSameDay(time, yesterday)) return 'yesterday';
   if (!DateUtils.isSameDay(time, now)) {
     return 'on ${words.formatMediumDate(time)}';
   }
@@ -126,10 +132,11 @@ Future<void> showConnectionInfo(BuildContext context) =>
                     'here too.',
               ),
               _Explained(
-                'Connected · direct',
-                'Files go straight to the address shown, through your own '
+                'Connected',
+                'Files go straight to the other device, through your own '
                     'network and not over the internet. They are always '
-                    'encrypted.',
+                    'encrypted. "Details" in the menu of a device shows its '
+                    'address.',
               ),
               _Explained(
                 'Wi-Fi or cable',

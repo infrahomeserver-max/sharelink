@@ -85,8 +85,6 @@ abstract class AppEngine implements RustOpaqueInterface {
   /// Android.
   Future<void> showInFolder({required String path});
 
-  String sourceUrl();
-
   /// `data_folder` holds the key, settings and paired devices. Without one,
   /// the usual place for this user is used.
   static Future<AppEngine> start({String? dataFolder}) =>

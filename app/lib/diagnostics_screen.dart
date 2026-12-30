@@ -147,7 +147,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
       for (final device in state.devices)
         _Line(
           device.name,
-          '${presence(context, state, device)}\n'
+          '${presenceDetails(context, state, device)}\n'
           '${_hearing(found, device)}',
           bad: !device.removedUs && !state.reachable.contains(device.id),
         ),

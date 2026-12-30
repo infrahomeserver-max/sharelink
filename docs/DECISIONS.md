@@ -114,4 +114,6 @@ Small decisions made without asking, one line each.
 - 2026-12-28: Dart's debug information is left out of the app and not kept, since the app shows no error traces. A trace can still be read after building the same commit again.
 - 2026-12-28: The APK keeps its libraries uncompressed. Compressing them would shrink the download further, but Android would unpack a second copy when it installs the app.
 - 2026-12-31 (owner): The next version may also be the next minor one with patch 0, such as 0.2.0 after 0.1.6. `scripts/bump-version.sh` takes no other jump.
+- 2026-12-31 (owner): Settings is one page on every system, and each change counts at once. This replaces the Android dialog with Save and Cancel. A device shows one short line, with its ID in the menu and its address and connection type in the details.
+- 2026-12-31: A name that is being typed is also saved when the app is hidden, since Android may end it from then on.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

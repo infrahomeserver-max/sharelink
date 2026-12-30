@@ -301,11 +301,6 @@ impl AppEngine {
         sharelink_net::VERSION_TEXT.into()
     }
 
-    #[frb(sync)]
-    pub fn source_url(&self) -> String {
-        sharelink_core::SOURCE_URL.into()
-    }
-
     /// Opens one of the project's own pages in the browser. Not for Android.
     pub async fn open_page(&self, url: String) -> Result<(), String> {
         sharelink_core::open_page(&url).map_err(|e| e.to_string())

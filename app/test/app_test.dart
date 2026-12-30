@@ -13,7 +13,6 @@ import 'package:sharelink_app/notifications.dart';
 import 'package:sharelink_app/pair_screen.dart';
 import 'package:sharelink_app/progress.dart';
 import 'package:sharelink_app/scan_screen.dart';
-import 'package:sharelink_app/settings_dialog.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/start_attempt.dart';
 import 'package:sharelink_app/start_problem.dart';
@@ -152,10 +151,14 @@ class FakeEngine implements AppEngine {
   Future<Updates> checkForUpdate({required bool automatic}) async {
     if (automatic && !(known.told && known.automatic)) return known;
     asked++;
+    await waitForGitHub?.future;
     final answer = onGitHub;
     if (answer is! Updates) throw answer;
     return known = answer;
   }
+
+  /// GitHub answers once this completes. Null for at once.
+  Completer<void>? waitForGitHub;
 
   /// How often GitHub was asked.
   int asked = 0;
@@ -221,9 +224,6 @@ class FakeEngine implements AppEngine {
 
   @override
   String version() => '0.1.1 (build 1234567)';
-
-  @override
-  String sourceUrl() => 'https://example.com/source';
 
   @override
   Future<void> openPage({required String url}) async => calls.add('open $url');
@@ -840,9 +840,18 @@ void main() {
       expect(engine.calls, isEmpty);
       expect(find.text(question), findsNothing);
       expect(find.text('Phone'), findsNWidgets(2));
+      expect(find.textContaining('ID '), findsNothing);
       // Tells them apart.
-      expect(find.text('ID 0ld00000'), findsOneWidget);
-      expect(find.text('ID fre5h000'), findsOneWidget);
+      final shown = <String>{};
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byTooltip('More for Phone').at(i));
+        await tester.pumpAndSettle();
+        final id = tester.widget<Text>(find.textContaining('ID '));
+        shown.add(id.data!);
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+      }
+      expect(shown, {'ID 0ld00000', 'ID fre5h000'});
     });
 
     testWidgets('does not ask if the other one is there', (tester) async {
@@ -1000,9 +1009,15 @@ void main() {
       expect(find.byIcon(icon), findsOneWidget);
     }
     // In words too, since not everyone knows each icon.
-    expect(find.text('Android ·'), findsOneWidget);
-    expect(find.text('Not seen nearby'), findsOneWidget);
+    expect(find.text('Android · not seen nearby'), findsOneWidget);
     expect(find.text('New'), findsOneWidget);
+    final here = event(
+      EventKind.reachable,
+      items: ['id1'],
+      links: [link(Medium.wifi)],
+    );
+    await emit(tester, engine, here);
+    expect(find.text('Android · Nearby'), findsOneWidget);
     await tester.tap(find.byTooltip('More for New'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Details'));
@@ -1012,56 +1027,21 @@ void main() {
     expect(find.text('Not known yet'), findsNothing);
   });
 
-  testWidgets('shows the version, and copies it for bug reports', (
-    tester,
-  ) async {
-    String? copied;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied = (call.arguments as Map)['text'] as String;
-        }
-        return null;
-      },
-    );
-    const version = 'Sharelink 0.1.1 (build 1234567)';
-    final engine = await open(tester, paired: []);
-    expect(find.text(version), findsOneWidget);
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    expect(find.text(version), findsNWidgets(2));
-    expect(find.textContaining('Apache License 2.0'), findsOneWidget);
-    await tester.tap(find.text('Copy version info'));
-    await tester.pump();
-    expect(copied, startsWith('$version\n'));
-    expect(find.text('Copied'), findsOneWidget);
-    await tester.tap(find.text('Source code'));
-    await tester.pump();
-    expect(engine.calls, ['open https://example.com/source']);
+  testWidgets('shows the version on the main screen', (tester) async {
+    await open(tester, paired: []);
+    expect(find.text('Sharelink 0.1.1 (build 1234567)'), findsOneWidget);
   });
 
-  testWidgets('saves settings', (tester) async {
-    final engine = await open(tester);
+  testWidgets('reduces animations at once', (tester) async {
+    await open(tester);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Office ');
-    // The list scrolls to the field.
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Choose another folder'));
-    await tester.pump();
-    await tester.tap(find.text('Choose another folder'));
-    await tester.pump();
-    expect(find.text('/new'), findsOneWidget);
     await tester.ensureVisible(find.text('Reduce animations'));
     await tester.pump();
     await tester.tap(find.text('Reduce animations'));
-    await tester.pump();
-    await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(engine.calls, ['settings Office /new true']);
-    final context = tester.element(find.text('Devices'));
-    expect(MediaQuery.disableAnimationsOf(context), true, reason: 'at once');
+    final context = tester.element(find.text('Reduce animations'));
+    expect(MediaQuery.disableAnimationsOf(context), true);
   });
 
   Future<void> openSettings(WidgetTester tester) async {
@@ -1076,24 +1056,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('connecting by address is off until it is saved', (tester) async {
+  testWidgets('connecting by address is off until it is turned on', (
+    tester,
+  ) async {
     final engine = await open(tester);
     await openSettings(tester);
     expect(find.textContaining('29417'), findsNothing);
+    expect(engine.calls, isEmpty);
     await switchLan(tester);
-    // Says what it opens before the user saves it.
+    // Says what the next start opens.
     expect(find.textContaining('UDP port 29417'), findsOneWidget);
     expect(find.textContaining('Only paired devices'), findsOneWidget);
     expect(find.textContaining('after a restart'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(engine.calls, isEmpty);
-
-    await openSettings(tester);
-    await switchLan(tester);
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
     expect(engine.calls, ['settings Desk /in false lan']);
+    await switchLan(tester);
+    expect(find.textContaining('29417'), findsNothing);
+    expect(engine.calls.last, 'settings Desk /in false');
   });
 
   testWidgets('shows the address of this device for copying', (tester) async {
@@ -1561,16 +1539,65 @@ void main() {
   });
 
   testWidgets('shows when a device was last seen', (tester) async {
-    final engine = await open(tester, now: () => DateTime(2026, 12, 24, 18));
-    for (final (time, text) in [
-      (DateTime(2026, 12, 24, 14, 5), 'Last seen at 2:05 PM'),
-      (DateTime(2026, 12, 23, 23, 59), 'Last seen on Wed, Dec 23'),
-    ]) {
+    var now = DateTime(2026);
+    final engine = await open(tester, now: () => now);
+    Future<void> shows(DateTime at, DateTime time, String text) async {
+      now = at;
       final seconds = time.millisecondsSinceEpoch ~/ 1000;
       engine.seen = [LastSeen(id: 'id1', time: seconds)];
       await emit(tester, engine, event(EventKind.reachable));
-      expect(find.text(text), findsOneWidget);
+      expect(find.text(text), findsOneWidget, reason: '$time, at $at');
     }
+
+    final evening = DateTime(2026, 12, 24, 18);
+    for (final (at, time, text) in [
+      (evening, DateTime(2026, 12, 24, 14, 5), 'Last seen at 2:05 PM'),
+      (evening, DateTime(2026, 12, 24), 'Last seen at 12:00 AM'),
+      (evening, DateTime(2026, 12, 23, 23, 59), 'Last seen yesterday'),
+      (evening, DateTime(2026, 12, 23), 'Last seen yesterday'),
+      (evening, DateTime(2026, 12, 22, 23, 59), 'Last seen on Tue, Dec 22'),
+      // Just after midnight, and over the start of a year.
+      (
+        DateTime(2026, 12, 25, 0, 1),
+        DateTime(2026, 12, 24, 23, 59),
+        'Last seen yesterday',
+      ),
+      (DateTime(2027), DateTime(2026, 12, 31, 9), 'Last seen yesterday'),
+      // Days that are not 24 hours long in many places.
+      (
+        DateTime(2026, 3, 30, 0, 30),
+        DateTime(2026, 3, 29, 0, 10),
+        'Last seen yesterday',
+      ),
+      (
+        DateTime(2026, 10, 26, 0, 30),
+        DateTime(2026, 10, 25, 0, 10),
+        'Last seen yesterday',
+      ),
+    ]) {
+      await shows(at, time, text);
+    }
+
+    engine.paired = [
+      const Device(id: 'id1', name: 'Phone', system: DeviceSystem.linux),
+    ];
+    await emit(tester, engine, event(EventKind.devicesChanged));
+    now = evening;
+    await shows(
+      evening,
+      DateTime(2026, 12, 23, 12),
+      'Linux · last seen yesterday',
+    );
+    engine.paired = [
+      const Device(
+        id: 'id1',
+        name: 'Phone',
+        system: DeviceSystem.linux,
+        removedUs: true,
+      ),
+    ];
+    await emit(tester, engine, event(EventKind.devicesChanged));
+    expect(find.textContaining('Linux · Removed you.'), findsOneWidget);
   });
 
   testWidgets('looks for devices when the app is shown again', (tester) async {
@@ -1706,36 +1733,35 @@ void main() {
 
     Future<void> check(Object answer) async {
       engine.onGitHub = answer;
-      await tester.ensureVisible(find.text('Check now'));
-      await tester.tap(find.text('Check now'));
+      await tester.ensureVisible(find.text('Check for updates'));
+      await tester.tap(find.text('Check for updates'));
       await tester.pumpAndSettle();
     }
 
     await check(noUpdate);
-    expect(find.text("You're up to date"), findsOneWidget);
+    expect(find.text('You have the latest version'), findsOneWidget);
     await check('GitHub cannot be reached');
     expect(
-      find.text("Couldn't check: GitHub cannot be reached"),
+      find.text('Could not check: GitHub cannot be reached'),
       findsOneWidget,
     );
-    expect(find.text("You're up to date"), findsNothing);
-    await check(newVersion);
-    expect(
-      find.descendant(
-        of: find.byType(SettingsDialog),
-        matching: find.textContaining('Version 0.1.4 is available'),
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('You have the latest version'), findsNothing);
 
-    final automatic = find.text('Check for updates automatically');
-    await tester.ensureVisible(automatic);
-    await tester.tap(automatic);
+    final answer = engine.waitForGitHub = Completer<void>();
+    await tester.tap(find.text('Check for updates'));
     await tester.pump();
-    expect(engine.calls, isEmpty, reason: 'not saved yet');
-    await tester.tap(find.text('Save'));
+    expect(find.text('Checking…'), findsOneWidget);
+    expect(find.textContaining('Could not check'), findsNothing);
+    engine.onGitHub = newVersion;
+    answer.complete();
     await tester.pumpAndSettle();
-    expect(engine.calls.last, 'automatic updates false');
+    expect(find.textContaining('Version 0.1.4 is available'), findsOneWidget);
+    expect(find.text('You have the latest version'), findsNothing);
+
+    await tester.ensureVisible(find.text('Download'));
+    await tester.tap(find.text('Download'));
+    await tester.pump();
+    expect(engine.calls, ['open https://example.com/v0.1.4']);
   });
 
   testWidgets('shows how it looks for devices', (tester) async {
@@ -1940,7 +1966,7 @@ void main() {
     expect(find.text('Not seen nearby'), findsOneWidget);
     bool dot() => tester.widget<DeviceIcon>(find.byType(DeviceIcon)).reachable;
     expect(dot(), false);
-    for (final (medium, text) in [
+    for (final (medium, details) in [
       (Medium.unknown, 'Nearby'),
       (Medium.wifi, 'Nearby · Wi-Fi'),
       (Medium.cable, 'Nearby · cable'),
@@ -1951,8 +1977,17 @@ void main() {
         links: [link(medium)],
       );
       await emit(tester, engine, seen);
-      expect(find.text(text), findsOneWidget);
+      expect(find.text('Nearby'), findsOneWidget);
       expect(dot(), true);
+      // Only there, how it is connected.
+      await openDetails(tester);
+      final dialog = find.byType(AlertDialog);
+      expect(
+        find.descendant(of: dialog, matching: find.text(details)),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
     }
     await emit(tester, engine, event(EventKind.reachable));
     expect(find.text('Not seen nearby'), findsOneWidget);
@@ -1993,8 +2028,15 @@ void main() {
     }
     await connected(1, Medium.wifi, '192.168.1.20');
     expect(find.text('via Wi-Fi · 4.3 ms · 0.1% lost'), findsOneWidget);
-    expect(find.text('Connected · direct, 192.168.1.20'), findsOneWidget);
+    expect(find.text('Connected'), findsOneWidget);
     expect(find.text('Not seen nearby'), findsOneWidget, reason: 'the twin');
+    await tester.tap(find.byTooltip('More for Phone').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected · direct, 192.168.1.20'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
     // Green also if the network hides the device from discovery.
     final icons = tester.widgetList<DeviceIcon>(find.byType(DeviceIcon));
     expect(icons.map((icon) => icon.reachable), [true, false]);

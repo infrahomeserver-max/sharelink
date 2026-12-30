@@ -4,29 +4,29 @@ import 'app_state.dart';
 import 'diagnostics_screen.dart';
 import 'src/rust/api/engine.dart';
 
-/// The settings that the dialog and the page share. Each only shows a value and
-/// tells about a change. When that is saved is up to the dialog or the page.
+/// The rows of the settings page. Each only shows a value and tells about a
+/// change. The page saves it.
 
 class NameSetting extends StatelessWidget {
   const NameSetting({
     required this.controller,
-    this.focus,
-    this.onDone,
+    required this.focus,
+    required this.onDone,
     super.key,
   });
 
   final TextEditingController controller;
-  final FocusNode? focus;
+  final FocusNode focus;
 
   /// Called for Enter.
-  final VoidCallback? onDone;
+  final VoidCallback onDone;
 
   @override
   Widget build(BuildContext context) => TextField(
     controller: controller,
     focusNode: focus,
     maxLength: 64,
-    onSubmitted: onDone == null ? null : (_) => onDone!(),
+    onSubmitted: (_) => onDone(),
     decoration: const InputDecoration(
       labelText: 'Name of this device',
       helperText: 'Paired devices see a new name with the next transfer',

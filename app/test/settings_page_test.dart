@@ -1,44 +1,56 @@
-// The settings on computers, which are a page of the main window.
+// The settings, which are the same page on every system.
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:sharelink_app/settings_dialog.dart';
 import 'package:sharelink_app/settings_page.dart';
 
 import 'app_test.dart' show FakeEngine, open;
 
+/// Desktop windows and phones, down to sizes that nobody should have to use.
 const _sizes = {
   'the default window': Size(1280, 720),
   'a small window': Size(480, 420),
   'a tiny window': Size(300, 240),
   'a flat window': Size(900, 200),
   'a large window': Size(2560, 1440),
+  'a phone': Size(360, 740),
+  'a small phone': Size(320, 568),
+  'a phone on its side': Size(740, 360),
 };
 
-const _sections = ['General', 'Network and LAN', 'Updates', 'Storage', 'About'];
+const _sections = [
+  'Device',
+  'Receiving',
+  'Network',
+  'Appearance',
+  'Updates',
+  'About',
+];
+
+const _automatic = 'Check automatically, once a day at most';
 
 const _rows = [
   'Name of this device',
+  'Choose another folder',
+  'Connect by address',
+  'Diagnostics',
   'Theme',
   'System',
   'Light',
   'Dark',
   'Reduce animations',
-  'Connect by address',
-  'Diagnostics',
-  'Check now',
-  'Check for updates automatically',
-  'Choose another folder',
+  'Check for updates',
+  _automatic,
   'Copy version info',
-  'Source code',
 ];
 
-const _computers = TargetPlatformVariant({
+/// The systems that Sharelink runs on.
+const _systems = TargetPlatformVariant({
   TargetPlatform.linux,
   TargetPlatform.windows,
   TargetPlatform.macOS,
+  TargetPlatform.android,
 });
-
-const _linux = TargetPlatformVariant({TargetPlatform.linux});
 
 Future<FakeEngine> _open(
   WidgetTester tester, {
@@ -75,7 +87,9 @@ Future<void> _tap(WidgetTester tester, String text) async {
 }
 
 void main() {
-  testWidgets('computers have a page for the settings', (tester) async {
+  testWidgets('every system has the same page for the settings', (
+    tester,
+  ) async {
     await _open(tester);
     expect(find.byType(SettingsPage), findsOneWidget);
     expect(find.byType(Dialog), findsNothing);
@@ -90,24 +104,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SettingsPage), findsNothing);
     expect(find.text('Devices'), findsOneWidget);
-  }, variant: _computers);
+  }, variant: _systems);
 
   testWidgets('a screen reader reads titles and rows by themselves', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
     await _open(tester);
-    for (final title in ['General', 'Network and LAN', 'Storage']) {
+    for (final title in _sections) {
       expect(tester.getSemantics(find.text(title)).label, title);
     }
     semantics.dispose();
-  }, variant: _linux);
-
-  testWidgets('Android keeps the dialog', (tester) async {
-    await _open(tester);
-    expect(find.byType(SettingsDialog), findsOneWidget);
-    expect(find.byType(SettingsPage), findsNothing);
-  });
+  }, variant: _systems);
 
   for (final MapEntry(key: name, value: size) in _sizes.entries) {
     for (final textScale in [1.0, 2.0, 3.0]) {
@@ -124,8 +132,28 @@ void main() {
         final card = tester.getRect(find.byType(Card).first);
         expect(card.width, lessThanOrEqualTo(640));
         expect(card.center.dx, closeTo(size.width / 2, 1));
-      }, variant: _linux);
+      });
     }
+  }
+
+  for (final (size, keyboard) in [
+    (const Size(360, 740), 300.0),
+    (const Size(740, 360), 200.0),
+  ]) {
+    testWidgets('a keyboard leaves the name in sight on $size', (tester) async {
+      await _open(tester, size: size, textScale: 1.3);
+      await tester.tap(find.byType(TextField));
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+      final name = find.descendant(
+        of: find.byType(TextField),
+        matching: find.byType(EditableText),
+      );
+      final field = tester.getRect(name);
+      expect(field.bottom, lessThanOrEqualTo(size.height - keyboard));
+      expect(field.top, greaterThanOrEqualTo(0));
+      expect(name.hitTestable(), findsOneWidget);
+    });
   }
 
   testWidgets('each change on the page is saved at once', (tester) async {
@@ -137,12 +165,11 @@ void main() {
     expect(find.text('/new'), findsOneWidget);
     await _tap(tester, 'Connect by address');
     expect(engine.calls.last, 'settings Desk /new true lan');
-    expect(find.textContaining('choose Save'), findsNothing);
     expect(find.textContaining('after a restart'), findsOneWidget);
-    await _tap(tester, 'Check for updates automatically');
+    await _tap(tester, _automatic);
     expect(engine.calls.last, 'automatic updates false');
     expect(engine.calls, hasLength(4));
-  }, variant: _linux);
+  }, variant: _systems);
 
   testWidgets('a theme is used and saved at once', (tester) async {
     final engine = await _open(tester);
@@ -160,7 +187,7 @@ void main() {
       expect(tester.widget<ChoiceChip>(chip).selected, true);
     }
     expect(engine.calls, hasLength(3));
-  }, variant: _linux);
+  });
 
   testWidgets('a new name is saved with Enter, or when leaving it', (
     tester,
@@ -179,7 +206,28 @@ void main() {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(engine.calls.skip(1), ['settings Desk 2 /in false']);
-  }, variant: _linux);
+  }, variant: _systems);
+
+  testWidgets('a new name is saved when the app is hidden', (tester) async {
+    final engine = await _open(tester);
+    await tester.enterText(find.byType(TextField), 'Office');
+    await tester.pumpAndSettle();
+    // Android can end the app from here on.
+    [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ].forEach(tester.binding.handleAppLifecycleStateChanged);
+    await tester.pump();
+    expect(engine.calls, ['settings Office /in false']);
+    [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ].forEach(tester.binding.handleAppLifecycleStateChanged);
+    await tester.pumpAndSettle();
+    expect(engine.calls.where((c) => c.startsWith('settings')), hasLength(1));
+  });
 
   testWidgets('says why something could not be saved', (tester) async {
     final engine = await _open(tester);
@@ -196,5 +244,26 @@ void main() {
     await _tap(tester, 'Reduce animations');
     expect(find.textContaining('the disk is full'), findsNothing);
     expect(tester.widget<SwitchListTile>(row).value, true);
-  }, variant: _linux);
+  });
+
+  testWidgets('About has the version and nothing else', (tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    await _open(tester);
+    const version = 'Sharelink 0.1.1 (build 1234567)';
+    expect(find.text(version), findsOneWidget);
+    expect(find.textContaining('Apache'), findsNothing);
+    expect(find.text('Source code'), findsNothing);
+    await _tap(tester, 'Copy version info');
+    expect(copied, startsWith('$version\n'));
+    expect(find.text('Copied'), findsOneWidget);
+  });
 }

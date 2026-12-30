@@ -482,25 +482,30 @@ class _DeviceTile extends StatelessWidget {
   Widget _status(BuildContext context, ThemeData theme, bool online) {
     final colors = theme.colorScheme;
     final system = systemName(device.system);
-    final quiet = theme.textTheme.bodyMedium?.copyWith(
-      color: colors.onSurfaceVariant,
-    );
-    // The status stays in one piece if there is no room beside the system.
-    return Wrap(
-      spacing: 4,
-      children: [
-        // Not every system has an icon that everyone knows.
-        if (system != null) Text('$system ·', style: quiet),
-        Text(
-          presence(context, state, device),
-          style: online
-              ? quiet?.copyWith(
-                  color: onlineColor(colors),
-                  fontWeight: FontWeight.w600,
-                )
-              : quiet,
-        ),
-      ],
+    var status = presence(context, state, device);
+    // Continues the line, as in "Linux · last seen yesterday".
+    if (system != null && !online && !device.removedUs) {
+      status = '${status[0].toLowerCase()}${status.substring(1)}';
+    }
+    return Text.rich(
+      TextSpan(
+        children: [
+          // Not every system has an icon that everyone knows.
+          if (system != null) TextSpan(text: '$system · '),
+          TextSpan(
+            text: status,
+            style: online
+                ? TextStyle(
+                    color: onlineColor(colors),
+                    fontWeight: FontWeight.w600,
+                  )
+                : null,
+          ),
+        ],
+      ),
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: colors.onSurfaceVariant,
+      ),
     );
   }
 
@@ -520,26 +525,13 @@ class _DeviceTile extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            // The ID gets a line of its own only if there is no room.
-            Wrap(
-              spacing: 10,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Tooltip(
-                  message: 'What does this mean?',
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(4),
-                    onTap: () => showConnectionInfo(context),
-                    child: _status(context, theme, online),
-                  ),
-                ),
-                Text(
-                  shortId(device),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+            Tooltip(
+              message: 'What does this mean?',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(4),
+                onTap: () => showConnectionInfo(context),
+                child: _status(context, theme, online),
+              ),
             ),
           ],
         ),
@@ -564,6 +556,17 @@ class _DeviceTile extends StatelessWidget {
         // Also after a choice, since the items have no values.
         onCanceled: () => onMenu(false),
         itemBuilder: (_) => [
+          // Not a choice: it tells devices with the same name apart.
+          PopupMenuItem(
+            enabled: false,
+            height: 32,
+            child: Text(
+              shortId(device),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
           PopupMenuItem(
             enabled: !device.removedUs,
             onTap: () => attempt(context, () => state.sendFolder([device])),

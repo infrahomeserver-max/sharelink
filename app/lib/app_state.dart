@@ -228,8 +228,6 @@ class AppState extends ChangeNotifier {
   /// Opens a page in the browser. Null where the core can do that.
   final Future<void> Function(String url)? openPage;
 
-  Future<void> showSource() => _open(engine.sourceUrl());
-
   Future<void> _open(String url) =>
       openPage?.call(url) ?? engine.openPage(url: url);
 
