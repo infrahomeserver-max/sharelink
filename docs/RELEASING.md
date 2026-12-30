@@ -2,7 +2,7 @@
 
 ## Rules
 
-- A tag is `vMAJOR.MINOR.PATCH`, such as `v0.1.1`, with nothing after it. Each release raises the last number by 1. The older `-test` and `-rc` tags stay as they are.
+- A tag is `vMAJOR.MINOR.PATCH`, such as `v0.1.1`, with nothing after it. Each release raises the last number by 1, or the middle one by 1 with the last one back at 0, as from `v0.1.6` to `v0.2.0`. The older `-test` and `-rc` tags stay as they are.
 - Only a pushed tag publishes. A push to `main` never does. A manual run of the workflow builds, tests and packs everything, but publishes nothing.
 - Test builds are the artifacts of any CI run, not tags.
 - **A pushed tag is never deleted or moved.** Whatever goes wrong, the fix is the next patch.

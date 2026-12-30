@@ -34,17 +34,22 @@ core=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
 build=$(sed -n 's/^version: .*+\([0-9]*\)$/\1/p' app/pubspec.yaml)
 next=${core%.*}.$((${core##*.} + 1))
 after=${core%.*}.$((${core##*.} + 2))
+major=${core%%.*} minor=${core#*.}
+minor=${minor%%.*}
+larger=$major.$((minor + 1)).0
 packages=$(grep -c '^name = "sharelink-' Cargo.lock)
 
 printf '# Changelog\n\n## Unreleased\n\n- One\n' > CHANGELOG.md
 expect 1 "a version that was never released is not skipped" bump "$next"
+expect 1 "not even by the next minor version" bump "$larger"
 expect 0 "and is accepted itself" bump "$core"
 expect 0 "it gets its own section" bash -c "[ \"\$(bash scripts/release.sh notes v$core | xargs)\" = '- One' ]"
 expect 1 "nothing new to release is refused" bump "$next"
 
 printf '# Changelog\n\n## Unreleased\n\n- Two\n\n## %s (2026-01-01)\n\n- One\n' "$core" > CHANGELOG.md
 before=$(state)
-for bad in "" "$core" "$after" "v$next" "$next-rc.1" "$next+1" "0$next" "$next.0" "${next%.*}" 99.0.0 "$next;x" "$next "; do
+for bad in "" "$core" "$after" "v$next" "$next-rc.1" "$next+1" "0$next" "$next.0" "${next%.*}" 99.0.0 "$next;x" "$next " \
+  "$major.$((minor + 1)).1" "$major.$((minor + 2)).0" "$major.$((minor + 1))" "$((major + 1)).0.0" "v$larger"; do
   expect 1 "${bad@Q} is refused" bump "$bad"
 done
 expect 1 "no version is refused" bump
@@ -62,4 +67,11 @@ expect 0 "the changelog keeps an empty Unreleased and the older version" test \
 
 sed "s/^version: .*/version: 9.9.9+1/" "$WORK.before/app/pubspec.yaml" > app/pubspec.yaml
 expect 1 "versions that differ are refused" bump "$after"
+
+cp "$WORK.before/Cargo.toml" "$WORK.before/Cargo.lock" .
+cp "$WORK.before/app/pubspec.yaml" app/
+printf '# Changelog\n\n## Unreleased\n\n- Two\n\n## %s (2026-01-01)\n\n- One\n' "$core" > CHANGELOG.md
+expect 0 "the next minor version is accepted" bump "$larger"
+expect 0 "Cargo.toml and the app have that one too" bash scripts/release.sh check "v$larger"
+expect 0 "and all $packages packages in Cargo.lock" test "$(own Cargo.lock "$larger")" = "$packages"
 exit $FAILED

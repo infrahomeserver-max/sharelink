@@ -1,8 +1,8 @@
 #!/bin/bash
 # Sets the version of the next release in Cargo.toml, Cargo.lock, app/pubspec.yaml and CHANGELOG.md.
 # Commits nothing and needs no network. Usage: bash scripts/bump-version.sh 0.1.2
-# It takes only the next patch number. A version that CHANGELOG.md does not list yet was never
-# released, so then it takes only that one.
+# It takes only the next patch number, or the next minor one with patch 0. A version that
+# CHANGELOG.md does not list yet was never released, so then it takes only that one.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=target/bump-version
@@ -24,9 +24,12 @@ major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
 section() { awk -v name="$1" '/^## / { on = ($2 == name); next } on' CHANGELOG.md; }
 listed() { awk -v name="$1" '/^## / && $2 == name { found = 1 } END { exit !found }' CHANGELOG.md; }
 
-want=$core
-if listed "$core"; then want=$major.$minor.$((patch + 1)); fi
-[ "$new" = "$want" ] || fail "the next version is $want, not $new"
+if listed "$core"; then
+  want=$major.$minor.$((patch + 1)) larger=$major.$((minor + 1)).0
+  [ "$new" = "$want" ] || [ "$new" = "$larger" ] || fail "the next version is $want or $larger, not $new"
+else
+  [ "$new" = "$core" ] || fail "the next version is $core, not $new"
+fi
 grep -q '[^[:space:]]' <<< "$(section Unreleased)" || fail "CHANGELOG.md has nothing under Unreleased"
 
 # Everything is written elsewhere first, so that an error leaves the project as it was.
