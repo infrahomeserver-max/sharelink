@@ -19,6 +19,38 @@ The owner approved these, in this order. A batch starts once CI is green for the
 
 New dependencies, new network hosts, and changes to the messages or to pairing still need a yes each. iOS is not approved.
 
+## Version 0.2.0 (approved 2026-12-31)
+
+Built in this order, and pushed once. What comes after it is in [ROADMAP.md](ROADMAP.md).
+
+1. **CI:** the temporary step that repeated the transfer tests on macOS goes. The failure it looked for (run 52218665497) did not come back.
+2. **Version numbers:** `scripts/bump-version.sh` also accepts the next minor version.
+3. **Settings, About, Updates, device cards**
+   - One settings page on every system, with the cards Device, Receiving, Network, Appearance, Updates and About. Changes apply at once. The name is saved when its field is left, and when the app is hidden.
+   - About has the version, the build and "Copy version info".
+   - Updates says "You have the latest version", "Version X is available" or "Could not check". It still asks GitHub at most once a day by itself.
+   - A device card has one line, such as "Linux · Nearby". The ID is in the menu, and the address and connection type are in the details.
+4. **Installing updates from inside the app**, only after a tap on "Update"
+   - Checks the free space, gets `SHA256SUMS` of exactly that version and the one file for this system, and continues after a break. A file with a wrong checksum is deleted and never installed. The file must also be Sharelink, for this system, in the promised version.
+   - Android: an explanation, Android's permission page if needed, then Android's own question.
+   - Computers: the new version is unpacked beside the old one. A helper from the new version waits until Sharelink has closed, swaps the two folders and starts the new one. If that does not report a good start, it puts the old one back.
+   - If the folder is not writable, or for a test build, there is only "Download". A system where this is not solid keeps "Download" too.
+   - New: the hosts `github.com` and `release-assets.githubusercontent.com`, the Android permission `REQUEST_INSTALL_PACKAGES`, and `sha2` as a direct dependency. See [DEPENDENCIES.md](DEPENDENCIES.md).
+5. **Phone hotspot, fallback only:** with "Connect by address" on for both, a computer also tries the network's gateway, which is the phone on a hotspot. The existing key check decides. If reading the gateway needs a new package, this is left out.
+
+Not in 0.2.0, still open:
+
+- Changes to the look, which wait for the owner's notes on 0.1.6.
+- Fixes from the owner's phone test of 0.1.6, which has not been done yet.
+- Why devices do not see each other on a phone hotspot. This needs Diagnostics from both devices, taken on the hotspot.
+- "Stay ready in the background" on Android (owner: not in 0.2.0).
+
+To test on real devices:
+
+- [ ] device **[HW]**: a computer on a phone's hotspot, with "Connect by address" on for both, sends a file to that phone without a typed address.
+- [ ] device **[HW]**: once there is a release after 0.2.0, "Update" installs it on the phone and on each computer. Wi-Fi is turned off halfway and on again, and the download continues. Paired devices and settings are still there afterwards.
+- [ ] device **[HW]**: refusing the Android permission to install says what to do, and changes nothing.
+
 ## Progress (2026-12-24)
 
 CI passed on every platform for the first time at commit `a1f33dc`: tests on Linux, Windows and macOS, app builds that start on all three, and the Android app in an emulator. The discovery test runs only on Linux, where it passed 24 of 24 times. The owner has used the app on real Windows, Android and Linux devices. The acceptance tests marked **device** have not been run one by one, and macOS has only been tested in CI.
