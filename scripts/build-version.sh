@@ -34,6 +34,11 @@ case "${1:-}" in
       echo "FAIL  $2 does not contain \"$text\""
       exit 1
     fi
+    # From scripts/ci-update-build.sh. It would get its updates from somewhere else.
+    if LC_ALL=C grep -raqF -- "/sharelink-test-server" "$2"; then
+      echo "FAIL  $2 was built for a test of the updates"
+      exit 1
+    fi
     echo "PASS  the build says $text"
     ;;
   *) echo "Usage: build-version.sh [check <file or folder>]"; exit 2 ;;

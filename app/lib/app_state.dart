@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io' show exit;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'app_update.dart';
 import 'notifications.dart';
 import 'scan_screen.dart';
 import 'src/rust/api/engine.dart';
@@ -161,6 +163,8 @@ class AppState extends ChangeNotifier {
     this.openPage,
     this.takeShared,
     this.camera,
+    this.installer,
+    this.quit = _quit,
     this.now = DateTime.now,
   }) {
     if (notifications != null) {
@@ -293,6 +297,43 @@ class AppState extends ChangeNotifier {
 
   /// Opens the page of [newVersion] in the browser. The user downloads it.
   Future<void> showNewVersion() => _open(updates?.page ?? '');
+
+  /// Installs updates on Android. Null on computers, where the core does.
+  final PhoneInstaller? installer;
+
+  /// Ends the app at once.
+  final void Function() quit;
+
+  /// Installs [newVersion], once the user has asked for it.
+  late final update = AppUpdate(
+    engine: engine,
+    installer: installer,
+    // Those that are paused go on after the next start.
+    isTransferring: () => _transfers.values.any(
+      (t) => t.active && t.status != TransferStatus.paused,
+    ),
+    transfers: this,
+    restart: () async {
+      await _close();
+      quit();
+    },
+  );
+
+  Future<void> startUpdate() => update.run(newVersion);
+
+  /// Tells the core that this version works, which keeps it after an update.
+  /// Tells the user if the last update did not work.
+  Future<void> startedWell() async {
+    final why = await engine.startedWell();
+    if (engine.isUpdateTest() && newVersion.isNotEmpty) {
+      unawaited(startUpdate());
+    }
+    if (why.isEmpty || _disposed) return;
+    notice =
+        'The update was not installed: $why. This is still $version, and it '
+        'works as before.';
+    notifyListeners();
+  }
 
   /// For example "Sharelink 0.1.1 (build 1234567)".
   late final String version = 'Sharelink ${engine.version()}';
@@ -814,6 +855,7 @@ class AppState extends ChangeNotifier {
       transfer.moved.dispose();
     }
     _progressed.dispose();
+    update.dispose();
     _visible.dispose();
     unawaited(_events.cancel());
     reduceAnimations.dispose();
@@ -821,6 +863,8 @@ class AppState extends ChangeNotifier {
     super.dispose();
   }
 }
+
+void _quit() => exit(0);
 
 Future<List<String>> _pickFiles() async =>
     (await openFiles()).map((file) => file.path).toList();

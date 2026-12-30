@@ -16,3 +16,4 @@ local.properties
 /CLAUDE.md
 dist/
 /build-version
+/test-server

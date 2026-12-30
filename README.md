@@ -250,7 +250,11 @@ cd ~\Downloads
 
 ### Update
 
-From version 0.1.3 on, the app tells you when there is a new version. It asks GitHub at most once a day, when it starts, after a notice about it. GitHub sees your IP address and the time, but nothing about your device. You can turn this off in Settings. Sharelink never installs anything itself.
+From version 0.1.3 on, the app tells you when there is a new version. It asks GitHub at most once a day, when it starts, after a notice about it. GitHub sees your IP address and the time, but nothing about your device. You can turn this off in Settings.
+
+From version 0.2.0 on, the app can also install it: tap **Update**. Nothing is downloaded or installed before that. Sharelink gets the file from GitHub, checks it against `SHA256SUMS`, and continues after a lost connection. Computers then close and reopen Sharelink. If the new version does not start, the old one comes back. Android asks you first, and closes Sharelink, so open it again afterwards.
+
+"Update" is missing if Sharelink is in a folder that you may not change, or that has other files in it. Then, and for older versions, update like this:
 
 If you used the one-line command, close Sharelink and run the command again. By hand, close it, download the new file, and then:
 

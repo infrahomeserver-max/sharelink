@@ -7,6 +7,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 - Settings is the same page on every system, in clearer groups. On Android too, each change now counts at once, without "Save".
 - Each paired device has one short line, such as "Linux · Nearby" or "Linux · last seen yesterday". Its ID is in its menu, and its address and connection type are in "Details".
 - About has only the version and "Copy version info".
+- Sharelink can install new versions itself, after you tap "Update". It shows the progress, continues after a lost connection, and checks the file before it uses it. On computers, the old version comes back if the new one does not start. On Android, the system asks you first. The first update that works this way is the one after this version.
 
 ## 0.1.6 (2026-12-28)
 

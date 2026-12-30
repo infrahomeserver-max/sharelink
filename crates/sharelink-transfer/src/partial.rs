@@ -80,11 +80,17 @@ fn space_needed(root: &Path, files: &[FileMeta]) -> u64 {
     })
 }
 
+/// Bytes that can still be written where this folder is. `None` if the system
+/// cannot say.
+pub fn free_space(folder: &Path) -> Option<u64> {
+    fs4::available_space(folder).ok()
+}
+
 /// Fails if the disk has too little free space for these files. Passes if the
 /// system cannot say, since writing then reports a full disk.
 pub fn check_space(root: &Path, files: &[FileMeta]) -> Result<()> {
-    match fs4::available_space(root) {
-        Ok(free) if free < space_needed(root, files) => Err(std::io::Error::new(
+    match free_space(root) {
+        Some(free) if free < space_needed(root, files) => Err(std::io::Error::new(
             ErrorKind::StorageFull,
             "there is not enough free space for these files",
         )

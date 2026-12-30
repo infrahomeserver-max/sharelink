@@ -116,4 +116,10 @@ Small decisions made without asking, one line each.
 - 2026-12-31 (owner): The next version may also be the next minor one with patch 0, such as 0.2.0 after 0.1.6. `scripts/bump-version.sh` takes no other jump.
 - 2026-12-31 (owner): Settings is one page on every system, and each change counts at once. This replaces the Android dialog with Save and Cancel. A device shows one short line, with its ID in the menu and its address and connection type in the details.
 - 2026-12-31: A name that is being typed is also saved when the app is hidden, since Android may end it from then on.
+- 2026-12-31 (owner): The app installs updates itself, only after a tap on "Update". This replaces the rule from 2026-12-24 that it never does. "Download" stays.
+- 2026-12-31: On computers, the helper that replaces the app is the new version's own program with a special argument, not a separate one. So nothing more has to be built, packed or trusted.
+- 2026-12-31: The app is replaced only if its folder holds nothing but the app, since an update must never move or delete someone's own files.
+- 2026-12-31: Each update must have three times the file's size free, beside the file itself. The files unpack to about 2.5 times their size.
+- 2026-12-31: The update test in CI uses its own builds with a test server in them, as nothing can tap in a desktop app there. Those builds start the update by themselves, and the check that every release build has to pass refuses them. The test never runs for a tag.
+- 2026-12-31: Android may close the app when the permission to install apps is given. The explanation says so, and the user taps "Update" again.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

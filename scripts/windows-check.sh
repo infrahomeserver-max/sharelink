@@ -24,3 +24,17 @@ else
   tail -n 60 "$LOG"
   exit 1
 fi
+# The part that replaces the app, and its test, with stand-ins for the crates they use.
+OUT=target/windows-check
+RUSTC=(rustc +stable --edition 2024 --emit metadata -D warnings --target x86_64-pc-windows-gnu --out-dir "$OUT" -L "$OUT")
+if { "${RUSTC[@]}" --crate-type lib --crate-name sharelink_net scripts/windows-stub/net.rs &&
+  "${RUSTC[@]}" --crate-type lib --crate-name sharelink_core --extern "sharelink_net=$OUT/libsharelink_net.rmeta" \
+    scripts/windows-stub/core.rs &&
+  "${RUSTC[@]}" --crate-type bin --crate-name install --extern "sharelink_core=$OUT/libsharelink_core.rmeta" \
+    crates/sharelink-core/tests/install.rs; } > "$LOG" 2>&1; then
+  echo "PASS  install.rs compiles for Windows"
+else
+  echo "FAIL  install.rs, see $LOG"
+  tail -n 60 "$LOG"
+  exit 1
+fi

@@ -12,11 +12,17 @@ reqwest.workspace = true
 rqrr.workspace = true
 rustls.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sharelink-net.workspace = true
 sharelink-seal.workspace = true
 sharelink-transfer.workspace = true
 tokio.workspace = true
 webpki-roots.workspace = true
+
+# Starts copies of itself as the app, which a test harness would get in the way of.
+[[test]]
+name = "install"
+harness = false
 
 [lints]
 workspace = true

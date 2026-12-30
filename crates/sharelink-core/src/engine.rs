@@ -1,10 +1,13 @@
 //! Everything the app does, without any screens. The app calls methods, and
 //! shows the events it receives.
 
+use crate::download::{Source, TEST_SERVER, download};
+use crate::install::Place;
 use crate::lan::{Lan, is_private, parse_address};
+use crate::update::Version;
 use crate::{
     ConnectionNews, DeviceInfo, HistoryEntry, LONGEST_WAIT, Removed, Settings, Store, Unsent,
-    Updates, connect_to_pair, remove_old_transfers, send_until_done, update,
+    UpdateStep, Updates, connect_to_pair, remove_old_transfers, send_until_done, update,
 };
 use sharelink_net::{
     About, Attempt, Connection, Continues, Diagnostics, EndpointId, Error, Inbound, IncomingOffer,
@@ -213,6 +216,9 @@ struct Inner {
     unfinished: Mutex<HashMap<u32, HistoryEntry>>,
     /// Everything being sent, also when paused. Kept on disk too.
     unsent: Mutex<BTreeMap<u32, Unsent>>,
+    /// Held while an update is downloaded or prepared.
+    updating: tokio::sync::Mutex<()>,
+    cancel_update: Notify,
 }
 
 /// What the pairing screen shows about this device.
@@ -284,6 +290,8 @@ impl Engine {
             paused_sends: Mutex::default(),
             unfinished: Mutex::default(),
             unsent: Mutex::new(unsent.clone()),
+            updating: tokio::sync::Mutex::default(),
+            cancel_update: Notify::new(),
         }));
         tokio::spawn(engine.clone().restore(unsent));
         tokio::spawn(engine.clone().accept_all());
@@ -488,6 +496,111 @@ impl Engine {
     /// it is on, and at most once a day.
     pub async fn check_for_update(&self, automatic: bool) -> Result<Updates> {
         update::check(&self.0.store, unix_now(), automatic, update::ask_github()).await
+    }
+
+    /// Whether this app can install a newer version itself. Not for a test
+    /// build, nor in a folder that needs more rights.
+    pub fn can_update(&self) -> bool {
+        let release = !sharelink_net::VERSION.contains('-') || TEST_SERVER.is_some();
+        let android = cfg!(target_os = "android");
+        release && (android || Place::here().is_some_and(|p| p.is_writable()))
+    }
+
+    /// Whether the app should start an update without a tap, which only the test
+    /// in `scripts/ci-update-test.sh` needs. False in every other build.
+    pub fn is_update_test(&self) -> bool {
+        TEST_SERVER.is_some() && !cfg!(target_os = "android")
+    }
+
+    /// Downloads the newer version that a check has found, and prepares it. Only
+    /// after the user has asked for it. On Android, returns the file to install.
+    /// On a computer, `begin_update` comes next. `None` if it was cancelled.
+    pub async fn get_update(
+        &self,
+        on_step: impl Fn(UpdateStep) + Send + Sync,
+    ) -> Result<Option<PathBuf>> {
+        let updating = self.0.updating.try_lock();
+        let _updating = updating.map_err(|_| "an update is already running")?;
+        let version = self.newer_version()?;
+        if !self.can_update() {
+            return Err("Sharelink cannot install updates here".into());
+        }
+        let file = if cfg!(target_os = "android") {
+            "sharelink-android.apk"
+        } else if cfg!(target_os = "macos") {
+            "sharelink-app-macos.zip"
+        } else if cfg!(windows) {
+            "sharelink-app-windows.zip"
+        } else {
+            "sharelink-app-linux.tar.gz"
+        };
+        let source = Source::github();
+        let folder = self.update_folder();
+        // Android copies the file and unpacks its libraries. A computer keeps
+        // the old and the new version for a while.
+        let extra = 3;
+        let get = download(&source, &folder, version, file, extra, &on_step);
+        let path = tokio::select! {
+            path = get => path?,
+            () = self.0.cancel_update.notified() => return Ok(None),
+        };
+        if cfg!(target_os = "android") {
+            return Ok(Some(path));
+        }
+        let place = Place::here().ok_or("Sharelink cannot install updates here")?;
+        let size = std::fs::metadata(&path).map_err(text)?.len();
+        // It can be on another disk than the download.
+        source.check_space(place.parent(), size.saturating_mul(extra))?;
+        on_step(UpdateStep::Checking);
+        let archive = path.clone();
+        let unpack = move || place.unpack(&archive, version);
+        tokio::task::spawn_blocking(unpack).await.map_err(text)??;
+        Ok(Some(path))
+    }
+
+    /// Stops the download. What arrived is kept for the next time.
+    pub fn cancel_update(&self) {
+        self.0.cancel_update.notify_waiters();
+    }
+
+    /// Starts to replace this app with what `get_update` has prepared. The app
+    /// then has to close, and is started again. Not during a transfer.
+    pub async fn begin_update(&self) -> Result<()> {
+        let updating = self.0.updating.try_lock();
+        let _updating = updating.map_err(|_| "an update is already running")?;
+        if self.is_transferring() {
+            return Err("files are being transferred".into());
+        }
+        let version = self.newer_version()?;
+        let place = Place::here().ok_or("Sharelink cannot install updates here")?;
+        let start = move || place.start_helper(version);
+        tokio::task::spawn_blocking(start).await.map_err(text)?
+    }
+
+    /// Call it once the app has started and works. A new version is kept only
+    /// then. Returns why the last update failed, once.
+    pub fn started_well(&self) -> Option<String> {
+        if self.newer_version().is_err() {
+            // Of the version that runs now, or none.
+            let _ = std::fs::remove_dir_all(self.update_folder());
+        }
+        Place::here()?.report_start(sharelink_net::VERSION)
+    }
+
+    fn newer_version(&self) -> Result<Version> {
+        let state = lock(&self.0.store).update_state().map_err(text)?;
+        state.newer().ok_or("there is no newer version".into())
+    }
+
+    fn update_folder(&self) -> PathBuf {
+        lock(&self.0.store).folder().join("update")
+    }
+
+    /// Whether files are being sent or received, or a transfer that is not
+    /// paused waits for its connection.
+    fn is_transferring(&self) -> bool {
+        let sends = !lock(&self.0.sending).is_empty();
+        sends || lock(&self.0.accepted).values().any(|a| a.running)
     }
 
     /// Answers a question. A question that is gone is ignored.

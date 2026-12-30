@@ -1,10 +1,11 @@
-//! Tells whether there is a newer version. Never downloads or installs one.
+//! Tells whether there is a newer version. Never downloads or installs one:
+//! `download.rs` and `install.rs` do that, once the user asks for it.
 //! See `docs/SPEC.md`, section 9.6.
 
 use crate::{SOURCE_URL, Store};
 use reqwest::header::ACCEPT;
 use reqwest::redirect::Policy;
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, ClientBuilder, StatusCode};
 use rustls::{ClientConfig, RootCertStore};
 use serde_json::Value;
 use std::fmt;
@@ -83,8 +84,17 @@ impl UpdateState {
         self.compared_to(Version::installed())
     }
 
+    /// The version to update to. Never one that is as old as this one or older.
+    pub(crate) fn newer(&self) -> Option<Version> {
+        self.newer_than(Version::installed())
+    }
+
+    fn newer_than(&self, installed: Option<Version>) -> Option<Version> {
+        self.found.filter(|f| installed.is_some_and(|i| *f > i))
+    }
+
     fn compared_to(&self, installed: Option<Version>) -> Updates {
-        let newer = self.found.filter(|f| installed.is_some_and(|i| *f > i));
+        let newer = self.newer_than(installed);
         Updates {
             automatic: self.automatic,
             told: self.told,
@@ -104,6 +114,16 @@ pub struct Updates {
     /// A version that is newer than this one, such as `0.1.4`.
     pub newer: Option<String>,
 }
+
+/// Installs the newest version from a terminal, as in the README. Only shown to
+/// the user, never run. Empty on Android.
+pub const INSTALL_COMMAND: &str = if cfg!(windows) {
+    "irm https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.ps1 | iex"
+} else if cfg!(target_os = "android") {
+    ""
+} else {
+    "curl -fsSL https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.sh | sh"
+};
 
 /// The page where the user can download a version.
 pub fn release_page(version: &str) -> String {
@@ -160,7 +180,8 @@ pub(crate) async fn ask_github() -> Result<Vec<u8>> {
 
 async fn ask(url: &str, https_only: bool) -> Result<Vec<u8>> {
     let failed = |_| "GitHub cannot be reached".to_string();
-    let client = client(https_only)?;
+    let client = client(https_only)?.timeout(TIME_LIMIT).build();
+    let client = client.map_err(|e| e.to_string())?;
     let request = client
         .get(url)
         .header(ACCEPT, "application/vnd.github+json");
@@ -179,7 +200,8 @@ async fn ask(url: &str, https_only: bool) -> Result<Vec<u8>> {
     Ok(body)
 }
 
-fn client(https_only: bool) -> Result<Client> {
+/// Follows no redirects. The caller sets the time limits.
+pub(crate) fn client(https_only: bool) -> Result<ClientBuilder> {
     // The certificates come with the app, since asking Android for its own
     // needs more setup.
     let roots = RootCertStore {
@@ -191,14 +213,12 @@ fn client(https_only: bool) -> Result<Client> {
         .with_root_certificates(roots)
         .with_no_client_auth();
     // GitHub refuses requests without a name.
-    let client = Client::builder()
+    Ok(Client::builder()
         .user_agent("Sharelink")
         .tls_backend_preconfigured(tls)
         .https_only(https_only)
-        // The approved host only.
-        .redirect(Policy::none())
-        .timeout(TIME_LIMIT);
-    client.build().map_err(|e| e.to_string())
+        // The approved hosts only.
+        .redirect(Policy::none()))
 }
 
 fn lock(store: &Mutex<Store>) -> MutexGuard<'_, Store> {

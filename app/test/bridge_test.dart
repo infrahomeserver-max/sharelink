@@ -113,6 +113,18 @@ void main() {
     await engine.setAutomaticUpdates(enabled: false);
     expect(engine.updates().automatic, false);
     expect(engine.updates().told, true);
+    // No newer version is known, so this asks nobody either.
+    expect(engine.updates().canInstall, false);
+    final download = await engine.getUpdate().toList();
+    expect(download.single.stage, UpdateStage.failed);
+    expect(download.single.text, contains('no newer version'));
+    await engine.cancelUpdate();
+    await expectLater(
+      engine.beginUpdate(),
+      throwsA(contains('no newer version')),
+    );
+    expect(await engine.startedWell(), '');
+    expect(engine.isUpdateTest(), false);
 
     // Not every build machine has a network, so only that the answer arrives.
     final found = await engine.diagnostics();

@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 
+import 'app_update.dart';
 import 'notifications.dart';
 import 'scan_screen.dart';
 
@@ -70,6 +71,40 @@ class AndroidNotifications implements PhoneNotifications {
       AndroidFiles._channel.invokeMethod<void>('answerToNotify', yes);
 }
 
+/// Updates, through Updater.kt.
+class AndroidInstaller implements PhoneInstaller {
+  const AndroidInstaller();
+
+  @override
+  Future<bool> mustAllow() async =>
+      await AndroidFiles._channel.invokeMethod<bool>('mustAllowInstalling') ??
+      false;
+
+  @override
+  Future<bool> allow() async {
+    try {
+      return await AndroidFiles._channel.invokeMethod<bool>(
+            'allowInstalling',
+          ) ??
+          false;
+    } on PlatformException catch (e) {
+      throw e.message ?? 'Android could not show the page';
+    }
+  }
+
+  @override
+  Future<void> install(String path, String version) async {
+    try {
+      await AndroidFiles._channel.invokeMethod<void>('install', [
+        path,
+        version,
+      ]);
+    } on PlatformException catch (e) {
+      throw e.message ?? 'Android could not install the update';
+    }
+  }
+}
+
 /// Files on Android, where apps get no paths to shared files.
 /// The other side is MainActivity.kt.
 class AndroidFiles {
@@ -127,10 +162,12 @@ class AndroidFiles {
   }
 
   /// Calls [onShared] when another app shares files while this one is running,
-  /// and [onPressed] for a button in a notification.
+  /// [onPressed] for a button in a notification, and [onNotInstalled] when
+  /// Android has not installed an update.
   void listen({
     required Future<void> Function() onShared,
     required void Function(String button, int number) onPressed,
+    required void Function(String why) onNotInstalled,
   }) {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
@@ -139,6 +176,8 @@ class AndroidFiles {
         case 'pressed':
           final [button as String, number as int] = call.arguments as List;
           onPressed(button, number);
+        case 'notInstalled':
+          onNotInstalled(call.arguments as String);
       }
     });
   }

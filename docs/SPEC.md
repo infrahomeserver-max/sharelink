@@ -457,6 +457,7 @@ The app remembers what it is sending, so that the user does not have to choose t
 - Shared storage goes through system pickers, not paths. For now the app copies chosen files and folders into its own cache before sending, and moves received files to Downloads/Sharelink when they are complete. Both need free space for a second copy. File descriptors in the core would avoid that. If any part of a folder cannot be read, nothing is sent and the app says why. Android does not let apps choose some folders, such as Downloads itself. **[HW]** Sending folders is untested on real phones.
 - **Share sheet.** Other apps can share files with Sharelink. The user then chooses the devices, so nothing is sent without a choice. Only `content:` addresses are accepted: a `file:` address could name the app's own private files, such as the device key. Text without a file is refused. **[HW]** Untested on real phones.
 - **Camera.** For scanning pairing codes (section 5.3), through Android's own Camera2. The permission is asked for only after a tap on "Scan QR". Without it, or without a camera, pairing works by link or nearby. The camera is turned off when the scanner closes or the app leaves the screen. **[HW]** Untested on real phones.
+- **Updates.** The permission to install apps (`REQUEST_INSTALL_PACKAGES`) is used only for the app's own updates (section 9.6), and is asked for only after a tap on "Update". **[HW]** Untested on real phones.
 - **Device key.** Encrypted with a Keystore key (section 5.1). That key works while the screen is locked, because transfers must. Some phones are reported to lose Keystore keys after updates; the app then asks to pair again. **[HW]** Untested on real phones.
 - The app holds a multicast lock while it is visible, since Android otherwise drops mDNS packets.
 
@@ -467,14 +468,33 @@ The app remembers what it is sending, so that the user does not have to choose t
 - We found no permissively licensed Rust crate that clearly covers advertising on all four platforms. btleplug only scans and connects. Expect separate platform code.
 - BLE needs an application-level encrypted session, as iroh's custom transport interface is unstable. The design is decided in Phase 6.
 
-### 9.6 Update check
+### 9.6 Updates
 
-- **What it does:** it asks GitHub for the newest release and compares plain `MAJOR.MINOR.PATCH` numbers. Drafts, pre-releases, other tags and unclear answers are never offered. It never downloads or installs anything: "Download" opens the page of that release in the browser, where the user checks the file against `SHA256SUMS`.
+**The check**
+
+- **What it does:** it asks GitHub for the newest release and compares plain `MAJOR.MINOR.PATCH` numbers. Drafts, pre-releases, other tags and unclear answers are never offered. The check never downloads or installs anything.
 - **When:** when the app starts, at most once in 24 hours, also counting checks that failed. The user can turn this off, and is told about it at the first start. Before the user has answered that notice, and while it is off, nothing is asked. "Check for updates" in Settings always asks. There is no check in the background.
 - **Request:** one `GET` over HTTPS to `api.github.com/repos/infrahomeserver-max/sharelink/releases/latest`, with the name `Sharelink` and nothing about the device, its version or its user. GitHub sees the IP address and the time. Redirects are not followed, so no other host is contacted. The answer may have 1 MiB and take 20 seconds.
 - **Encryption:** rustls with the same algorithms as transfers, and the root certificates of `webpki-roots`, which come with the app.
 - **File `updates`** in the data folder, one setting per line, with a tab after its name: `automatic` and `told` (`yes` or `no`), `checked` (when the last check began, in seconds since 1970) and `found` (the newest release known). A missing file means on, but not told yet. In a damaged file, whatever is unclear counts as off. Older versions ignore the file.
 - **Shown to the user:** a banner on the main screen, which "Later" hides until the next start, and a dot at Settings. Both go once that version is installed. A failed check is shown only after "Check for updates".
+
+**Installing it**, only after the user taps "Update"
+
+- **Where:** in a release, on Android and on computers where the app is in a folder of its own that this user may change. Test builds (`-dev`) and all others have only "Download", which opens the page of the release, and on computers "Copy install command", with the command from the README. The app never runs that command and never asks for administrator rights.
+- **During transfers** it waits, and says so. A paused transfer does not hold it up: it can be continued after the restart.
+- **Download:** first `SHA256SUMS` of exactly that version (64 KiB at most), then the one file for this system (300 MB at most), both from `github.com/infrahomeserver-max/sharelink/releases/download/`. GitHub redirects each request once to `release-assets.githubusercontent.com`, with an address that expires. A redirect to any other host, or a second one, ends the download. The requests have the name `Sharelink` and nothing about the device. GitHub sees the IP address, the time, and the system by the file's name.
+- **Space:** before the download, there must be room for what is missing and three times the file.
+- **After a break** it goes on where it stopped, also after a restart of the app. The unfinished file in `update` in the data folder has its expected checksum as its name, so parts of different files never mix. After 10 attempts in a row that bring nothing, it gives up and keeps what arrived.
+- **Checksum:** SHA-256, compared before anything else reads the file. If it is wrong, the file is deleted. This protects against damaged downloads, and not against someone who controls the releases on GitHub: they could change both files. On Android, the signing key protects against that. On computers, only signed apps would (section 9.1 to 9.3).
+- **Android:** the first time, the app explains the permission to install apps (`REQUEST_INSTALL_PACKAGES`), and then opens Android's page for it. It compares the file's package name, version and signing key with its own, to give a clear reason, and hands it to Android's `PackageInstaller`. Android checks the key again, always asks the user, and closes the app.
+- **Computers:**
+  1. The new version is unpacked into the folder `.sharelink-update` next to the app, with the system's own `tar` or, on macOS, `ditto`. It must hold the app and nothing else, and its program is started once with `--sharelink-version`, to prove that it runs here and is the promised version.
+  2. The new program is started with `--sharelink-finish-update` as a helper, and the app closes. On Windows the helper runs from a copy, since a folder with a running program cannot be renamed. If the app is still open after a minute, the helper changes nothing and ends.
+  3. The helper renames the old folder away and the new one into its place, and starts it. The new version reports once it has read the paired devices. The old one is deleted only then.
+  4. If the new version ends, or does not report within 90 seconds, the helper puts the old one back, starts it, and the app tells the user why.
+- If the computer loses power between the two renames, the app's folder is missing. The install command repairs that, and no data is lost.
+- **For tests,** a build can get its updates from a server on the same computer, if the file `test-server` was there when it was built. Such a build starts the update without a tap on computers. `build-version.sh check`, which every build for a release has to pass, refuses it. A release has no setting for another server.
 
 ### 9.7 Theme
 

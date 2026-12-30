@@ -1,8 +1,10 @@
 //! Device identity, paired devices, and sending with automatic reconnection.
 //! Shared by the command-line tool and the app.
 
+mod download;
 mod engine;
 mod history;
+mod install;
 mod key;
 mod lan;
 mod scan;
@@ -11,8 +13,12 @@ mod store;
 mod unsent;
 mod update;
 
+pub use download::UpdateStep;
 pub use engine::{Engine, Event, OwnInvite};
 pub use history::HistoryEntry;
+pub use install::update_tool;
+#[doc(hidden)]
+pub use install::{Limits, Place, install_for_test, run_tool};
 pub use key::KeyError;
 pub use lan::Lan;
 pub use scan::{Scanned, read_code};
@@ -21,7 +27,7 @@ pub use sharelink_transfer::cleanup::Removed;
 pub use show::{SOURCE_URL, open_page, show_in_folder};
 pub use store::{Appearance, DeviceInfo, Settings, Store, device_name};
 pub use unsent::Unsent;
-pub use update::{Updates, release_page};
+pub use update::{INSTALL_COMMAND, Updates, release_page};
 
 use sharelink_net::{
     About, Connection, EndpointId, Error, Link, NetworkReport, Node, OnProgress, Result,

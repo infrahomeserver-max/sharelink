@@ -4,7 +4,7 @@ use crate::frb_generated::StreamSink;
 use crate::running;
 use crate::sealer::AppSealer;
 use flutter_rust_bridge::{DartFnFuture, frb};
-use sharelink_core::{Engine, Event, HistoryEntry, Scanned, Settings, Store};
+use sharelink_core::{Engine, Event, HistoryEntry, Scanned, Settings, Store, UpdateStep};
 use sharelink_net::{LAN_PORT, Platform};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -100,6 +100,7 @@ pub struct LanInfo {
 }
 
 /// What is known about newer versions.
+#[frb] // Needed for the ones below.
 pub struct Updates {
     /// Check once a day, when the app starts.
     pub automatic: bool,
@@ -111,6 +112,36 @@ pub struct Updates {
     pub newer: String,
     /// Where the user can download it. Empty if none is known.
     pub page: String,
+    /// Whether this app can install it.
+    #[frb(default = false)]
+    pub can_install: bool,
+    /// Installs the newest version from a terminal. Empty on Android.
+    #[frb(default = "")]
+    pub install_command: String,
+}
+
+pub enum UpdateStage {
+    /// `done` of `total` bytes are there.
+    Download,
+    /// The connection was lost, and is tried again.
+    Waiting,
+    /// It is compared with its checksum and unpacked.
+    Checking,
+    /// The last one. On Android, `text` is the file to install. On a computer,
+    /// `begin_update` comes next.
+    Ready,
+    /// The last one. `text` says why.
+    Failed,
+    /// The last one.
+    Cancelled,
+}
+
+/// How the download of an update runs.
+pub struct UpdateProgress {
+    pub stage: UpdateStage,
+    pub done: i64,
+    pub total: i64,
+    pub text: String,
 }
 
 /// What a picture from the camera shows.
@@ -309,7 +340,81 @@ impl AppEngine {
     /// Asks nobody.
     #[frb(sync)]
     pub fn updates(&self) -> Result<Updates, String> {
-        self.engine.updates().map(updates)
+        self.engine.updates().map(|u| self.updates_shown(u))
+    }
+
+    /// False except in a build for the update test in CI, where nobody can tap.
+    #[frb(sync)]
+    pub fn is_update_test(&self) -> bool {
+        self.engine.is_update_test()
+    }
+
+    /// Downloads and checks the newer version. Only after the user has asked for
+    /// it.
+    pub async fn get_update(&self, sink: StreamSink<UpdateProgress>) {
+        let send = |stage, done: u64, total: u64, text: String| {
+            // If nobody listens any more, there is nobody to tell.
+            let _ = sink.add(UpdateProgress {
+                stage,
+                done: i64::try_from(done).unwrap_or(i64::MAX),
+                total: i64::try_from(total).unwrap_or(i64::MAX),
+                text,
+            });
+        };
+        let percent = Mutex::new(None);
+        let on_step = |step| match step {
+            UpdateStep::Download { done, total } => {
+                // Not for each of the thousands of small parts.
+                let now = Some(done * 100 / total.max(1));
+                let before = percent.lock().map(|mut p| std::mem::replace(&mut *p, now));
+                if before.is_ok_and(|before| before != now) {
+                    send(UpdateStage::Download, done, total, String::new());
+                }
+            }
+            UpdateStep::Waiting => {
+                if let Ok(mut percent) = percent.lock() {
+                    *percent = None;
+                }
+                send(UpdateStage::Waiting, 0, 0, String::new());
+            }
+            UpdateStep::Checking => send(UpdateStage::Checking, 0, 0, String::new()),
+        };
+        let (stage, text) = match self.engine.get_update(on_step).await {
+            Ok(Some(path)) => (UpdateStage::Ready, path.display().to_string()),
+            Ok(None) => (UpdateStage::Cancelled, String::new()),
+            Err(why) => (UpdateStage::Failed, why),
+        };
+        send(stage, 0, 0, text);
+    }
+
+    /// Stops the download. What arrived is kept for the next time.
+    pub async fn cancel_update(&self) {
+        self.engine.cancel_update();
+    }
+
+    /// On a computer, after `get_update`. The app then has to close within a
+    /// minute, and is started again.
+    pub async fn begin_update(&self) -> Result<(), String> {
+        self.engine.begin_update().await
+    }
+
+    /// Call it once the app has started and works. A new version is kept only
+    /// then. Returns why the last update failed, once. Empty if it did not.
+    pub async fn started_well(&self) -> String {
+        self.engine.started_well().unwrap_or_default()
+    }
+
+    #[frb(ignore)]
+    fn updates_shown(&self, known: sharelink_core::Updates) -> Updates {
+        let page = known.newer.as_deref().map(sharelink_core::release_page);
+        Updates {
+            automatic: known.automatic,
+            told: known.told,
+            can_install: known.newer.is_some() && self.engine.can_update(),
+            newer: known.newer.unwrap_or_default(),
+            page: page.unwrap_or_default(),
+            install_command: sharelink_core::INSTALL_COMMAND.into(),
+        }
     }
 
     /// Turns the automatic check on or off. The user has then been told.
@@ -320,7 +425,8 @@ impl AppEngine {
     /// Asks GitHub for the newest version. An automatic check does so only if
     /// it is on, and at most once a day.
     pub async fn check_for_update(&self, automatic: bool) -> Result<Updates, String> {
-        self.engine.check_for_update(automatic).await.map(updates)
+        let found = self.engine.check_for_update(automatic).await;
+        found.map(|u| self.updates_shown(u))
     }
 
     pub async fn devices(&self) -> Result<Vec<Device>, String> {
@@ -528,16 +634,6 @@ fn open_store(data_folder: Option<String>) -> Result<Store, StartError> {
         .or_else(Store::default_folder);
     let folder = folder.ok_or_else(|| "no place to keep data was found".to_string())?;
     Ok(Store::open(&folder).map_err(|e| e.to_string())?)
-}
-
-fn updates(known: sharelink_core::Updates) -> Updates {
-    let page = known.newer.as_deref().map(sharelink_core::release_page);
-    Updates {
-        automatic: known.automatic,
-        told: known.told,
-        newer: known.newer.unwrap_or_default(),
-        page: page.unwrap_or_default(),
-    }
 }
 
 fn seconds(time: SystemTime) -> i64 {

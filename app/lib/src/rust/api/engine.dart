@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `convert`, `device`, `limit`, `medium`, `open_store`, `parse`, `seconds`, `start_with`, `system`, `updates`
+// These functions are ignored because they are not marked as `pub`: `convert`, `device`, `limit`, `medium`, `open_store`, `parse`, `seconds`, `start_with`, `system`, `updates_shown`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AppEngine>>
@@ -16,7 +16,14 @@ abstract class AppEngine implements RustOpaqueInterface {
 
   Future<OwnInvite> beginPairing();
 
+  /// On a computer, after `get_update`. The app then has to close within a
+  /// minute, and is started again.
+  Future<void> beginUpdate();
+
   Future<void> cancel({required int transfer});
+
+  /// Stops the download. What arrived is kept for the next time.
+  Future<void> cancelUpdate();
 
   /// Asks GitHub for the newest version. An automatic check does so only if
   /// it is on, and at most once a day.
@@ -33,10 +40,17 @@ abstract class AppEngine implements RustOpaqueInterface {
   /// Delivers all events. Can be used once.
   Stream<AppEvent> events();
 
+  /// Downloads and checks the newer version. Only after the user has asked for
+  /// it.
+  Stream<UpdateProgress> getUpdate();
+
   /// Newest first.
   Future<List<HistoryItem>> history();
 
   String id();
+
+  /// False except in a build for the update test in CI, where nobody can tap.
+  bool isUpdateTest();
 
   Future<LanInfo> lan();
 
@@ -107,6 +121,10 @@ abstract class AppEngine implements RustOpaqueInterface {
     seal: seal,
     open: open,
   );
+
+  /// Call it once the app has started and works. A new version is kept only
+  /// then. Returns why the last update failed, once. Empty if it did not.
+  Future<String> startedWell();
 
   Future<void> stop();
 
@@ -643,6 +661,56 @@ class StartError implements FrbException {
           keyUnreadable == other.keyUnreadable;
 }
 
+/// How the download of an update runs.
+class UpdateProgress {
+  final UpdateStage stage;
+  final PlatformInt64 done;
+  final PlatformInt64 total;
+  final String text;
+
+  const UpdateProgress({
+    required this.stage,
+    required this.done,
+    required this.total,
+    required this.text,
+  });
+
+  @override
+  int get hashCode =>
+      stage.hashCode ^ done.hashCode ^ total.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UpdateProgress &&
+          runtimeType == other.runtimeType &&
+          stage == other.stage &&
+          done == other.done &&
+          total == other.total &&
+          text == other.text;
+}
+
+enum UpdateStage {
+  /// `done` of `total` bytes are there.
+  download,
+
+  /// The connection was lost, and is tried again.
+  waiting,
+
+  /// It is compared with its checksum and unpacked.
+  checking,
+
+  /// The last one. On Android, `text` is the file to install. On a computer,
+  /// `begin_update` comes next.
+  ready,
+
+  /// The last one. `text` says why.
+  failed,
+
+  /// The last one.
+  cancelled,
+}
+
 /// What is known about newer versions.
 class Updates {
   /// Check once a day, when the app starts.
@@ -659,16 +727,29 @@ class Updates {
   /// Where the user can download it. Empty if none is known.
   final String page;
 
+  /// Whether this app can install it.
+  final bool canInstall;
+
+  /// Installs the newest version from a terminal. Empty on Android.
+  final String installCommand;
+
   const Updates({
     required this.automatic,
     required this.told,
     required this.newer,
     required this.page,
+    this.canInstall = false,
+    this.installCommand = r"",
   });
 
   @override
   int get hashCode =>
-      automatic.hashCode ^ told.hashCode ^ newer.hashCode ^ page.hashCode;
+      automatic.hashCode ^
+      told.hashCode ^
+      newer.hashCode ^
+      page.hashCode ^
+      canInstall.hashCode ^
+      installCommand.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -678,5 +759,7 @@ class Updates {
           automatic == other.automatic &&
           told == other.told &&
           newer == other.newer &&
-          page == other.page;
+          page == other.page &&
+          canInstall == other.canInstall &&
+          installCommand == other.installCommand;
 }

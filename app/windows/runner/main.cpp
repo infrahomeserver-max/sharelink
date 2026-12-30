@@ -5,8 +5,34 @@
 #include "flutter_window.h"
 #include "utils.h"
 
+// Does what an update asks for, instead of opening a window. See
+// crates/sharelink-bridge/src/tool.rs. Returns -1 to start as usual.
+static int UpdateTool() {
+  std::vector<std::string> arguments = GetCommandLineArguments();
+  if (arguments.empty() || arguments[0].rfind("--sharelink-", 0) != 0) {
+    return -1;
+  }
+  // Only from the folder of this program and from Windows itself.
+  HMODULE library = ::LoadLibraryExW(
+      L"sharelink_bridge.dll", nullptr,
+      LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (library == nullptr) {
+    return 1;
+  }
+  using Tool = int32_t (*)();
+  auto tool = reinterpret_cast<Tool>(
+      ::GetProcAddress(library, "sharelink_update_tool"));
+  return tool == nullptr ? 1 : tool();
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // Before the console, which would replace the output that the update reads.
+  int code = UpdateTool();
+  if (code >= 0) {
+    return code;
+  }
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {

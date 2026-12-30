@@ -34,6 +34,7 @@ Future<AppState> startApp(StartAttempt attempt) async {
       : await _startOnDesktop(attempt);
   attempt.begin('Reading the paired devices');
   await state.refreshDevices();
+  await state.startedWell();
   return state;
 }
 
@@ -98,10 +99,12 @@ Future<AppState> _startOnAndroid(StartAttempt attempt) async {
       openPage: files.openPage,
       takeShared: files.takeShared,
       camera: const AndroidCamera(),
+      installer: const AndroidInstaller(),
     );
     files.listen(
       onShared: state.loadShared,
       onPressed: state.notificationPressed,
+      onNotInstalled: state.update.failed,
     );
     return state;
   });

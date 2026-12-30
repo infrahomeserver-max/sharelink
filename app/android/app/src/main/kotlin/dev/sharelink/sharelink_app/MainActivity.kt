@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -37,6 +38,7 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var pressed: ((String, Int) -> Unit)? = null
     private var askingToNotify: MethodChannel.Result? = null
+    private var allowing: MethodChannel.Result? = null
 
     /** Null unless the user is scanning a code. */
     private var camera: QrCamera? = null
@@ -98,6 +100,7 @@ class MainActivity : FlutterActivity() {
         Notifications.clear(this)
         pressed = { button, number -> channel.invokeMethod("pressed", listOf(button, number)) }
         Notifications.onPressed = pressed
+        Updater.onNotInstalled = { why -> channel.invokeMethod("notInstalled", why) }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "folders" -> inBackground(result) { folders() }
@@ -126,6 +129,12 @@ class MainActivity : FlutterActivity() {
                 }
                 "mustAskToNotify" -> result.success(mustAskToNotify())
                 "answerToNotify" -> answerToNotify(call.arguments<Boolean>() == true, result)
+                "mustAllowInstalling" -> result.success(!packageManager.canRequestPackageInstalls())
+                "allowInstalling" -> allowInstalling(result)
+                "install" -> {
+                    val (path, version) = call.arguments<List<String>>()!!
+                    inBackground(result) { install(File(path), version) }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -235,6 +244,25 @@ class MainActivity : FlutterActivity() {
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY)
     }
 
+    /** Shows Android's own page. Only after the app has explained it and the user has agreed. */
+    private fun allowInstalling(result: MethodChannel.Result) {
+        if (allowing != null) return result.error("files", "the page is already open", null)
+        allowing = result
+        val page = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(page, INSTALL)
+        } catch (e: android.content.ActivityNotFoundException) {
+            allowing = null
+            result.error("files", "this phone does not let apps install updates", null)
+        }
+    }
+
+    private fun install(file: File, version: String) {
+        if (!file.isFile || !file.startsWith(dataFolder)) throw IOException("the download is gone")
+        Updater.install(this, file, version)
+    }
+
     private fun folders(): Map<String, String> {
         receiveFolder.mkdirs()
         return mapOf(
@@ -273,6 +301,12 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == INSTALL) {
+            // The page returns no answer of its own.
+            allowing?.success(packageManager.canRequestPackageInstalls())
+            allowing = null
+            return
+        }
         if (requestCode != PICK && requestCode != PICK_FOLDER) {
             @Suppress("DEPRECATION")
             return super.onActivityResult(requestCode, resultCode, data)
@@ -495,6 +529,7 @@ class MainActivity : FlutterActivity() {
         const val NOTIFY = 2
         const val PICK_FOLDER = 3
         const val CAMERA = 4
+        const val INSTALL = 5
 
         /** Receivers refuse more files than this. */
         const val MAX_ENTRIES = 200_000

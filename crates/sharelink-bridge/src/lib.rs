@@ -7,3 +7,5 @@ pub mod api;
 mod frb_generated;
 mod running;
 mod sealer;
+#[cfg(not(target_os = "android"))]
+mod tool;
