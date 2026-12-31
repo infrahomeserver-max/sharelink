@@ -44,6 +44,7 @@ Not in 0.2.0, still open:
 - Fixes from the owner's phone test of 0.1.6, which has not been done yet.
 - Why devices do not see each other on a phone hotspot. This needs Diagnostics from both devices, taken on the hotspot.
 - "Stay ready in the background" on Android (owner: not in 0.2.0).
+- A pause by the receiver is said only in the packet that closes the connection. If that packet is lost, the sender sees "reset by peer", shows "Waiting" instead of "Paused", and tries again by itself. Seen twice in tests on 2026-12-31, on a busy computer, against more than 3000 pauses without it. A confirmed message before closing would fix it, which changes the protocol, so the owner decides. Until then, tests that pause can fail for this reason, rarely.
 
 To test on real devices:
 
