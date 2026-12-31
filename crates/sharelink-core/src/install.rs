@@ -282,10 +282,15 @@ impl Place {
             return false;
         }
         let Err(why) = self.replace(version, limits) else {
-            // Windows keeps this program's own files. The next start of the
-            // app deletes them.
+            // One by one, since deleting a folder stops at the first file that
+            // cannot be deleted. Windows keeps this program's own files, which
+            // the next start of the app deletes.
+            let _ = fs::remove_dir_all(self.old_version());
+            let _ = fs::remove_dir_all(self.work.join("new"));
+            for note in [SWAPPED, STARTED, BUSY] {
+                let _ = fs::remove_file(self.note(note));
+            }
             let _ = fs::remove_dir_all(&self.work);
-            let _ = fs::remove_file(self.note(BUSY));
             return true;
         };
         let _ = fs::write(self.note(FAILED), why);

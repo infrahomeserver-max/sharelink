@@ -213,6 +213,13 @@ fn a_good_update() {
         "9.0.0 starts\n9.0.0 closes\n9.0.1 starts\n9.0.1 works\n"
     );
     assert_eq!(acts(&root).0, "9.0.1");
+    // At once, also on Windows, where the helper's own files stay for longer.
+    let old = folder.0.join(".sharelink-update/old");
+    let end = Instant::now() + Duration::from_secs(10);
+    while old.exists() && Instant::now() < end {
+        sleep(Duration::from_millis(100));
+    }
+    assert!(!old.exists(), "the old version is left over");
     folder.is_clean(&root);
 }
 
@@ -355,15 +362,18 @@ fn a_folder_with_other_files_is_left_alone() {
 }
 
 fn main() {
-    if let Some(root) = own_root() {
-        let (version, word) = acts(&root);
-        let mut limits = LIMITS;
-        if word == "impatient" {
-            limits.close = Duration::from_secs(1);
-        }
-        if let Some(code) = run_tool(std::env::args_os(), &version, limits) {
-            std::process::exit(code);
-        }
+    let root = own_root();
+    // On Windows, the helper has only the program and its libraries, and so no
+    // file that says what it is. Like the real one, it does not need to know.
+    let (version, word) = root.as_deref().map(acts).unwrap_or_default();
+    let mut limits = LIMITS;
+    if word == "impatient" {
+        limits.close = Duration::from_secs(1);
+    }
+    if let Some(code) = run_tool(std::env::args_os(), &version, limits) {
+        std::process::exit(code);
+    }
+    if let Some(root) = root {
         return run_app(&root);
     }
     // Only this one test program, so a filter for others means nothing to do.
