@@ -71,9 +71,10 @@ class HelpScreen extends StatelessWidget {
       Icons.pin_outlined,
       'Connect by address',
       'If paired devices still do not find each other, turn on "Connect by '
-          'address" in Settings on both and restart Sharelink. Then choose '
-          '"Details" in the menu next to the other device, and type in the '
-          'address that its Settings show.',
+          'address" in Settings on both and restart Sharelink. A computer in '
+          'the hotspot of a paired phone then finds that phone by itself. '
+          'Otherwise, choose "Details" in the menu next to the other device, '
+          'and type in the address that its Settings show.',
     ),
   ];
 

@@ -954,6 +954,53 @@ async fn a_paired_device_can_be_reached_by_its_typed_address() {
     assert!(a.wait(failed).await.contains("removed this one"));
 }
 
+/// As in the hotspot of a phone that hides its devices from each other: the
+/// computer knows no address, but the phone is the gateway.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_is_found_as_the_gateway_of_its_hotspot() {
+    let (mut a, mut b) = paired().await;
+    let (to_b, mut stranger) = (b.engine.id(), Device::new("stranger").await);
+    // A restart forgets the address from pairing.
+    a.engine.stop().await;
+    (a.engine, a.events) = Device::start("laptop", &a.dir).await;
+    // A router that never answers, one with another device's Sharelink, and an
+    // address on the internet, which must not be asked.
+    let router = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let silent = router.local_addr().unwrap();
+    let public = SocketAddr::from(([203, 0, 113, 1], 9));
+    let others = vec![public, silent, stranger.address()];
+    let mut packet = [0; 2000];
+
+    // Off: nobody is asked.
+    a.engine.set_gateways(vec![silent, b.address()]);
+    let (path, data) = a.file("a", 1000);
+    a.engine.send(to_b, vec![path]).await.unwrap();
+    for _ in 0..2 {
+        a.wait(|e| matches!(e, Event::Waiting { .. }).then_some(()))
+            .await;
+    }
+    assert!(router.try_recv(&mut packet).is_err(), "it asked anyway");
+
+    // On, but the phone is not there: neither of the others is taken for it.
+    a.engine.set_gateways(others.clone());
+    let on = Settings {
+        lan_access: true,
+        ..a.engine.settings()
+    };
+    a.engine.set_settings(on).unwrap();
+    router.recv(&mut packet).await.unwrap();
+    a.wait(|e| matches!(e, Event::Waiting { .. }).then_some(()))
+        .await;
+
+    // Now it is there. The transfer that waits finds it by itself.
+    a.engine.set_gateways([others, vec![b.address()]].concat());
+    b.answer_offer(true).await;
+    let (_, paths) = b.wait(finished).await;
+    assert!(fs::read(&paths[0]).unwrap() == data);
+    a.wait(finished).await;
+    assert!(stranger.events.try_recv().is_err(), "the stranger noticed");
+}
+
 /// A list that cannot be read says nothing about who is paired.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_damaged_list_does_not_look_like_being_removed() {

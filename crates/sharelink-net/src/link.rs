@@ -88,6 +88,23 @@ impl Networks {
     }
 }
 
+/// The devices that lead out of this device's networks: a router, or the phone
+/// whose hotspot this is. Only asks the system, and sends nothing.
+pub async fn gateways() -> Vec<IpAddr> {
+    let read = tokio::task::spawn_blocking(|| {
+        let of_all = netdev::get_interfaces().into_iter();
+        let mut found: Vec<IpAddr> = of_all
+            .filter_map(|interface| interface.gateway)
+            .flat_map(|gateway| gateway.ipv4)
+            .map(IpAddr::V4)
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
+    });
+    read.await.unwrap_or_default()
+}
+
 /// Keeps the list of interfaces for a while.
 #[derive(Debug, Default)]
 pub(crate) struct NetworkCache {

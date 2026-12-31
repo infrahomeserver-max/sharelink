@@ -13,8 +13,8 @@ use sharelink_net::{
     About, Attempt, Connection, Continues, Diagnostics, EndpointId, Error, Inbound, IncomingOffer,
     Invite, LAN_PORT, Link, Medium, Names, NetworkReport, Node, OnProgress, OpenInvite,
     PairRequest, PairedDevice, SecretKey, SourceFile, answer_asked, answer_pairing, answers_at,
-    ask_to_continue, cancel, pair_by_code, pair_by_link, peer_addresses, receive_or_pause,
-    refuse_unpaired, tell_removed, temporary_name, transfer_id, watch_link,
+    ask_to_continue, cancel, gateways, pair_by_code, pair_by_link, peer_addresses,
+    receive_or_pause, refuse_unpaired, tell_removed, temporary_name, transfer_id, watch_link,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Notify, Semaphore, oneshot};
-use tokio::task::AbortHandle;
+use tokio::task::{AbortHandle, JoinSet};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -219,6 +219,8 @@ struct Inner {
     /// Held while an update is downloaded or prepared.
     updating: tokio::sync::Mutex<()>,
     cancel_update: Notify,
+    /// What tests use instead of the network's own.
+    gateways: Mutex<Option<Vec<SocketAddr>>>,
 }
 
 /// What the pairing screen shows about this device.
@@ -292,6 +294,7 @@ impl Engine {
             unsent: Mutex::new(unsent.clone()),
             updating: tokio::sync::Mutex::default(),
             cancel_update: Notify::new(),
+            gateways: Mutex::default(),
         }));
         tokio::spawn(engine.clone().restore(unsent));
         tokio::spawn(engine.clone().accept_all());
@@ -1091,17 +1094,55 @@ impl Engine {
         on.then(|| self.saved_address(id)).flatten()
     }
 
-    /// The known addresses, and the typed one if the device is there now. That
-    /// is not needed while the device is found in the normal way.
+    /// Where a phone would be whose hotspot this computer uses, since hotspots
+    /// often hide devices from each other. Empty unless connecting by address
+    /// is on: whoever runs the network learns the ID that is asked for.
+    async fn hotspot_addresses(&self) -> Vec<SocketAddr> {
+        if !self.settings().lan_access || cfg!(target_os = "android") {
+            return Vec::new();
+        }
+        let replaced = lock(&self.0.gateways).clone();
+        let all = match replaced {
+            Some(all) => all,
+            None => {
+                let on_port = |ip| SocketAddr::new(ip, LAN_PORT);
+                gateways().await.into_iter().map(on_port).collect()
+            }
+        };
+        // A gateway on the internet is never one of our phones. Several come
+        // from cables and VPNs, and each attempt takes time.
+        all.into_iter()
+            .filter(|a| is_private(a.ip()))
+            .take(3)
+            .collect()
+    }
+
+    /// Replaces what the system says, for tests.
+    #[doc(hidden)]
+    pub fn set_gateways(&self, all: Vec<SocketAddr>) {
+        *lock(&self.0.gateways) = Some(all);
+    }
+
+    /// The known addresses, and the typed one or that of a hotspot's phone, if
+    /// the device is there now. They are not needed while the device is found in
+    /// the normal way.
     async fn addresses_with(&self, id: EndpointId, typed: Option<SocketAddr>) -> Vec<SocketAddr> {
         let mut all = self.known_addresses(id);
-        let found = lock(&self.0.seen).present.contains(&id);
-        if let Some(typed) = typed
-            && !found
-            && !all.contains(&typed)
-            && answers_at(id, typed).await
-        {
-            all.push(typed);
+        if lock(&self.0.seen).present.contains(&id) {
+            return all;
+        }
+        let mut doubtful = self.hotspot_addresses().await;
+        doubtful.extend(typed);
+        doubtful.sort_unstable();
+        doubtful.dedup();
+        doubtful.retain(|addr| !all.contains(addr));
+        // At the same time, since each one that is silent takes 3 seconds.
+        let mut asked = JoinSet::new();
+        for addr in doubtful {
+            asked.spawn(async move { answers_at(id, addr).await.then_some(addr) });
+        }
+        while let Some(answer) = asked.join_next().await {
+            all.extend(answer.ok().flatten());
         }
         all
     }

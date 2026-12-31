@@ -19,7 +19,7 @@ pub use iroh::endpoint::Connection;
 pub use iroh::tls::default_provider as encryption;
 pub use iroh::{EndpointId, SecretKey};
 pub use limit::Limit;
-pub use link::{Link, Medium, watch_link};
+pub use link::{Link, Medium, gateways, watch_link};
 pub use pair::{
     Invite, Names, OpenInvite, PairRequest, PairedDevice, answer_pairing, pair_by_code,
     pair_by_link, temporary_name,
