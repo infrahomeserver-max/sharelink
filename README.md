@@ -4,7 +4,7 @@
 
 Sharelink runs on **Linux, Windows, macOS and Android**. There is an app for all four, and a command-line tool for the three desktop systems.
 
-> **Status: early test version (0.1.x).** Automated tests pass on Linux, Windows and macOS, and the app starts on all three and in an Android emulator. Trials on real devices have only begun, with one phone and one laptop, and its security has not been independently reviewed. Do not rely on it for sensitive files.
+> **Status: early test version (0.x).** Automated tests pass on Linux, Windows and macOS, and the app starts on all three and in an Android emulator. Trials on real devices have only begun, with one phone and one laptop, and its security has not been independently reviewed. Do not rely on it for sensitive files.
 
 ## Highlights
 
@@ -382,7 +382,7 @@ The design and threat model are in the [specification](docs/SPEC.md).
 ## Known limits
 
 - Both devices must be on the same local network. Sending over the internet is not possible.
-- There are no signed builds, installer packages or automatic updates yet.
+- The builds for computers are not signed, and there are no installer packages yet.
 - There are no builds for ARM computers with Linux or Windows, for 32-bit phones, or for iPhones.
 - An Android phone copies files before sending and after receiving, so it needs free space for a second copy.
 - Partly received files that get nothing new for 7 days are deleted. Sending them again starts over.

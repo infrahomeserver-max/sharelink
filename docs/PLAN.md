@@ -46,8 +46,10 @@ Not in 0.2.0, still open:
 - "Stay ready in the background" on Android (owner: not in 0.2.0).
 - A pause by the receiver is said only in the packet that closes the connection. If that packet is lost, the sender sees "reset by peer", shows "Waiting" instead of "Paused", and tries again by itself. Seen twice in tests on 2026-12-31, on a busy computer, against more than 3000 pauses without it. A confirmed message before closing would fix it, which changes the protocol, so the owner decides. Until then, tests that pause can fail for this reason, rarely.
 
-To test on real devices:
+To test on real devices. The owner released 0.2.0 on 2026-12-31 without running these or the device tests of the phases below, and accepts that. All of them are open:
 
+- [ ] device **[HW]**: pairing by QR, transfers in both directions with a folder and the share sheet, a pause on the phone, notifications, green dots, a transfer with the screen off, and Wi-Fi off for 60 seconds.
+- [ ] device **[HW]**: the new settings page on a phone. Each change counts at once, and a name being typed is kept when the app is hidden.
 - [ ] device **[HW]**: a computer on a phone's hotspot, with "Connect by address" on for both, sends a file to that phone without a typed address.
 - [ ] device **[HW]**: once there is a release after 0.2.0, "Update" installs it on the phone and on each computer. Wi-Fi is turned off halfway and on again, and the download continues. Paired devices and settings are still there afterwards.
 - [ ] device **[HW]**: refusing the Android permission to install says what to do, and changes nothing.
