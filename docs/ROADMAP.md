@@ -93,7 +93,72 @@ How to read it:
 - **Size:** small.
 - **Proof:** a flood of 10,000 attempts while a paired device sends: the transfer continues, memory stays within a limit, and pairing works again right after.
 
-**Order:** B8, B9, B5, B2, B3, B1, B7, B4, B6. Protection comes before accepting automatically.
+### B10. Right-click "Send to phone"
+
+- **What changes:** the menu entries of B1 in the file managers of Linux, Windows and macOS are called "Send to phone" if only one phone is paired, and "Send with Sharelink" otherwise. Built together with B1.
+- **Risks:** as in B1. On Windows 11, entries without a signed package are only under "Show more options". On macOS it is a Quick Action, which the user may have to turn on once.
+- **New:** no package, permission or host.
+- **Size:** medium, with B1.
+- **Proof:** install script tests for adding and removing the entries, with spaces and odd names. **[HW]** each file manager.
+
+### B11. Folder sync from the phone
+
+- **What changes:** a folder chosen on the phone is copied to one laptop whenever both are nearby. One way only: nothing is ever deleted or changed on the phone, and a file deleted there stays on the laptop.
+- **Risks:** it accepts files without asking, so it needs B4 and its limits first. The phone finds the laptop only while the app runs, until C5. A file that is still being written must not be sent half.
+- **New:** no package or host, and no permission: Android's folder picker gives lasting access to the chosen folder only.
+- **Size:** large.
+- **Proof:** property tests that nothing is lost or sent twice, also after a restart. Tests with a folder that is gone, and with a changed file. **[HW]** the camera folder of a real phone.
+
+### B12. Send to several devices at once
+
+- **What changes:** this works already, with "Send to several devices": each device gets a transfer of its own. New is only that the chosen group is offered again the next time.
+- **Risks:** low. The same data goes over the Wi-Fi once for each device.
+- **New:** nothing.
+- **Size:** small.
+- **Proof:** tests for a group with a removed device. `scripts/multi-device.sh` stays.
+
+### B13. Shared clipboard
+
+- **What changes:** a switch for each device, off by default and needed on both. Text that is copied on one device can then be pasted on the other. Builds on B2.
+- **Risks:** **privacy:** passwords are copied too, so what a password manager marks as secret is skipped, and nothing is logged or kept. Android lets an app read the clipboard only while it is on the screen, so from the phone it works only then. Two devices must not send the same text back and forth.
+- **New:** no package, permission or host.
+- **Size:** medium.
+- **Proof:** tests for the switch on one side only, loops, secret and too long text. **[HW]** each pair of systems.
+
+### B14. "Send last photo" on the phone
+
+- **What changes:** a shortcut on the app's icon and a tile in the quick settings send the newest photo or screenshot to a chosen device, after showing it.
+- **Risks:** the wrong picture could be sent, so it is always shown first. With Android 14, the user can allow single photos only, and the newest may not be one of them.
+- **New:** Android permissions `READ_MEDIA_IMAGES` (Android 13 and later) and `READ_EXTERNAL_STORAGE` (up to Android 12). No package or host.
+- **Size:** medium.
+- **Proof:** emulator tests with no photo, refused and partial access. **[HW]** the tile on a real phone.
+
+### B15. Find my phone
+
+- **What changes:** "Ring" in the menu of a phone makes it ring loudly until someone taps "Found".
+- **Risks:** a paired device could annoy, so the phone has a switch for it, and it stops after a minute. It works only while the app runs, until C5, which the button says. In "Do not disturb" it may stay silent.
+- **New:** Android permission `VIBRATE`, which Android gives without asking. Ringing through "Do not disturb" would need `ACCESS_NOTIFICATION_POLICY` and is left out. No package or host. One new message.
+- **Size:** small.
+- **Proof:** compatibility test, tests for the switch and the limit. **[HW]** screen off and silent mode.
+
+### B16. Notifications of the phone on the laptop
+
+- **What changes:** notifications of apps the user picks are shown on one chosen laptop. Off by default, for each device.
+- **Risks:** **the largest privacy risk in B:** Android's access covers all notifications, with private messages and login codes, and anyone at the laptop can read them. So no app is chosen at first, nothing is kept or logged, and the explanation says all this. Android hides login codes from such apps since version 15. For apps that do not come from a store, Android makes the permission harder to give.
+- **New:** Android's notification access (`BIND_NOTIFICATION_LISTENER_SERVICE`), which the user gives in Android's settings. No package or host. One new message.
+- **Size:** large.
+- **Recommendation:** last in B, and only with the review in D2.
+- **Proof:** tests first: nothing is sent for an app that was not chosen, or to another device. **[HW]** real apps.
+
+### B17. Send later
+
+- **What changes:** a transfer can wait until the phone is on Wi-Fi and charging. Builds on the queue in B3.
+- **Risks:** the other device must be there at that moment, so it can take days, which the list says. Files can change or go away meanwhile.
+- **New:** Android permission `RECEIVE_BOOT_COMPLETED`, given without asking, only so that it survives a restart of the phone. No package or host.
+- **Size:** medium.
+- **Proof:** tests for conditions that come and go halfway. **[HW]** one night on a real phone.
+
+**Order:** B8, B9, B5, B2, B13, B3, B12, B1 with B10, B14, B15, B7, B4, B11, B17, B6, B16. Protection comes before accepting automatically. B10 to B17 were added on 2027-01-01 by the owner and are not approved for building yet. Together they are more than one version can hold, so B is likely to become two.
 
 ## Bundle C, 0.4.0: works everywhere
 

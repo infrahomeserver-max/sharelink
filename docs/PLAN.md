@@ -44,7 +44,7 @@ Not in 0.2.0, still open:
 - Fixes from the owner's phone test of 0.1.6, which has not been done yet.
 - Why devices do not see each other on a phone hotspot. This needs Diagnostics from both devices, taken on the hotspot.
 - "Stay ready in the background" on Android (owner: not in 0.2.0).
-- A pause by the receiver is said only in the packet that closes the connection. If that packet is lost, the sender sees "reset by peer", shows "Waiting" instead of "Paused", and tries again by itself. Seen twice in tests on 2026-12-31, on a busy computer, against more than 3000 pauses without it. A confirmed message before closing would fix it, which changes the protocol, so the owner decides. Until then, tests that pause can fail for this reason, rarely.
+- A pause by the receiver was said only in the packet that closes the connection. If that packet was lost, the sender showed "Waiting" and tried again by itself. Solved in 0.2.1.
 
 To test on real devices. The owner released 0.2.0 on 2026-12-31 without running these or the device tests of the phases below, and accepts that. All of them are open:
 
@@ -53,6 +53,21 @@ To test on real devices. The owner released 0.2.0 on 2026-12-31 without running 
 - [ ] device **[HW]**: a computer on a phone's hotspot, with "Connect by address" on for both, sends a file to that phone without a typed address.
 - [ ] device **[HW]**: once there is a release after 0.2.0, "Update" installs it on the phone and on each computer. Wi-Fi is turned off halfway and on again, and the download continues. Paired devices and settings are still there afterwards.
 - [ ] device **[HW]**: refusing the Android permission to install says what to do, and changes nothing.
+
+## Version 0.2.1 (approved 2027-01-01)
+
+1. **Look:** dark glass with a soft glow, and a light mode to match. One accent, an ice blue. All colors, sizes, weights and animation times are in `app/lib/theme.dart`, and a test refuses them anywhere else. Layout, texts and behaviour are unchanged. No new package or font.
+2. **Pause by the receiver** is a message that the sender confirms (SPEC 7.3). Versions up to 0.2.0 work as before.
+3. **Findings from the device tests:** none yet. Each gets its cause, a fix and a test here. For devices that do not see each other on a phone hotspot, Diagnostics from both is needed, taken on the hotspot.
+4. **Roadmap:** B10 to B17, only as a plan.
+
+- [x] auto: contrast in both modes, also over the brightest part of the glow (`app/test/look_test.dart`).
+- [x] auto: a pause arrives although the receiver's packets are lost for 0.4 seconds, and an older sender gets no message it does not know (`crates/sharelink-net/src/pause_test.rs`).
+- [ ] device **[HW]**: the new look on a phone and on a computer, light and dark, outdoors too. Scrolling a long list of transfers stays smooth on an older phone.
+- [ ] device **[HW]**: "Reduce animations" in Settings, and the phone's own setting, stop the movement between screens.
+- [ ] device **[HW]**: a phone that receives pauses ten times on weak Wi-Fi. The laptop says "Paused" each time, never "Waiting".
+
+The device tests of 0.2.0 above stay open too.
 
 ## Progress (2026-12-24)
 
