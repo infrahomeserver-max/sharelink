@@ -56,7 +56,7 @@ To test on real devices. The owner released 0.2.0 on 2026-12-31 without running 
 
 ## Version 0.2.1 (approved 2027-01-01)
 
-1. **Look:** dark glass with a soft glow, and a light mode to match. One accent, an ice blue. All colors, sizes, weights and animation times are in `app/lib/theme.dart`, and a test refuses them anywhere else. Layout, texts and behaviour are unchanged. No new package or font.
+1. **Look:** dark glass with a soft glow, and a light mode to match. One accent, an ice blue. All colors, sizes, weights and animation times are in `app/lib/theme.dart`, and a test refuses them anywhere else. Layout, texts and behaviour are unchanged, except that the first start is dark. No new package or font.
 2. **Pause by the receiver** is a message that the sender confirms (SPEC 7.3). Versions up to 0.2.0 work as before.
 3. **Findings from the device tests:** none yet. Each gets its cause, a fix and a test here. For devices that do not see each other on a phone hotspot, Diagnostics from both is needed, taken on the hotspot.
 4. **Roadmap:** B10 to B17, only as a plan.

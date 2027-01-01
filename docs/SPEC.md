@@ -506,7 +506,7 @@ The app remembers what it is sending, so that the user does not have to choose t
 
 ### 9.7 Theme
 
-The app is light or dark like the system, unless the user chooses one in Settings. The choice is the line `theme` in the file `settings`, with `light`, `dark` or `system`. If the line is missing or has another word, it counts as `system`. Older versions ignore it, and drop it when they save.
+The app is dark at first, also on a light system. Settings has System, Light and Dark. The choice is the line `theme` in the file `settings`, with `light`, `dark` or `system`. If the line is missing, it counts as `dark`, and another word counts as `system`. Versions up to 0.2.0 wrote `system` also when nobody had chosen it, so after an update from them it stays. The start screen, before the settings are read, is always dark. Versions before 0.1.6 ignore the line `theme`, and drop it when they save.
 
 The look is the same on every system: glass cards with a soft glow behind them, and one accent, an ice blue. All colors, sizes, weights and animation times are in `app/lib/theme.dart`. Text has a contrast of at least 4.5 (WCAG AA) and shapes that mean something at least 3, also over the brightest part of the glow. Nothing is blurred live and the glow does not move, so an idle app draws nothing. Screens change within 250 ms. With "Reduce animations", or the system's own setting, they change at once.
 

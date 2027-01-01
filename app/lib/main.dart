@@ -75,14 +75,15 @@ Future<AppState> _startOnAndroid(StartAttempt attempt) async {
     ),
   );
   attempt.begin('Preparing the screens');
-  if (engine.settings().folder != files.receiveFolder) {
+  final saved = engine.settings();
+  if (saved.folder != files.receiveFolder) {
     // The first start. The user can change the name later.
     final settings = AppSettings(
       name: files.deviceName,
       folder: files.receiveFolder,
       reduceAnimations: false,
       lanAccess: false,
-      appearance: Appearance.system,
+      appearance: saved.appearance,
     );
     await engine.setSettings(settings: settings);
   }
@@ -207,6 +208,8 @@ class _StartScreenState extends State<StartScreen> {
         return MaterialApp(
           theme: appTheme(Brightness.light),
           darkTheme: appTheme(Brightness.dark),
+          // The settings are not read yet, and the app is dark at first.
+          themeMode: ThemeMode.dark,
           home: Scaffold(
             body: Center(
               child: ended && snapshot.hasError

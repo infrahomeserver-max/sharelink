@@ -128,7 +128,8 @@ Small decisions made without asking, one line each.
 - 2027-01-01 (owner): The look is dark glass with a soft glow, with a light mode to match. It replaces the grey look of 2026-12-28. Three directions to choose from were skipped.
 - 2027-01-01 (owner): Pictures of the app are drawn from its real screens with `scripts/screenshots.sh`, not in an emulator, which cannot run here.
 - 2027-01-01: Cards are see-through over a still background, without live blur, which costs battery and makes old phones slow. Dialogs, sheets and menus are not see-through, so that text stays easy to read.
-- 2027-01-01: The theme still follows the system at first. "Dark as the default" means the look's main version, since a choice of the system should count.
+- 2027-01-01 (owner): The app is dark on the first start, also on a light system. Settings keeps System, Light and Dark.
+- 2027-01-01: A saved "System" stays after an update, since versions up to 0.2.0 do not show whether someone chose it. The start screen is always dark, which replaces the decision of 2026-12-28.
 - 2027-01-01: The accent is the ice blue of the app's icon. Green stays for "nearby" and red for errors, as they have a meaning.
 - 2027-01-01: Screens change in 250 ms. A test refuses colors, sizes and times outside `theme.dart`.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

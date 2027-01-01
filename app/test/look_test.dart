@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/device_info.dart';
 import 'package:sharelink_app/history_screen.dart';
+import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
+import 'package:sharelink_app/start_problem.dart';
 import 'package:sharelink_app/theme.dart';
 
 import 'app_test.dart' show emit, event, link, open;
@@ -188,9 +190,22 @@ void main() {
     }
   });
 
-  testWidgets('the theme follows the system until one is chosen', (
+  testWidgets('the start screen is dark, also on a light system', (
     tester,
   ) async {
+    final platform = tester.platformDispatcher;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    platform.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpWidget(
+      StartScreen(start: (_) => throw 'the start failed'),
+    );
+    await tester.pump();
+    final problem = tester.element(find.byType(StartProblem));
+    expect(Theme.of(problem).brightness, Brightness.dark);
+  });
+
+  // That nothing saved means dark is tested in core.rs and bridge_test.dart.
+  testWidgets('with "System", the theme follows the system', (tester) async {
     final platform = tester.platformDispatcher;
     addTearDown(platform.clearPlatformBrightnessTestValue);
     platform.platformBrightnessTestValue = Brightness.dark;

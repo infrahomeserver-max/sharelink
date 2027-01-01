@@ -77,15 +77,15 @@ void main() {
       folder: folder.path,
       reduceAnimations: true,
       lanAccess: true,
-      appearance: Appearance.dark,
+      appearance: Appearance.light,
     );
     expect(engine.settings().lanAccess, false, reason: 'off by default');
-    expect(engine.settings().appearance, Appearance.system);
+    expect(engine.settings().appearance, Appearance.dark);
     await engine.setSettings(settings: settings);
     expect(engine.settings().name, 'Büro');
     expect(engine.settings().reduceAnimations, true);
     expect(engine.settings().lanAccess, true);
-    expect(engine.settings().appearance, Appearance.dark);
+    expect(engine.settings().appearance, Appearance.light);
     // Only from the next start on.
     final lan = await engine.lan();
     expect((lan.active, lan.port, lan.addresses.length), (false, 29417, 0));

@@ -34,20 +34,21 @@ pub struct Settings {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Appearance {
     /// Like the rest of the system.
-    #[default]
     System,
     Light,
+    #[default]
     Dark,
 }
 
 impl Appearance {
-    /// Unknown words count as the default, since a newer version may have
-    /// written them.
+    /// Without a word, nothing was saved yet. Unknown words count as the
+    /// system's, since a newer version may have written them.
     fn from_word(word: Option<&str>) -> Self {
         match word {
+            None => Self::default(),
             Some("light") => Self::Light,
             Some("dark") => Self::Dark,
-            _ => Self::System,
+            Some(_) => Self::System,
         }
     }
 

@@ -143,7 +143,7 @@ fn settings_are_kept_and_checked() {
     };
     let default = store.settings().unwrap();
     assert!(!default.lan_access, "opens nothing unless asked to");
-    assert_eq!(default.appearance, Appearance::System);
+    assert_eq!(default.appearance, Appearance::Dark, "on the first start");
     for appearance in [Appearance::System, Appearance::Light, Appearance::Dark] {
         settings.appearance = appearance;
         store.save_settings(&settings).unwrap();
@@ -154,7 +154,7 @@ fn settings_are_kept_and_checked() {
     let old = store.settings().unwrap();
     assert_eq!((old.name.as_str(), old.reduce_animations), ("Old", false));
     assert!(!old.lan_access);
-    assert_eq!(old.appearance, Appearance::System);
+    assert_eq!(old.appearance, Appearance::Dark);
     // As a newer version could write it.
     fs::write(dir.0.join("settings"), "name\tNew\ntheme\tsepia\n").unwrap();
     let new = store.settings().unwrap();
