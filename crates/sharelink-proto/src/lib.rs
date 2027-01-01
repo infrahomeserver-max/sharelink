@@ -15,7 +15,7 @@ pub const MAX_CONTROL_LEN: usize = 1024 * 1024;
 
 #[derive(Clone, PartialEq, Message)]
 pub struct Control {
-    #[prost(oneof = "Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12")]
+    #[prost(oneof = "Body", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13")]
     pub body: Option<Body>,
 }
 
@@ -50,8 +50,14 @@ pub enum Body {
     /// receiver asks for a transfer that the other device was sending to it.
     #[prost(message, tag = "12")]
     Continue(Continue),
+    /// Only for a device with `FEATURE_PAUSED`: the receiver has paused, and
+    /// this is its final number. The sender confirms it by closing.
+    #[prost(message, tag = "13")]
+    Paused(Kept),
 }
 
+/// In `Hello::features`: understands `Paused`.
+pub const FEATURE_PAUSED: &str = "paused";
 /// In `Hello::features`: understands `Kept`.
 pub const FEATURE_KEPT: &str = "kept";
 /// In `Hello::features`: understands `Continue`.
@@ -403,8 +409,8 @@ mod tests {
         assert_eq!(OldControl::decode(&bytes[4..]).unwrap().hello, None);
     }
 
-    /// Why the two newer messages need a feature: up to 0.1.5, an unknown
-    /// message ends the transfer.
+    /// Why the newer messages need a feature each: an unknown message ends the
+    /// transfer.
     #[test]
     fn an_old_version_does_not_know_the_newer_messages() {
         let kept = Kept {
@@ -412,7 +418,11 @@ mod tests {
             bytes: 5 << 30,
         };
         let transfer_id = vec![7; 16];
-        for body in [Body::Kept(kept), Body::Continue(Continue { transfer_id })] {
+        for body in [
+            Body::Kept(kept.clone()),
+            Body::Paused(kept),
+            Body::Continue(Continue { transfer_id }),
+        ] {
             let bytes = encode_control(body.clone()).unwrap();
             assert_eq!(decode_control(&bytes[4..]).unwrap(), body);
             assert_eq!(OldControl::decode(&bytes[4..]).unwrap().hello, None);

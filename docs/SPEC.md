@@ -320,6 +320,7 @@ The connection to the relay runs over HTTPS, so transfers still work, more slowl
 | `FileEnd` | Sender | Final BLAKE3 hash of the file |
 | `FileDone` | Receiver | File verified, or failed. For the last file: all files are in place (7.6) |
 | `Kept` | Receiver | File index and how many of its bytes are stored. Only for a sender with the feature `kept` |
+| `Paused` | Receiver | The same content as `Kept`, tag 13: the receiver has paused. Only for a sender with the feature `paused` |
 | `Cancel` | Both | Reason |
 | `Removed` | Both | Empty. The first and only message, in place of `Hello` (5.5) |
 | `Continue` | Receiver | Transfer ID, 16 bytes. The first and only message on a connection that the receiver opens, in place of `Hello`. Only for a sender with the feature `continue` |
@@ -328,6 +329,12 @@ A connection that ends early is closed with a code: 1 failed, 2 not paired, 3 re
 
 **Pause.** Either side pauses by closing with code 5. Both keep what they have, as after a lost connection. To continue, the sender sends the same transfer again, which resumes (7.6), and the receiver accepts it without asking the user again. The receiver can ask it to. An older version reads code 5 as a lost connection: an older sender therefore reconnects at once, and an older receiver waits.
 
+**Confirmed pause.** Closing sends a single packet. If that is lost, the sender sees a lost connection, shows "Waiting" and starts again. So a receiver that pauses first stores what it has, then sends `Paused` with the final number, which is repeated until it arrives. The sender confirms by closing with code 5. If that does not come within 2 seconds, the receiver closes with code 5 itself, as before.
+
+- **Older versions:** the feature `paused` in the sender's `Hello` says that it understands this. Up to 0.2.0 it is missing, and the receiver then only closes, with the number in the reason. An older receiver does the same, which a newer sender still understands.
+- A number for a file that does not exist is ignored, and the pause counts all the same.
+- A pause by the sender still is a single packet. If it is lost, the receiver shows "Interrupted" instead of "Paused", and nothing starts again by itself.
+
 **Continue.** A receiver whose transfer is paused or interrupted can ask the sender to go on. It opens a connection, sends `Continue` with the transfer ID, and the sender answers by closing with a code: 6 it continues, over a connection that it opens itself, 7 its own user paused it, 8 it no longer has it (cancelled, ended, or the files changed). If there is no answer, or nothing comes after a yes, the receiver asks again after 1 to 10 seconds, and at once when it finds the sender on the network, until it works or the user cancels.
 
 - **What it can do:** only start again what this sender was already sending to exactly this device, and what its user did not pause. The device is known by its key, as for every connection. Unpaired devices are refused with code 2 before anything is read. A wrong ID and the ID of a transfer to another device both get code 8, so that the answer tells nothing. No file, path or destination can be named.
@@ -335,7 +342,7 @@ A connection that ends early is closed with a code: 1 failed, 2 not paired, 3 re
 - **Older versions:** the feature `continue` in the sender's `Hello` says that it understands this. Up to 0.1.5 it is missing, so nothing is sent and the app shows no button.
 - The receiver's list of transfers is in memory only. If its app was closed, only the sender can continue. The stored data is kept (7.6).
 
-**Stored bytes.** Both sides show what the receiver has stored. While a file arrives, the receiver sends `Kept` 4 times a second if the number has changed. A receiver that pauses first stops and stores what it has, then closes with code 5 and an encoded `Kept` as the reason, since a message would be overtaken by the closing. A sender that pauses stops handing over chunks and waits up to 2 seconds until everything on the way is confirmed, then closes. If that takes longer, as on a slow link, or after a lost connection, it shows the last number it was told, which can be lower until they connect again.
+**Stored bytes.** Both sides show what the receiver has stored. While a file arrives, the receiver sends `Kept` 4 times a second if the number has changed. A receiver that pauses first stops and stores what it has, then sends the final number in `Paused`. If it has to close by itself, with code 5, an encoded `Kept` is the reason. A sender that pauses stops handing over chunks and waits up to 2 seconds until everything on the way is confirmed, then closes. If that takes longer, as on a slow link, or after a lost connection, it shows the last number it was told, which can be lower until they connect again.
 
 - **Older versions:** up to 0.1.5, any unknown message ends the transfer. `Kept` is therefore sent only if the sender's `Hello` lists the feature `kept`. A receiver that does not list it sends none, and the sender then counts what it hands to the network, as before. That can be about 110 MB more than what is stored: 100 chunks that the receiver's network accepts unread, and 10 MB on the way. A reason that is not a `Kept`, such as the text of older versions, is ignored.
 - The numbers are only for the screen. A number for a file that does not exist breaks the protocol, and one above the size of the file counts as its size.

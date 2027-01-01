@@ -7,6 +7,8 @@ mod limit;
 mod link;
 mod pace;
 mod pair;
+#[cfg(test)]
+mod pause_test;
 mod receive;
 mod send;
 mod version;

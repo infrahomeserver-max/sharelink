@@ -123,4 +123,6 @@ Small decisions made without asking, one line each.
 - 2026-12-31: The update test in CI uses its own builds with a test server in them, as nothing can tap in a desktop app there. Those builds start the update by themselves, and the check that every release build has to pass refuses them. The test never runs for a tag.
 - 2026-12-31: The gateway of a hotspot is asked only by computers, for at most three networks, at the same time as a typed address. It is not remembered unless a connection there worked.
 - 2026-12-31: Android may close the app when the permission to install apps is given. The explanation says so, and the user taps "Update" again.
+- 2027-01-01 (owner): A pause by the receiver is a message of its own, `Paused`, which the sender confirms by closing. Only for senders that list the feature `paused`.
+- 2027-01-01: The receiver waits at most 2 seconds for that, then closes as before, so that a pause never hangs on a dead connection. Pausing by the sender stays as it is, since nothing starts again by itself there.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

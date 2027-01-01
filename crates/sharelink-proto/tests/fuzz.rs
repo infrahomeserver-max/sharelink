@@ -94,6 +94,10 @@ fn samples() -> Vec<Vec<u8>> {
         Body::Continue(Continue {
             transfer_id: vec![7; 16],
         }),
+        Body::Paused(Kept {
+            file_index: 3,
+            bytes: 1 << 40,
+        }),
     ];
     let value = || PairValue {
         name: "phone".into(),

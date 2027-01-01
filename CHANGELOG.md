@@ -4,6 +4,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+- When the receiving device pauses, the sending one now says "Paused" on weak Wi-Fi too. In rare cases it said "Waiting" and started again by itself. Both devices need this version for that. Not tried on real devices yet.
+
 ## 0.2.0 (2026-12-31)
 
 - Settings is the same page on every system, in clearer groups. On Android too, each change now counts at once, without "Save".

@@ -12,7 +12,6 @@ use sharelink_proto::{
     Body, ChunkHeader, ChunkRange, FileEnd, FileEntry, Kept, ManifestPart, Offer, decode_kept,
 };
 use sharelink_transfer::{Hash, Layout};
-use std::convert::Infallible;
 use std::fmt::Display;
 use std::fs::{File, Metadata};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
@@ -23,8 +22,8 @@ use std::time::{Duration, UNIX_EPOCH};
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::{JoinSet, spawn_blocking};
 
-/// How long a pause may take until the receiver has confirmed everything.
-const PAUSE_LIMIT: Duration = Duration::from_secs(2);
+/// How long a pause may take until the other device has confirmed it.
+pub(crate) const PAUSE_LIMIT: Duration = Duration::from_secs(2);
 /// Keeps each manifest message well under the size limit.
 const ENTRIES_PER_PART: usize = 200;
 
@@ -280,7 +279,9 @@ async fn send_inner(
     // In the same task, so that nothing is reported once this has ended.
     tokio::select! {
         result = sending => result,
-        never = read_answers(control.rx, files, on_progress, answers, tell_stored) => match never {},
+        () = read_answers(conn, control.rx, files, on_progress, answers, tell_stored) => {
+            Err(Error::Paused)
+        }
         () = too_long => Err(Error::Paused),
     }
 }
@@ -352,14 +353,16 @@ impl Receiver {
 }
 
 /// Reads what the receiver says, also while chunks are sent. Reports how much
-/// it has stored, and passes everything else on.
+/// it has stored, and passes everything else on. Ends only if the receiver has
+/// paused, and has confirmed that by then.
 async fn read_answers(
+    conn: &Connection,
     mut rx: RecvStream,
     files: &[SourceFile],
     on_progress: &OnProgress,
     answers: mpsc::Sender<Result<Body>>,
     stored: watch::Sender<(u32, u64)>,
-) -> Infallible {
+) {
     loop {
         let answer = match read(&mut rx).await {
             Ok(Body::Kept(kept)) => match report_kept(on_progress, files, &kept) {
@@ -369,6 +372,13 @@ async fn read_answers(
                 }
                 Err(e) => Err(e),
             },
+            Ok(Body::Paused(kept)) => {
+                // A number for a file that does not exist changes nothing.
+                let _ = report_kept(on_progress, files, &kept);
+                // Here, since chunks that are dropped first would look like a
+                // lost connection.
+                return crate::pause(conn);
+            }
             answer => answer,
         };
         let failed = answer.is_err();
@@ -377,7 +387,7 @@ async fn read_answers(
         }
     }
     // Whoever reads the answers decides what an error means.
-    std::future::pending().await
+    std::future::pending::<()>().await;
 }
 
 fn report_kept(on_progress: &OnProgress, files: &[SourceFile], kept: &Kept) -> Result<()> {

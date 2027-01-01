@@ -2,7 +2,7 @@
 
 use crate::control::{Control, write};
 use crate::limit::{Meter, Metered, Wait};
-use crate::send::kept;
+use crate::send::{PAUSE_LIMIT, kept};
 use crate::{
     About, CLOSE_CANCELLED, CLOSE_FAILED, CLOSE_PAUSED, CLOSE_REPLACED, Connection, EndpointId,
     Error, IN_FLIGHT, Node, OnProgress, Progress, Result, closed_with,
@@ -324,6 +324,7 @@ where
         on_progress: &on_progress,
         pause,
         tell: features.kept,
+        confirms: features.paused,
     };
     let received = receive_files(&run, &mut control, root, files, &mut saver).await;
     // After a lost connection too, so that these files are not sent again.
@@ -348,6 +349,8 @@ struct Run<'a> {
     /// Whether the sender understands `Kept`. Versions up to 0.1.5 end the
     /// transfer when they get it.
     tell: bool,
+    /// Whether the sender understands `Paused`. Versions up to 0.2.0 do not.
+    confirms: bool,
 }
 
 impl Run<'_> {
@@ -359,15 +362,29 @@ impl Run<'_> {
         });
     }
 
-    /// Saves the state, and closes the connection with the number of bytes that
-    /// are stored now.
-    async fn stop(&self, part: PartialFile, meta: &FileMeta) -> Error {
+    /// Saves the state, and tells the sender that this is a pause, with the
+    /// number of bytes that are stored now.
+    ///
+    /// Closing sends a single packet. If that is lost, the sender takes the
+    /// pause for a lost connection and starts again. So a message goes first,
+    /// which is repeated until it arrives, and the sender closes.
+    async fn stop(&self, control: &mut SendStream, part: PartialFile, meta: &FileMeta) -> Error {
         let stored = Kept {
             file_index: meta.file_index,
             bytes: kept(meta.layout, part.missing()),
         };
         self.report(meta, stored.bytes);
         let error = suspend(part, Error::Paused).await;
+        if self.confirms {
+            let confirmed = async {
+                if write(control, Body::Paused(stored.clone())).await.is_ok() {
+                    self.conn.closed().await;
+                }
+            };
+            // Without an answer, closing is all that is left.
+            let _ = timeout(PAUSE_LIMIT, confirmed).await;
+        }
+        // Has no effect if the sender has closed it.
         let code = CLOSE_PAUSED as u32;
         self.conn.close(code.into(), &encode_kept(&stored));
         error
@@ -522,12 +539,14 @@ async fn receive_file(
         part = stored;
         let good = match outcome {
             Ok(good) => good,
-            Err(Error::Paused) => return Err(run.stop(part, &meta).await),
+            Err(Error::Paused) => return Err(run.stop(&mut control.tx, part, &meta).await),
             Err(e) => return Err(suspend(part, e).await),
         };
         let end = tokio::select! {
             end = control.next() => end,
-            () = run.pause.notified() => return Err(run.stop(part, &meta).await),
+            () = run.pause.notified() => {
+                return Err(run.stop(&mut control.tx, part, &meta).await);
+            }
         };
         let hash = match end {
             Ok(Body::FileEnd(end)) if end.file_index == meta.file_index => end.hash,
