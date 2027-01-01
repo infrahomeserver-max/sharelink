@@ -4,6 +4,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+## 0.2.1 (2027-01-01)
+
 - A new look: glass cards with a soft glow behind them and an ice-blue accent, in dark and in light. Everything is where it was. "Reduce animations" turns off its movements too. Not tried on real devices yet.
 - Sharelink starts in dark, also on a light system. Settings still has System, Light and Dark. If an earlier version has saved your settings, which it always did on Android, your theme stays as it was.
 - When the receiving device pauses, the sending one now says "Paused" on weak Wi-Fi too. In rare cases it said "Waiting" and started again by itself. Both devices need this version for that. Not tried on real devices yet.
