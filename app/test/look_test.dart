@@ -35,7 +35,6 @@ void main() {
       final page = colors.surface;
       final card = theme.cardTheme.color!;
       final dialog = theme.dialogTheme.backgroundColor!;
-      final online = onlineColor(colors);
       final sheet = colors.surfaceContainerLow;
 
       // Text needs 4.5 (level AA).
@@ -51,8 +50,6 @@ void main() {
           ('accent on a $where', colors.primary, back),
           ('error on a $where', colors.error, back),
         ],
-        ('online on a card', online, card),
-        ('online on a sheet', online, sheet),
         ('primary button', colors.onPrimary, colors.primary),
         ('primary icon', colors.onPrimaryContainer, colors.primaryContainer),
         (
@@ -75,6 +72,7 @@ void main() {
 
       // Shapes that mean something need 3.
       for (final (name, front, back) in [
+        ('online dot', onlineColor(colors), colors.surfaceContainer),
         ('offline dot', colors.outline, colors.surfaceContainer),
         for (final (where, back) in [('page', page), ('card', card)]) ...[
           ('outlined button on a $where', colors.outline, back),
@@ -355,7 +353,24 @@ void main() {
       event(EventKind.reachable, items: ['id1'], links: [link(Medium.wifi)]),
     );
     expect(dot().color, onlineColor(colors));
-    expect(find.text('Nearby'), findsOneWidget);
+    // Green text would look like a button.
+    TextStyle style(String status) {
+      final text = tester.widget<Text>(find.text(status));
+      return (text.textSpan! as TextSpan).children!.last.style!;
+    }
+
+    expect(style('Nearby').color, colors.onSurface);
+    await emit(
+      tester,
+      engine,
+      event(EventKind.started, number: 1, peer: 'Phone', items: ['id1']),
+    );
+    await emit(
+      tester,
+      engine,
+      event(EventKind.link, number: 1, links: [link(Medium.wifi)]),
+    );
+    expect(style('Connected').color, colors.onSurface);
   });
 
   testWidgets('empty lists say what to do next', (tester) async {

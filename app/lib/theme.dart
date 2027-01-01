@@ -278,7 +278,7 @@ ThemeData appTheme(Brightness brightness, {bool moving = true}) {
   );
 }
 
-/// The color of a device that is there, for its dot and its status.
+/// The color of the dot of a device that is there. Its status is plain text.
 Color onlineColor(ColorScheme colors) =>
     colors.brightness == Brightness.dark ? _onlineDark : _onlineLight;
 

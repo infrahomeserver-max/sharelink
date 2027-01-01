@@ -572,8 +572,9 @@ class _DeviceTile extends StatelessWidget {
           if (system != null) TextSpan(text: '$system · '),
           TextSpan(
             text: status,
+            // Only the dot is green, since green text looks like a button.
             style: online
-                ? TextStyle(color: onlineColor(colors), fontWeight: strong)
+                ? TextStyle(color: colors.onSurface, fontWeight: strong)
                 : null,
           ),
         ],
