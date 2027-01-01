@@ -304,7 +304,9 @@ class HomeScreen extends StatelessWidget {
         ),
       ],
     );
-    return tabs ? Tabs(count: 3, child: body) : body;
+    // Around the panes too, so that the same tab is open after a phone was held
+    // sideways.
+    return _isNew ? body : Tabs(count: 3, child: body);
   }
 
   @override

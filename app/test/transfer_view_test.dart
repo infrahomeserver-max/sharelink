@@ -291,6 +291,23 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('the same tab is open after a phone was held sideways', (
+    tester,
+  ) async {
+    final engine = await _open(tester, const Size(411, 860));
+    await _start(tester, engine, 1, 'a.jpg');
+    await openTab(tester, 'Transfers');
+    for (final (size, tabs) in [
+      (const Size(860, 411), findsNothing),
+      (const Size(411, 860), findsNWidgets(3)),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(find.byType(Tab), tabs);
+      expect(find.text('a.jpg'), findsOneWidget, reason: '$size');
+    }
+  });
+
   // scripts/android-smoke.sh finds the tab in this way too.
   testWidgets('a screen reader gets to a paused transfer through its tab', (
     tester,
