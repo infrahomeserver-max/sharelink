@@ -115,8 +115,13 @@ void main() {
     test('the ${brightness.name} look has one accent', () {
       final theme = appTheme(brightness);
       final colors = theme.colorScheme;
-      final hue = HSLColor.fromColor(colors.primary).hue;
-      expect(hue, inInclusiveRange(195, 220));
+      // The green of the icon, chosen by the owner.
+      final (accent, text) = switch (brightness) {
+        Brightness.dark => (const Color(0xFF2FB274), colors.surface),
+        Brightness.light => (const Color(0xFF137346), Colors.white),
+      };
+      expect(colors.primary, accent);
+      expect(colors.onPrimary, text);
       for (final (name, color) in [
         ('page', colors.surface),
         ('card', theme.cardTheme.color!),

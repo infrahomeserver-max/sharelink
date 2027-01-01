@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 /// The whole look of the app, the same on every system: flat, solid surfaces
-/// with thin borders, and one calm accent for the main button, progress and
-/// what is selected. No gradients, glow or blur, and a shadow only below
+/// with thin borders, and one accent, the green of the icon, for the main
+/// button, progress and what is selected. No gradients, glow or blur, and a shadow only below
 /// dialogs. Colors, sizes, weights and animation times are only here.
 /// `test/look_test.dart` fails if text would be hard to read, or if a screen
 /// has numbers of its own.
@@ -33,8 +33,8 @@ const _text = TextTheme(
   labelLarge: TextStyle(fontSize: 14, letterSpacing: 0, fontWeight: strong),
 );
 
-/// Fixed in both modes, so that it never looks like the accent. Only for a
-/// device that is there.
+/// Only for the small dot of a device that is there. The accent is green too,
+/// so nothing else may have these, least of all text.
 const _onlineLight = Color(0xFF0B7A3B);
 const _onlineDark = Color(0xFF58C48A);
 
@@ -378,14 +378,14 @@ class _AtOnce extends PageTransitionsBuilder {
 
 /// Whatever is not named below is grey, except for errors.
 ColorScheme _greys(Brightness brightness) => ColorScheme.fromSeed(
-  seedColor: const Color(0xFF7DB8DC),
+  seedColor: const Color(0xFF2FB274),
   brightness: brightness,
   dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
 ).copyWith(surfaceTint: Colors.transparent);
 
 /// Near white, with the same greys turned around and a deeper accent.
 final _light = _greys(Brightness.light).copyWith(
-  primary: const Color(0xFF1B6694),
+  primary: const Color(0xFF137346),
   onPrimary: Colors.white,
   primaryContainer: const Color(0xFFE6E6E9),
   onPrimaryContainer: const Color(0xFF111113),
@@ -407,8 +407,8 @@ final _light = _greys(Brightness.light).copyWith(
 
 /// Near black, with cool greys.
 final _dark = _greys(Brightness.dark).copyWith(
-  primary: const Color(0xFF7DB8DC),
-  onPrimary: const Color(0xFF07131B),
+  primary: const Color(0xFF2FB274),
+  onPrimary: const Color(0xFF0A0A0B),
   primaryContainer: const Color(0xFF232327),
   onPrimaryContainer: const Color(0xFFF2F2F3),
   secondaryContainer: const Color(0xFF232327),
