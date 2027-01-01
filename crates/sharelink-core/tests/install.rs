@@ -9,7 +9,8 @@
 use sharelink_core::{Limits, Place, install_for_test, run_tool};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -37,6 +38,21 @@ const LIMITS: Limits = Limits {
     rename: Duration::from_secs(5),
     start: Duration::from_secs(8),
 };
+
+/// The tests run at the same time. A program that is started has the open files
+/// of all of them for a moment, and Linux runs no program that is still open for
+/// writing ("Text file busy"). So nothing starts while a program is copied.
+static COPY_OR_START: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    // It guards no data, so a test that failed meanwhile does no harm.
+    COPY_OR_START.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn start(command: &mut Command) -> Child {
+    let _alone = alone();
+    command.spawn().unwrap()
+}
 
 /// The folder of the app that runs, if this copy is one.
 fn own_root() -> Option<PathBuf> {
@@ -118,7 +134,10 @@ impl Folder {
         let root = self.0.join(parent).join(TOP);
         fs::create_dir_all(root.join(PROGRAM).parent().unwrap()).unwrap();
         fs::create_dir_all(root.join(DATA)).unwrap();
-        fs::copy(std::env::current_exe().unwrap(), root.join(PROGRAM)).unwrap();
+        {
+            let _alone = alone();
+            fs::copy(std::env::current_exe().unwrap(), root.join(PROGRAM)).unwrap();
+        }
         fs::write(root.join(DATA).join("acts"), format!("{version} {word}")).unwrap();
         if MAC {
             let plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
@@ -151,7 +170,8 @@ impl Folder {
             command.arg("-czf").arg(archive).arg(TOP);
             command
         };
-        assert!(command.current_dir(from).status().unwrap().success());
+        let mut packing = start(command.current_dir(from));
+        assert!(packing.wait().unwrap().success());
     }
 
     fn log(&self) -> String {
@@ -160,11 +180,8 @@ impl Folder {
 
     /// Starts the installed app, and waits until the log has this line.
     fn run_until(&self, root: &Path, line: &str) {
-        let mut child = Command::new(root.join(PROGRAM))
-            .stdin(Stdio::null())
-            .current_dir(&self.0)
-            .spawn()
-            .unwrap();
+        let mut command = Command::new(root.join(PROGRAM));
+        let mut child = start(command.stdin(Stdio::null()).current_dir(&self.0));
         child.wait().unwrap();
         self.wait_for(line);
     }
@@ -251,14 +268,14 @@ fn a_swap_that_fails() {
         fs::create_dir_all(work.join("new")).unwrap();
         fs::rename(folder.0.join("new").join(TOP), work.join("new").join(TOP)).unwrap();
         let helper = folder.app("helper", "9.0.1", "helps");
-        Command::new(helper.join(PROGRAM))
-            .arg("--sharelink-finish-update")
-            .args([root.as_os_str(), "9.0.1".as_ref()])
-            .current_dir(&folder.0)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap()
+        start(
+            Command::new(helper.join(PROGRAM))
+                .arg("--sharelink-finish-update")
+                .args([root.as_os_str(), "9.0.1".as_ref()])
+                .current_dir(&folder.0)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped()),
+        )
     };
     let mut first = String::new();
     let mut out = std::io::BufReader::new(helper.stdout.take().unwrap());
@@ -285,13 +302,13 @@ fn an_app_that_does_not_close() {
     let new = folder.app("new", "9.0.1", "works");
     fs::rename(new, work.join("new").join(TOP)).unwrap();
     let helper = folder.app("helper", "9.0.1", "impatient");
-    let mut helper = Command::new(helper.join(PROGRAM))
-        .arg("--sharelink-finish-update")
-        .args([root.as_os_str(), "9.0.1".as_ref()])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut helper = start(
+        Command::new(helper.join(PROGRAM))
+            .arg("--sharelink-finish-update")
+            .args([root.as_os_str(), "9.0.1".as_ref()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null()),
+    );
     let open = helper.stdin.take();
     assert!(!helper.wait().unwrap().success());
     drop(open);
@@ -304,7 +321,12 @@ fn wrong_downloads_change_nothing() {
     let folder = Folder::new("wrong");
     let root = folder.app("", "9.0.0", "works");
     let refused = |why: &str| {
-        let error = install_for_test(&root, &folder.0.join("download"), "9.0.1").unwrap_err();
+        // Starts and copies programs by itself.
+        let result = {
+            let _alone = alone();
+            install_for_test(&root, &folder.0.join("download"), "9.0.1")
+        };
+        let error = result.unwrap_err();
         assert!(error.contains(why), "{error}");
         assert!(!folder.0.join(".sharelink-update").exists());
         assert_eq!(acts(&root).0, "9.0.0");
@@ -351,8 +373,8 @@ fn a_folder_with_other_files_is_left_alone() {
     let run = |arguments: &[&str]| {
         let program = root.join(PROGRAM);
         let mut command = Command::new(program);
-        command.args(arguments).stdin(Stdio::null());
-        command.status().unwrap().code()
+        let mut child = start(command.args(arguments).stdin(Stdio::null()));
+        child.wait().unwrap().code()
     };
     let path = root.to_str().unwrap();
     assert_eq!(run(&["--sharelink-finish-update"]), Some(2));
