@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 
 /// Shown while the app takes long to start. The start goes on meanwhile, and
 /// this goes away if it succeeds.
@@ -14,17 +15,17 @@ class SlowStart extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(Gap.huge),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
+        constraints: const BoxConstraints(maxWidth: Sizes.problem),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          spacing: 16,
+          spacing: Gap.large,
           children: [
             // Does not move: the system's screen reader waits for a still one.
             Icon(
               Icons.hourglass_empty,
-              size: 48,
+              size: Sizes.bigIcon,
               color: theme.colorScheme.primary,
             ),
             Text(
@@ -99,16 +100,16 @@ class StartProblem extends StatelessWidget {
       _ => ('$error', false),
     };
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(Gap.huge),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
+        constraints: const BoxConstraints(maxWidth: Sizes.problem),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          spacing: 16,
+          spacing: Gap.large,
           children: [
             Icon(
               keyUnreadable ? Icons.key_off_outlined : Icons.error_outline,
-              size: 48,
+              size: Sizes.bigIcon,
               color: theme.colorScheme.error,
             ),
             Text(
@@ -132,8 +133,8 @@ class StartProblem extends StatelessWidget {
             ),
             Wrap(
               alignment: WrapAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
+              spacing: Gap.small,
+              runSpacing: Gap.small,
               children: [
                 FilledButton(
                   onPressed: onRetry,

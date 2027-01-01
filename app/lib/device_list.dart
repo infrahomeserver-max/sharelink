@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 
 /// Devices nearby come first, by name. Then the others: the one seen last comes
 /// first, and those never seen are at the end, by name.
@@ -193,7 +194,7 @@ class _Glide extends StatefulWidget {
 class _GlideState extends State<_Glide> with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 250),
+    duration: Motion.move,
     value: 1,
   );
   late final _way = CurvedAnimation(

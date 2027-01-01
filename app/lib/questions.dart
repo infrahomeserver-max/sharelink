@@ -4,6 +4,7 @@ import 'app_state.dart';
 import 'device_info.dart';
 import 'notifications.dart';
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 
 /// Shows the oldest open question above every screen. It goes away by itself
 /// when the other device does.
@@ -31,8 +32,7 @@ class QuestionLayer extends StatelessWidget {
               excluding: asking,
               child: ExcludeSemantics(excluding: asking, child: child),
             ),
-            if (asking)
-              const ModalBarrier(dismissible: false, color: Colors.black54),
+            if (asking) const ModalBarrier(dismissible: false, color: barrier),
             if (question != null)
               _Question(
                 key: ValueKey(question.number),
@@ -141,7 +141,7 @@ class _Question extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('${formatBytes(question.bytes.toInt())} in total'),
-          const SizedBox(height: 12),
+          const SizedBox(height: Gap.medium),
           for (final name in question.items) Text(name),
           if (more > 0) Text('and $more more'),
         ],
@@ -154,7 +154,7 @@ class _Question extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(question.text, style: Theme.of(context).textTheme.displayMedium),
-          const SizedBox(height: 12),
+          const SizedBox(height: Gap.medium),
           Text(
             'Compare it with the screen of "${question.peer}". If it is '
             'different, someone may be trying to get in between.',

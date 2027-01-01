@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'diagnostics_screen.dart';
+import 'theme.dart';
 
 /// Opens [HelpScreen].
 class HelpButton extends StatelessWidget {
@@ -13,7 +14,7 @@ class HelpButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextButton.icon(
-    icon: const Icon(Icons.help_outline, size: 18),
+    icon: const Icon(Icons.help_outline, size: Sizes.smallIcon),
     label: const Text("Can't see your device?"),
     onPressed: () => unawaited(
       Navigator.of(
@@ -86,22 +87,22 @@ class HelpScreen extends StatelessWidget {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
+            constraints: const BoxConstraints(maxWidth: Sizes.text),
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(Gap.large),
               children: [
                 for (final (icon, title, text) in _steps)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 20),
+                    padding: const EdgeInsets.only(bottom: Gap.wide),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 16,
+                      spacing: Gap.large,
                       children: [
                         Icon(icon, color: theme.colorScheme.primary),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
-                            spacing: 4,
+                            spacing: Gap.tiny,
                             children: [
                               Text(title, style: theme.textTheme.titleMedium),
                               Text(text),

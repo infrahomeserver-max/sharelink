@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 
 /// A grey picture, with one byte for each pixel.
 class CameraPicture {
@@ -160,7 +161,7 @@ class _ScanScreenState extends State<ScanScreen> {
               child: Center(
                 child: error != null
                     ? Padding(
-                        padding: const EdgeInsets.all(24),
+                        padding: const EdgeInsets.all(Gap.huge),
                         child: Text(
                           error,
                           textAlign: TextAlign.center,
@@ -180,7 +181,7 @@ class _ScanScreenState extends State<ScanScreen> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(Gap.large),
               child: Text(
                 _otherCode
                     ? 'This is not a pairing code of Sharelink. Choose "Pair '

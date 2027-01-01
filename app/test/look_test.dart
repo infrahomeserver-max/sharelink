@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/device_info.dart';
+import 'package:sharelink_app/history_screen.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/theme.dart';
 
@@ -27,8 +30,13 @@ void main() {
     test('the ${brightness.name} colors have enough contrast', () {
       final theme = appTheme(brightness);
       final colors = theme.colorScheme;
-      final card = theme.cardTheme.color!;
-      final page = theme.scaffoldBackgroundColor;
+      // A card lets the glow behind it through, so text on it can have any of
+      // these backgrounds.
+      final pages = backdropColors(brightness);
+      final cards = [
+        for (final page in pages)
+          Color.alphaBlend(theme.cardTheme.color!, page),
+      ];
       final dialog = theme.dialogTheme.backgroundColor!;
       final online = onlineColor(colors);
       final sheet = colors.surfaceContainerLow;
@@ -36,8 +44,8 @@ void main() {
       // Text needs 4.5 (level AA).
       for (final (name, front, back) in [
         for (final (where, back) in [
-          ('page', page),
-          ('card', card),
+          for (final page in pages) ('page', page),
+          for (final card in cards) ('card', card),
           ('dialog', dialog),
           ('sheet', sheet),
         ]) ...[
@@ -46,7 +54,7 @@ void main() {
           ('accent on a $where', colors.primary, back),
           ('error on a $where', colors.error, back),
         ],
-        ('online on a card', online, card),
+        for (final card in cards) ('online on a card', online, card),
         ('online on a sheet', online, sheet),
         ('primary button', colors.onPrimary, colors.primary),
         ('primary icon', colors.onPrimaryContainer, colors.primaryContainer),
@@ -70,10 +78,15 @@ void main() {
 
       // Shapes that mean something need 3.
       for (final (name, front, back) in [
-        ('offline dot', colors.outline, card),
-        ('outlined button', colors.outline, page),
-        ('primary button', colors.primary, page),
-        ('primary button', colors.primary, card),
+        ('offline dot', colors.outline, colors.surfaceContainer),
+        for (final page in pages) ...[
+          ('outlined button', colors.outline, page),
+          ('primary button', colors.primary, page),
+        ],
+        for (final card in cards) ...[
+          ('outlined button', colors.outline, card),
+          ('primary button', colors.primary, card),
+        ],
         ('progress', colors.primary, colors.surfaceContainerHighest),
         ('end of progress', colors.tertiary, colors.surfaceContainerHighest),
       ]) {
@@ -81,17 +94,20 @@ void main() {
       }
 
       // Not a rule of WCAG, but a card must not melt into the page.
-      expect(_contrast(card, page), greaterThanOrEqualTo(1.15));
+      for (final (i, card) in cards.indexed) {
+        expect(_contrast(card, pages[i]), greaterThanOrEqualTo(1.15));
+      }
     });
 
-    test('the ${brightness.name} surfaces are grey', () {
+    test('the ${brightness.name} look has one accent', () {
       final theme = appTheme(brightness);
       final colors = theme.colorScheme;
       for (final (name, color) in [
-        ('page', theme.scaffoldBackgroundColor),
-        ('app bar', theme.appBarTheme.backgroundColor!),
+        for (final page in backdropColors(brightness)) ('page', page),
         ('card', theme.cardTheme.color!),
-        ('shadow', theme.cardTheme.shadowColor!),
+        ('accent', colors.primary),
+        ('end of progress', colors.tertiary),
+        ('primary icon', colors.primaryContainer),
         ('dialog', theme.dialogTheme.backgroundColor!),
         ('sheet', colors.surfaceContainerLow),
         ('highest', colors.surfaceContainerHighest),
@@ -104,12 +120,73 @@ void main() {
         ('outline', colors.outline),
       ]) {
         final parts = [color.r, color.g, color.b]..sort();
-        // Differences this small look like grey.
-        expect(parts.last - parts.first, lessThan(0.04), reason: name);
+        // Differences this small look like grey, which has no hue.
+        if (parts.last - parts.first < 0.04) continue;
+        final hue = HSLColor.fromColor(color).hue;
+        expect(hue, inInclusiveRange(195, 220), reason: name);
       }
       expect(colors.surfaceTint.a, 0);
     });
   }
+
+  test('only the theme has colors, sizes and times of its own', () {
+    final own = RegExp(
+      r'Color\(0x|Colors\.|FontWeight\.|fontFamily|fontSize'
+      r'|duration: (const )?Duration'
+      r'|(spacing|Spacing|[sS]ize|radius|dimension|strokeWidth|[a-z]+Width'
+      r'|[a-z]+Height|[( ]width|[( ]height|elevation): [1-9]'
+      r'|(all|circular)\([1-9]'
+      r'|EdgeInsets\.[a-zA-Z]+\([^)]*[1-9]',
+    );
+    final files = Directory('lib').listSync().whereType<File>().toList();
+    expect(files.length, greaterThan(20));
+    for (final file in files) {
+      if (file.path.endsWith('theme.dart')) continue;
+      for (final (i, line) in file.readAsLinesSync().indexed) {
+        expect(
+          own.hasMatch(line),
+          false,
+          reason: '${file.path}:${i + 1} $line',
+        );
+      }
+    }
+  });
+
+  testWidgets('without animations, the next screen is there at once', (
+    tester,
+  ) async {
+    for (final (reduce, moves) in [(false, true), (true, false)]) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduce);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await open(tester);
+      final context = tester.element(find.text('Phone'));
+      final time = Motion.of(context, Motion.change);
+      expect(time > Duration.zero, moves);
+      final builders = Theme.of(context).pageTransitionsTheme.builders;
+      await tester.tap(find.byTooltip('History'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      final transition = find.ancestor(
+        of: find.byType(HistoryScreen),
+        matching: find.byWidgetPredicate(
+          (w) => w is FadeTransition || w is ScaleTransition,
+        ),
+      );
+      expect(transition, moves ? findsWidgets : findsNothing);
+      for (final builder in builders.values) {
+        expect(
+          builder.transitionDuration,
+          lessThanOrEqualTo(const Duration(milliseconds: 300)),
+        );
+      }
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+  });
 
   testWidgets('the theme follows the system until one is chosen', (
     tester,

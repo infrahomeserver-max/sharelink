@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_state.dart';
 import 'diagnostics_screen.dart';
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 
 /// The rows of the settings page. Each only shows a value and tells about a
 /// change. The page saves it.
@@ -58,7 +59,7 @@ class FolderSetting extends StatelessWidget {
           Text('Downloads/Sharelink', style: large)
         else ...[
           Text(folder, style: large),
-          const SizedBox(height: 8),
+          const SizedBox(height: Gap.small),
           OutlinedButton(
             onPressed: onChoose,
             child: const Text('Choose another folder'),
@@ -87,15 +88,15 @@ class ThemeSetting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
+    padding: const EdgeInsets.symmetric(vertical: Gap.small),
     // The choices move below the title if there is no room next to it.
     child: SizedBox(
       width: double.infinity,
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 16,
-        runSpacing: 8,
+        spacing: Gap.large,
+        runSpacing: Gap.small,
         children: [
           Text('Theme', style: Theme.of(context).textTheme.bodyLarge),
           Semantics(
@@ -103,8 +104,8 @@ class ThemeSetting extends StatelessWidget {
             explicitChildNodes: true,
             // Chips instead of one bar, since they wrap with large text.
             child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: Gap.small,
+              runSpacing: Gap.small,
               children: [
                 for (final choice in Appearance.values)
                   ChoiceChip(

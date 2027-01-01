@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 
 String? _mediumName(Medium medium) => switch (medium) {
   Medium.wifi => 'Wi-Fi',
@@ -108,10 +109,10 @@ Future<void> showConnectionInfo(BuildContext context) =>
       isScrollControlled: true,
       builder: (context) => const SafeArea(
         child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(24, 0, 24, 24),
+          padding: EdgeInsets.fromLTRB(Gap.huge, 0, Gap.huge, Gap.huge),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 16,
+            spacing: Gap.large,
             children: [
               _Explained(
                 'Nearby, with a green dot',

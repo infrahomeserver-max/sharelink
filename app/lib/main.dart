@@ -239,9 +239,8 @@ class SharelinkApp extends StatelessWidget {
         final reduce =
             state.reduceAnimations.value ||
             MediaQuery.disableAnimationsOf(context);
-        ThemeData theme(Brightness brightness) => reduce
-            ? appTheme(brightness).copyWith(pageTransitionsTheme: _still)
-            : appTheme(brightness);
+        ThemeData theme(Brightness brightness) =>
+            appTheme(brightness, moving: !reduce);
         return MaterialApp(
           title: 'Sharelink',
           // It covers a button.
@@ -267,22 +266,4 @@ class SharelinkApp extends StatelessWidget {
       ),
     );
   }
-}
-
-final _still = PageTransitionsTheme(
-  builders: {for (final p in TargetPlatform.values) p: const _NoTransition()},
-);
-
-/// Shows the next screen at once.
-class _NoTransition extends PageTransitionsBuilder {
-  const _NoTransition();
-
-  @override
-  Widget buildTransitions<T>(
-    PageRoute<T> route,
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) => child;
 }

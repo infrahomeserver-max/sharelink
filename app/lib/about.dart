@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'theme.dart';
 
 /// What to put in a bug report. Contains nothing about the user.
 String versionInfo(AppState state) =>
@@ -31,11 +32,11 @@ class _AboutState extends State<About> {
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 4,
+    spacing: Gap.tiny,
     children: [
       SelectableText(widget.state.version),
       TextButton.icon(
-        icon: Icon(_copied ? Icons.check : Icons.copy, size: 18),
+        icon: Icon(_copied ? Icons.check : Icons.copy, size: Sizes.smallIcon),
         label: Text(_copied ? 'Copied' : 'Copy version info'),
         onPressed: _copy,
       ),

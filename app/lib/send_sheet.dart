@@ -4,6 +4,7 @@ import 'app_state.dart';
 import 'connection_info.dart';
 import 'device_info.dart';
 import 'home_screen.dart';
+import 'theme.dart';
 
 /// Asks which devices to send to, and then for the files, unless another app
 /// has [shared] them already.
@@ -102,7 +103,12 @@ class _SendSheetState extends State<_SendSheet> {
               .where((d) => _chosen.contains(d.id) && !d.removedUs)
               .toList();
           return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            padding: const EdgeInsets.fromLTRB(
+              Gap.large,
+              0,
+              Gap.large,
+              Gap.large,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -117,7 +123,7 @@ class _SendSheetState extends State<_SendSheet> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                const SizedBox(height: 8),
+                const SizedBox(height: Gap.small),
                 for (final device in state.devices)
                   CheckboxListTile(
                     enabled: !device.removedUs,
@@ -132,7 +138,7 @@ class _SendSheetState extends State<_SendSheet> {
                     title: Text(device.name),
                     subtitle: Text(presence(context, state, device)),
                   ),
-                const SizedBox(height: 12),
+                const SizedBox(height: Gap.medium),
                 FilledButton(
                   onPressed: to.isEmpty
                       ? null

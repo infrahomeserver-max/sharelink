@@ -74,9 +74,6 @@ class HomeScreen extends StatelessWidget {
 
   final AppState state;
 
-  /// From here on, devices and transfers are side by side.
-  static const _wide = 840.0;
-
   void _pair(BuildContext context) {
     Navigator.of(
       context,
@@ -90,15 +87,20 @@ class HomeScreen extends StatelessWidget {
     final devices = _devices(context);
     return LayoutBuilder(
       builder: (context, size) {
-        if (size.maxWidth < _wide) {
+        if (size.maxWidth < Sizes.wideWindow) {
           return PullToRefresh(
             state: state,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              padding: const EdgeInsets.fromLTRB(
+                Gap.large,
+                Gap.small,
+                Gap.large,
+                Gap.huge,
+              ),
               children: [
                 ...devices,
-                const SizedBox(height: 16),
+                const SizedBox(height: Gap.large),
                 ..._transfers(context),
               ],
             ),
@@ -108,19 +110,29 @@ class HomeScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 440,
+              width: Sizes.devices,
               child: PullToRefresh(
                 state: state,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(24, 8, 12, 24),
+                  padding: const EdgeInsets.fromLTRB(
+                    Gap.huge,
+                    Gap.small,
+                    Gap.medium,
+                    Gap.huge,
+                  ),
                   children: devices,
                 ),
               ),
             ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(12, 8, 24, 24),
+                padding: const EdgeInsets.fromLTRB(
+                  Gap.medium,
+                  Gap.small,
+                  Gap.huge,
+                  Gap.huge,
+                ),
                 children: _transfers(context),
               ),
             ),
@@ -159,7 +171,7 @@ class HomeScreen extends StatelessWidget {
     ),
     if (state.devices.length > 1)
       Padding(
-        padding: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.only(top: Gap.tiny),
         child: OutlinedButton.icon(
           icon: const Icon(Icons.group_work_outlined),
           label: const Text('Send to several devices'),
@@ -229,7 +241,7 @@ class HomeScreen extends StatelessWidget {
               );
             },
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: Gap.small),
         ],
       ),
       body: SafeArea(
@@ -255,13 +267,18 @@ class HomeScreen extends StatelessWidget {
               Expanded(
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1200),
+                    constraints: const BoxConstraints(maxWidth: Sizes.page),
                     child: _content(context),
                   ),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                padding: const EdgeInsets.fromLTRB(
+                  Gap.large,
+                  Gap.tiny,
+                  Gap.large,
+                  Gap.small,
+                ),
                 // One line, so that large text leaves room for the devices.
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
@@ -286,14 +303,14 @@ class _Title extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const Row(
-    spacing: 12,
+    spacing: Gap.medium,
     children: [
       // The name next to it says the same.
       ExcludeSemantics(
         child: Image(
           image: AssetImage('assets/icon.png'),
-          width: 36,
-          height: 36,
+          width: Sizes.logo,
+          height: Sizes.logo,
           filterQuality: FilterQuality.medium,
         ),
       ),
@@ -301,7 +318,7 @@ class _Title extends StatelessWidget {
         child: Text(
           'Sharelink',
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontWeight: FontWeight.w600),
+          style: TextStyle(fontWeight: strong),
         ),
       ),
     ],
@@ -317,25 +334,23 @@ class _Welcome extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(Gap.huge),
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        spacing: 16,
+        spacing: Gap.large,
         children: [
           CircleAvatar(
-            radius: 48,
+            radius: Sizes.bigIcon,
             backgroundColor: theme.colorScheme.primaryContainer,
             child: Icon(
               Icons.devices,
-              size: 48,
+              size: Sizes.bigIcon,
               color: theme.colorScheme.onPrimaryContainer,
             ),
           ),
           Text(
             'Pair your first device',
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
+            style: theme.textTheme.headlineSmall?.copyWith(fontWeight: strong),
             textAlign: TextAlign.center,
           ),
           const Text(
@@ -350,11 +365,11 @@ class _Welcome extends StatelessWidget {
           ),
           Row(
             mainAxisSize: MainAxisSize.min,
-            spacing: 8,
+            spacing: Gap.small,
             children: [
               Icon(
                 Icons.lock_outline,
-                size: 18,
+                size: Sizes.smallIcon,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
               Flexible(
@@ -389,14 +404,21 @@ class EmptyHint extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
+      padding: const EdgeInsets.symmetric(
+        vertical: Gap.empty,
+        horizontal: Gap.huge,
+      ),
       child: Column(
-        spacing: 16,
+        spacing: Gap.large,
         children: [
           CircleAvatar(
-            radius: 32,
+            radius: Sizes.hintIcon,
             backgroundColor: colors.primaryContainer,
-            child: Icon(icon, size: 32, color: colors.onPrimaryContainer),
+            child: Icon(
+              icon,
+              size: Sizes.hintIcon,
+              color: colors.onPrimaryContainer,
+            ),
           ),
           Text(
             text,
@@ -427,7 +449,7 @@ class _Heading extends StatelessWidget {
         Text(
           text,
           style: Theme.of(context).textTheme.titleLarge
-              ?.copyWith(fontWeight: FontWeight.w600),
+              ?.copyWith(fontWeight: strong),
         ),
         action,
       ],
@@ -495,10 +517,7 @@ class _DeviceTile extends StatelessWidget {
           TextSpan(
             text: status,
             style: online
-                ? TextStyle(
-                    color: onlineColor(colors),
-                    fontWeight: FontWeight.w600,
-                  )
+                ? TextStyle(color: onlineColor(colors), fontWeight: strong)
                 : null,
           ),
         ],
@@ -510,7 +529,7 @@ class _DeviceTile extends StatelessWidget {
   }
 
   Widget _name(BuildContext context, ThemeData theme, bool online) => Row(
-    spacing: 12,
+    spacing: Gap.medium,
     children: [
       DeviceIcon(system: device.system, reachable: online),
       Expanded(
@@ -521,14 +540,12 @@ class _DeviceTile extends StatelessWidget {
               device.name,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: strong),
             ),
             Tooltip(
               message: 'What does this mean?',
               child: InkWell(
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: BorderRadius.circular(Sizes.smallCorner),
                 onTap: () => showConnectionInfo(context),
                 child: _status(context, theme, online),
               ),
@@ -559,7 +576,7 @@ class _DeviceTile extends StatelessWidget {
           // Not a choice: it tells devices with the same name apart.
           PopupMenuItem(
             enabled: false,
-            height: 32,
+            height: Sizes.menuLabel,
             child: Text(
               shortId(device),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -604,14 +621,19 @@ class _DeviceTile extends StatelessWidget {
     final actions = _actions(context);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        padding: const EdgeInsets.fromLTRB(
+          Gap.large,
+          Gap.medium,
+          Gap.small,
+          Gap.medium,
+        ),
         child: LayoutBuilder(
           builder: (context, size) {
             // Below each other on very narrow screens and with large text.
             final needed = MediaQuery.textScalerOf(context).scale(320);
             if (size.maxWidth >= needed) {
               return Row(
-                spacing: 8,
+                spacing: Gap.small,
                 children: [
                   Expanded(child: name),
                   actions,
@@ -620,7 +642,7 @@ class _DeviceTile extends StatelessWidget {
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
+              spacing: Gap.small,
               children: [name, actions],
             );
           },

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'theme.dart';
 
 /// Phones pull the list down. Computers have a button, since a mouse cannot
 /// pull.
@@ -51,8 +52,8 @@ class _RefreshButtonState extends State<RefreshButton> {
       onPressed: _busy ? null : _refresh,
       icon: _busy
           ? const SizedBox.square(
-              dimension: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              dimension: Sizes.spinner,
+              child: CircularProgressIndicator(strokeWidth: Sizes.spinnerLine),
             )
           : const Icon(Icons.refresh),
     );

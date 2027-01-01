@@ -125,4 +125,10 @@ Small decisions made without asking, one line each.
 - 2026-12-31: Android may close the app when the permission to install apps is given. The explanation says so, and the user taps "Update" again.
 - 2027-01-01 (owner): A pause by the receiver is a message of its own, `Paused`, which the sender confirms by closing. Only for senders that list the feature `paused`.
 - 2027-01-01: The receiver waits at most 2 seconds for that, then closes as before, so that a pause never hangs on a dead connection. Pausing by the sender stays as it is, since nothing starts again by itself there.
+- 2027-01-01 (owner): The look is dark glass with a soft glow, with a light mode to match. It replaces the grey look of 2026-12-28. Three directions to choose from were skipped.
+- 2027-01-01 (owner): Pictures of the app are drawn from its real screens with `scripts/screenshots.sh`, not in an emulator, which cannot run here.
+- 2027-01-01: Cards are see-through over a still background, without live blur, which costs battery and makes old phones slow. Dialogs, sheets and menus are not see-through, so that text stays easy to read.
+- 2027-01-01: The theme still follows the system at first. "Dark as the default" means the look's main version, since a choice of the system should count.
+- 2027-01-01: The accent is the ice blue of the app's icon. Green stays for "nearby" and red for errors, as they have a meaning.
+- 2027-01-01: Screens change in 250 ms. A test refuses colors, sizes and times outside `theme.dart`.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

@@ -7,6 +7,7 @@ import 'app_state.dart';
 import 'lan.dart';
 import 'settings_rows.dart';
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 import 'updates.dart';
 
 Future<void> openSettings(BuildContext context, AppState state) => Navigator.of(
@@ -171,7 +172,7 @@ class _SettingsPageState extends State<SettingsPage> {
               if (_error case final error?)
                 Flexible(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(Gap.large),
                     child: Text(error, style: TextStyle(color: colors.error)),
                   ),
                 ),
@@ -180,13 +181,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: Scrollbar(
                   child: SingleChildScrollView(
                     primary: true,
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(Gap.large),
                     child: Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 640),
+                        constraints: const BoxConstraints(
+                          maxWidth: Sizes.settings,
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 16,
+                          spacing: Gap.large,
                           children: _groups(),
                         ),
                       ),
@@ -216,10 +219,10 @@ class _Group extends StatelessWidget {
     // Otherwise, a screen reader takes the title and the rows for one thing.
     semanticContainer: false,
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(Gap.large),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 8,
+        spacing: Gap.small,
         children: [
           Text(title, style: Theme.of(context).textTheme.titleMedium),
           ...children,

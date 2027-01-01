@@ -45,7 +45,7 @@ class DeviceIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return SizedBox.square(
-      dimension: 48,
+      dimension: Sizes.deviceIcon,
       child: Stack(
         children: [
           _icon(colors),
@@ -54,21 +54,23 @@ class DeviceIcon extends StatelessWidget {
             bottom: 0,
             // Keeps the dot apart from the icon.
             child: Container(
-              width: 19,
-              height: 19,
-              padding: const EdgeInsets.all(3),
+              width: Sizes.dot,
+              height: Sizes.dot,
+              padding: const EdgeInsets.all(Sizes.dotGap),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: CardTheme.of(context).color ?? colors.surfaceContainer,
+                // A card itself lets the icon through.
+                color: colors.surfaceContainer,
               ),
               child: DecoratedBox(
                 key: dot,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: reachable ? onlineColor(colors) : null,
+                  boxShadow: reachable ? glowOf(onlineColor(colors)) : null,
                   border: reachable
                       ? null
-                      : Border.all(color: colors.outline, width: 2.5),
+                      : Border.all(color: colors.outline, width: Sizes.dotRing),
                 ),
               ),
             ),
@@ -80,7 +82,7 @@ class DeviceIcon extends StatelessWidget {
 
   Widget _icon(ColorScheme colors) {
     return CircleAvatar(
-      radius: 22,
+      radius: Sizes.deviceCircle,
       backgroundColor: reachable
           ? colors.primaryContainer
           : colors.surfaceContainerHighest,
@@ -107,7 +109,7 @@ Future<void> showDeviceDetails(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 12,
+        spacing: Gap.medium,
         children: [
           _Detail('System', systemName(device.system) ?? 'Not known yet'),
           _Detail('Sharelink version', device.version ?? 'Not known yet'),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'app_update.dart';
+import 'theme.dart';
 
 /// Only where the app cannot install it, so that the user has to check it.
 const _checkFile = 'Check the SHA256SUMS on the release page.';
@@ -98,7 +99,7 @@ class _Progress extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
-      spacing: 8,
+      spacing: Gap.small,
       children: [
         Text(text),
         if (downloads && total > 0)
@@ -155,7 +156,7 @@ class UpdateBanner extends StatelessWidget {
       icon: Icons.new_releases_outlined,
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 8,
+        spacing: Gap.small,
         children: [
           Text(_isAvailable(state)),
           _Progress(state: state),
@@ -292,15 +293,15 @@ class _UpdateSettingsState extends State<UpdateSettings> {
             (!canInstall || state.update.problem.isNotEmpty);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
+          spacing: Gap.tiny,
           children: [
             Text('Installed: ${state.engine.version()}'),
             if (newer.isNotEmpty) Text(_isAvailable(state)),
             _Progress(state: state),
             if (_result.isNotEmpty) Text(_result),
             Wrap(
-              spacing: 8,
-              runSpacing: 4,
+              spacing: Gap.small,
+              runSpacing: Gap.tiny,
               children: [
                 if (step != null)
                   OutlinedButton(
@@ -314,19 +315,22 @@ class _UpdateSettingsState extends State<UpdateSettings> {
                       child: const Text('Update'),
                     ),
                   TextButton.icon(
-                    icon: const Icon(Icons.refresh, size: 18),
+                    icon: const Icon(Icons.refresh, size: Sizes.smallIcon),
                     label: Text(_busy ? 'Checking…' : 'Check for updates'),
                     onPressed: _busy ? null : _check,
                   ),
                   if (newer.isNotEmpty)
                     TextButton.icon(
-                      icon: const Icon(Icons.open_in_new, size: 18),
+                      icon: const Icon(
+                        Icons.open_in_new,
+                        size: Sizes.smallIcon,
+                      ),
                       label: const Text('Download'),
                       onPressed: _download,
                     ),
                   if (offersCommand)
                     TextButton.icon(
-                      icon: const Icon(Icons.copy, size: 18),
+                      icon: const Icon(Icons.copy, size: Sizes.smallIcon),
                       label: const Text('Copy install command'),
                       onPressed: _copy,
                     ),

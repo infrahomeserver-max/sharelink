@@ -9,6 +9,7 @@ import 'help_screen.dart';
 import 'refresh.dart';
 import 'scan_screen.dart';
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 
 /// Other devices can ask to pair only while this screen is open.
 class PairScreen extends StatefulWidget {
@@ -159,14 +160,14 @@ class _PairScreenState extends State<PairScreen> {
             : 'Use the code or link from the other device',
         style: heading,
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: Gap.small),
       if (camera != null) ...[
         OutlinedButton.icon(
           icon: const Icon(Icons.qr_code_scanner),
           label: const Text('Scan QR'),
           onPressed: _busy ? null : () => _scan(camera),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: Gap.large),
       ],
       TextField(
         controller: _link,
@@ -180,7 +181,7 @@ class _PairScreenState extends State<PairScreen> {
           ),
         ),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: Gap.small),
       Align(
         alignment: Alignment.centerRight,
         child: FilledButton(
@@ -205,7 +206,7 @@ class _PairScreenState extends State<PairScreen> {
           final error = _error ?? widget.state.pairingError;
           return Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
+              constraints: const BoxConstraints(maxWidth: Sizes.text),
               child: PullToRefresh(
                 state: widget.state,
                 // Not a ListView: that one keeps its place when an error is
@@ -213,7 +214,7 @@ class _PairScreenState extends State<PairScreen> {
                 child: SingleChildScrollView(
                   controller: _scroll,
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(Gap.large),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -225,7 +226,9 @@ class _PairScreenState extends State<PairScreen> {
                           if (_busy) const LinearProgressIndicator(),
                           if (error.isNotEmpty)
                             Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: Gap.small,
+                              ),
                               child: Text(
                                 'Pairing did not work: $error',
                                 style: TextStyle(
@@ -243,7 +246,7 @@ class _PairScreenState extends State<PairScreen> {
                             'Or let the other device use this one',
                             style: heading,
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: Gap.small),
                           FutureBuilder(
                             future: _ownInvite,
                             builder: (context, snapshot) {
@@ -252,7 +255,7 @@ class _PairScreenState extends State<PairScreen> {
                                 return Text('${snapshot.error}');
                               }
                               return link == null
-                                  ? const SizedBox(height: 260)
+                                  ? const SizedBox(height: Sizes.qrPlace)
                                   : _OwnLink(link: link);
                             },
                           ),
@@ -278,13 +281,13 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 6),
+      margin: const EdgeInsets.symmetric(vertical: Gap.section),
       // Taps on the list inside are drawn on the card.
       clipBehavior: Clip.antiAlias,
       // Otherwise, a screen reader takes the whole card for the text field or the device in it.
       semanticContainer: false,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(Gap.large),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: children,
@@ -308,9 +311,9 @@ class _OwnLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
-      spacing: 12,
+      spacing: Gap.medium,
       children: [
-        QrView(data: link, size: 240),
+        QrView(data: link, size: Sizes.qr),
         OutlinedButton.icon(
           icon: const Icon(Icons.copy),
           label: const Text('Copy link'),
@@ -354,10 +357,10 @@ class QrPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    canvas.drawRect(Offset.zero & size, Paint()..color = qrPaper);
     final module = size.width / (image.moduleCount + 2 * _margin);
     final dark = Paint()
-      ..color = Colors.black
+      ..color = qrInk
       // Smooth edges would leave thin lines between the modules.
       ..isAntiAlias = false;
     for (var row = 0; row < image.moduleCount; row++) {

@@ -4,6 +4,7 @@ import 'app_state.dart';
 import 'file_kind.dart';
 import 'home_screen.dart';
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 
 /// Transfers that have ended, newest first and grouped by day.
 class HistoryScreen extends StatefulWidget {
@@ -139,9 +140,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: Gap.large),
       child: Row(
-        spacing: 8,
+        spacing: Gap.small,
         children: [
           direction('Received', true),
           direction('Sent', false),
@@ -176,11 +177,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
       return const SingleChildScrollView(child: EmptyHint.transfers());
     }
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 720),
+      constraints: const BoxConstraints(maxWidth: Sizes.history),
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            padding: const EdgeInsets.symmetric(
+              horizontal: Gap.large,
+              vertical: Gap.small,
+            ),
             child: TextField(
               controller: _search,
               onChanged: (_) => _change(() {}),
@@ -188,7 +192,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 hintText: 'Search files and devices',
                 prefixIcon: Icon(Icons.search),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(28)),
+                  borderRadius: BorderRadius.all(
+                    Radius.circular(Sizes.searchCorner),
+                  ),
                 ),
                 isDense: true,
               ),
@@ -200,7 +206,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 ? const Center(child: Text('Nothing found'))
                 // Builds only what is on the screen.
                 : ListView.builder(
-                    padding: const EdgeInsets.only(bottom: 24),
+                    padding: const EdgeInsets.only(bottom: Gap.huge),
                     itemCount: _rows.length,
                     itemBuilder: (_, i) => switch (_rows[i]) {
                       final HistoryItem item => _HistoryRow(
@@ -233,7 +239,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               icon: const Icon(Icons.delete_outline),
               onPressed: _clear,
             ),
-          const SizedBox(width: 8),
+          const SizedBox(width: Gap.small),
         ],
       ),
       body: SafeArea(child: Center(child: _body(context))),
@@ -268,7 +274,7 @@ class _MenuChip<T extends Object> extends StatelessWidget {
 
   /// Names can be long.
   Widget _short(String text) => ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 200),
+    constraints: const BoxConstraints(maxWidth: Sizes.chip),
     child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
   );
 
@@ -289,7 +295,7 @@ class _MenuChip<T extends Object> extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             _short(chosen == null ? label : name(chosen)),
-            const Icon(Icons.arrow_drop_down, size: 18),
+            const Icon(Icons.arrow_drop_down, size: Sizes.smallIcon),
           ],
         ),
         selected: chosen != null,
@@ -315,7 +321,12 @@ class _Day extends StatelessWidget {
         ? 'Yesterday'
         : MaterialLocalizations.of(context).formatFullDate(day);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      padding: const EdgeInsets.fromLTRB(
+        Gap.large,
+        Gap.large,
+        Gap.large,
+        Gap.tiny,
+      ),
       child: Text(
         text,
         style: theme.textTheme.titleSmall?.copyWith(

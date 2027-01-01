@@ -4,6 +4,7 @@ import 'app_state.dart';
 import 'connection_info.dart';
 import 'home_screen.dart';
 import 'progress.dart';
+import 'theme.dart';
 
 /// One transfer, with its progress and what can be done with it.
 class TransferTile extends StatelessWidget {
@@ -53,7 +54,7 @@ class TransferTile extends StatelessWidget {
     ].join(' · ');
   }
 
-  Widget _icon(ColorScheme colors) {
+  Widget _icon(BuildContext context, ColorScheme colors) {
     final (icon, back, front) = switch (transfer.status) {
       TransferStatus.finished => (
         Icons.check,
@@ -86,9 +87,13 @@ class TransferTile extends StatelessWidget {
         colors.onPrimary,
       ),
     };
-    return CircleAvatar(
-      backgroundColor: back,
-      child: Icon(icon, color: front),
+    return AnimatedSwitcher(
+      duration: Motion.of(context, Motion.change),
+      child: CircleAvatar(
+        key: ValueKey(transfer.status),
+        backgroundColor: back,
+        child: Icon(icon, color: front),
+      ),
     );
   }
 
@@ -136,15 +141,20 @@ class TransferTile extends StatelessWidget {
     final running = transfer.status == TransferStatus.running;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        padding: const EdgeInsets.fromLTRB(
+          Gap.large,
+          Gap.medium,
+          Gap.small,
+          Gap.medium,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
+          spacing: Gap.small,
           children: [
             Row(
-              spacing: 12,
+              spacing: Gap.medium,
               children: [
-                _icon(colors),
+                _icon(context, colors),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -169,21 +179,21 @@ class TransferTile extends StatelessWidget {
               ],
             ),
             Padding(
-              padding: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.only(right: Gap.small),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 8,
+                spacing: Gap.small,
                 children: [
                   if (transfer.canCancel) ...[
                     Wrap(
                       alignment: WrapAlignment.spaceBetween,
                       crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
+                      spacing: Gap.medium,
                       children: [
                         Percent(
                           fraction: transfer.fraction,
                           style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
+                            fontWeight: strong,
                             color: running
                                 ? colors.primary
                                 : colors.onSurfaceVariant,
@@ -203,13 +213,13 @@ class TransferTile extends StatelessWidget {
                   if (transfer.status == TransferStatus.saving &&
                       !MediaQuery.disableAnimationsOf(context))
                     LinearProgressIndicator(
-                      minHeight: 8,
-                      borderRadius: BorderRadius.circular(4),
+                      minHeight: Sizes.bar,
+                      borderRadius: BorderRadius.circular(Sizes.smallCorner),
                       semanticsLabel: transfer.label,
                     ),
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,
-                    spacing: 12,
+                    spacing: Gap.medium,
                     children: [
                       Text(
                         _status,
@@ -221,7 +231,9 @@ class TransferTile extends StatelessWidget {
                         Tooltip(
                           message: 'What does this mean?',
                           child: InkWell(
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(
+                              Sizes.smallCorner,
+                            ),
                             onTap: () => showConnectionInfo(context),
                             child: Text(connection, style: quiet),
                           ),

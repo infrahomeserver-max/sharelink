@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'theme.dart';
+
 /// Glides to each new value instead of jumping. Rebuilds at most 30 times a
 /// second, however often new values arrive. Jumps if animations are off.
 class SmoothValue extends StatefulWidget {
@@ -131,13 +133,14 @@ class GradientBar extends StatelessWidget {
         value: fraction,
         closeEnough: 0.0005,
         builder: (_, shown) => CustomPaint(
-          size: const Size(double.infinity, 8),
+          size: const Size(double.infinity, Sizes.bar),
           painter: _BarPainter(
             fraction: shown,
             back: colors.surfaceContainerHighest,
             front: moving
                 ? [colors.primary, colors.tertiary]
                 : [colors.outline, colors.outline],
+            glows: moving,
           ),
         ),
       ),
@@ -150,11 +153,13 @@ class _BarPainter extends CustomPainter {
     required this.fraction,
     required this.back,
     required this.front,
+    required this.glows,
   });
 
   final double fraction;
   final Color back;
   final List<Color> front;
+  final bool glows;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -168,6 +173,12 @@ class _BarPainter extends CustomPainter {
     // Never narrower than its round ends.
     final width = max(size.height, size.width * fraction.clamp(0, 1));
     final filled = Offset.zero & Size(width, size.height);
+    if (glows) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(filled, round),
+        barGlow(front.first),
+      );
+    }
     canvas.drawRRect(
       RRect.fromRectAndRadius(filled, round),
       Paint()..shader = LinearGradient(colors: front).createShader(filled),
@@ -178,6 +189,7 @@ class _BarPainter extends CustomPainter {
   bool shouldRepaint(_BarPainter old) =>
       old.fraction != fraction ||
       old.back != back ||
+      old.glows != glows ||
       old.front.first != front.first ||
       old.front.last != front.last;
 }

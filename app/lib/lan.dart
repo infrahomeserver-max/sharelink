@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 
 /// The option to connect by address, and what to type in on other devices.
 class LanSettings extends StatefulWidget {
@@ -65,7 +66,7 @@ class _LanSettingsState extends State<LanSettings> {
             Expanded(child: SelectableText(address)),
             IconButton(
               tooltip: 'Copy $address',
-              icon: const Icon(Icons.copy, size: 18),
+              icon: const Icon(Icons.copy, size: Sizes.smallIcon),
               onPressed: () => _copy(address),
             ),
           ],
@@ -81,7 +82,7 @@ class _LanSettingsState extends State<LanSettings> {
         final lan = snapshot.data;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
+          spacing: Gap.tiny,
           children: [
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -180,7 +181,7 @@ class _AddressFieldState extends State<AddressField> {
     final colors = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 8,
+      spacing: Gap.small,
       children: [
         TextField(
           controller: _address,

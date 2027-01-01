@@ -7,6 +7,7 @@ import 'about.dart';
 import 'app_state.dart';
 import 'connection_info.dart';
 import 'src/rust/api/engine.dart';
+import 'theme.dart';
 
 /// Shows how this device looks for others, to find out why one is not seen.
 /// Contains no keys, codes or paths. Nothing here is sent or logged.
@@ -142,7 +143,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
           'both, with Sharelink on the screen of the phone. The side that says '
           '"does not hear" is the one to look at.',
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: Gap.tiny),
       ],
       for (final device in state.devices)
         _Line(
@@ -152,7 +153,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
           bad: !device.removedUs && !state.reachable.contains(device.id),
         ),
       const Padding(
-        padding: EdgeInsets.only(top: 16),
+        padding: EdgeInsets.only(top: Gap.large),
         child: Text(
           'Devices announce themselves about every 45 seconds, and are '
           'forgotten 2 minutes after they were last heard. If nothing is heard '
@@ -180,11 +181,11 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
+            constraints: const BoxConstraints(maxWidth: Sizes.text),
             child: ListenableBuilder(
               listenable: widget.state,
               builder: (context, _) => ListView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(Gap.large),
                 children: found == null ? const [] : _details(found),
               ),
             ),
@@ -202,7 +203,7 @@ class _Title extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 16, bottom: 4),
+    padding: const EdgeInsets.only(top: Gap.large, bottom: Gap.tiny),
     child: Text(text, style: Theme.of(context).textTheme.titleMedium),
   );
 }
@@ -221,10 +222,10 @@ class _Line extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: Gap.tiny),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 16,
+        spacing: Gap.large,
         children: [
           Expanded(child: Text(name)),
           Expanded(

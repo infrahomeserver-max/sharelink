@@ -508,6 +508,8 @@ The app remembers what it is sending, so that the user does not have to choose t
 
 The app is light or dark like the system, unless the user chooses one in Settings. The choice is the line `theme` in the file `settings`, with `light`, `dark` or `system`. If the line is missing or has another word, it counts as `system`. Older versions ignore it, and drop it when they save.
 
+The look is the same on every system: glass cards with a soft glow behind them, and one accent, an ice blue. All colors, sizes, weights and animation times are in `app/lib/theme.dart`. Text has a contrast of at least 4.5 (WCAG AA) and shapes that mean something at least 3, also over the brightest part of the glow. Nothing is blurred live and the glow does not move, so an idle app draws nothing. Screens change within 250 ms. With "Reduce animations", or the system's own setting, they change at once.
+
 ## 10. Open questions
 
 1. **What is Sharelink's license?** AGPL would allow the existing BLE transport. MIT or Apache would not. The answer also sets the CI license check.
