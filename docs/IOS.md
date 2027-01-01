@@ -23,7 +23,7 @@ Notes for later, from December 2026. **There is no iOS version, and none is prom
 | Choosing files | `file_selector` has an iOS part | Photos need another picker |
 | Received files | Saved to a folder | See [Files](#files) |
 | Opening pages and folders | `show.rs` starts other programs, which iOS forbids | A call to iOS, as on Android |
-| Icon | `assets/icon/sharelink-icon-square-1024.png` | Nothing. iOS rounds the corners itself |
+| Icon | `assets/icon/icon-square-dark.png` | Nothing. iOS rounds the corners itself |
 
 ### Local network
 

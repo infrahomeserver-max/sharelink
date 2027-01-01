@@ -68,8 +68,7 @@ abstract final class Sizes {
 
   static const smallIcon = 18.0;
   static const logo = 36.0;
-  static const logoCorner = 8.0;
-  static const hintIcon = 32.0;
+  static const largeLogo = 96.0;
   static const bigIcon = 48.0;
   static const deviceIcon = 48.0;
   static const deviceCircle = 22.0;
@@ -296,38 +295,33 @@ const barrier = Colors.black54;
 const qrPaper = Colors.white;
 const qrInk = Colors.black;
 
-/// The surface of the dark header. The logo has it behind its artwork, which
-/// scripts/icons.sh puts there. In light mode too, since the artwork is made
-/// for a dark tile and would look washed out on a light one.
-const logoTile = Color(0xFF0A0A0B);
-
-/// The picture of the launcher icon. On the dark header, only a thin border
-/// shows its tile.
+/// The logo, straight on the page. Its pictures are the owner's artwork for
+/// each mode, which scripts/icons.sh only scales. Screen readers skip it, since
+/// the text next to it says what matters.
 class Mark extends StatelessWidget {
-  const Mark({super.key});
+  /// Small, for the header.
+  const Mark({super.key}) : large = false;
 
-  static const picture = AssetImage('assets/logo.png');
+  /// With the circuit lines, which are too fine for the header.
+  const Mark.large({super.key}) : large = true;
+
+  final bool large;
+
+  static AssetImage picture(Brightness brightness, {required bool large}) =>
+      AssetImage(
+        'assets/logo-${large ? 'lines' : 'header'}-${brightness.name}.png',
+      );
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final dark = colors.brightness == Brightness.dark;
-    const corners = BorderRadius.all(Radius.circular(Sizes.logoCorner));
-    return Container(
-      width: Sizes.logo,
-      height: Sizes.logo,
-      clipBehavior: Clip.antiAlias,
-      decoration: const BoxDecoration(color: logoTile, borderRadius: corners),
-      // Over the picture, so that its corners are covered too.
-      foregroundDecoration: dark
-          ? BoxDecoration(
-              border: Border.all(color: colors.outlineVariant),
-              borderRadius: corners,
-            )
-          : null,
-      child: const Image(image: picture, filterQuality: FilterQuality.medium),
-    );
-  }
+  Widget build(BuildContext context) => Image(
+    image: picture(Theme.of(context).brightness, large: large),
+    width: large ? Sizes.largeLogo : Sizes.logo,
+    height: large ? Sizes.largeLogo : Sizes.logo,
+    filterQuality: FilterQuality.medium,
+    excludeFromSemantics: true,
+    // Keeps the old one until the other is there when the mode changes.
+    gaplessPlayback: true,
+  );
 }
 
 /// The system's own way to show the next screen, but in the app's time.
@@ -413,7 +407,7 @@ final _dark = _greys(Brightness.dark).copyWith(
   onPrimaryContainer: const Color(0xFFF2F2F3),
   secondaryContainer: const Color(0xFF232327),
   onSecondaryContainer: const Color(0xFFF2F2F3),
-  surface: logoTile,
+  surface: const Color(0xFF0A0A0B),
   onSurface: const Color(0xFFF2F2F3),
   onSurfaceVariant: const Color(0xFFA6A6AE),
   surfaceContainerLowest: const Color(0xFF060607),

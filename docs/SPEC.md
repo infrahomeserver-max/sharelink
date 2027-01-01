@@ -510,7 +510,7 @@ The app is dark at first, also on a light system. Settings has System, Light and
 
 The look is the same on every system and flat: solid surfaces, near black or near white, with borders of 1 px. There are no gradients, glow or blur, and only dialogs have a shadow. One accent, the green of the icon, is used only for the main button, progress, a count next to a tab and what is selected, and covers less than 5% of a screen. A green dot means that a device is there, and its status next to it is in the color of other text. Red means an error. Every action is a button with a border or a filled surface and corners of 12. Only icons in a header, in a field and the menu of a device have neither. All colors, sizes, weights and animation times are in `app/lib/theme.dart`. Text has a contrast of at least 4.5 (WCAG AA) and shapes that mean something at least 3. Screens change within 250 ms. With "Reduce animations", or the system's own setting, they change at once.
 
-The logo in the header is the launcher icon's own picture, made by `scripts/icons.sh`, which changes only the color of the tile behind the artwork to that of the dark header. In light mode the tile stays dark, since the artwork is too pale for a light one.
+The logo has one picture for dark and one for light, straight on the page without a tile or border. The header has a small one. The welcome screen, About and empty lists have a large one with circuit lines. These and all app icons are made from the pictures in `assets/icon/` by `scripts/icons.sh`, which only scales and converts them. The artwork is the only thing that is not flat.
 
 ### 9.8 Tabs and the view of transfers
 

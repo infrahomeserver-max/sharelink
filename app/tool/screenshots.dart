@@ -39,8 +39,33 @@ Future<void> _loadFonts() async {
   await icons.load();
 }
 
-/// Made by scripts/icons.sh, from the same pixels as the logo in the app.
-final _large = FileImage(File('../target/screenshots/logo-large.png'));
+final _logos = [
+  for (final mode in Brightness.values)
+    for (final large in [false, true]) Mark.picture(mode, large: large),
+];
+
+/// The artwork as the owner gave it.
+ImageProvider _artwork(String name) =>
+    FileImage(File('../assets/icon/$name.png'));
+
+/// What scripts/icons.sh made for Android.
+ImageProvider _layer(String name) => FileImage(
+  File('android/app/src/main/res/drawable-xxxhdpi/ic_launcher_$name.png'),
+);
+
+/// An icon as Android puts it together: of 108 dp, the 72 in the middle are
+/// shown, in the shape that the launcher likes.
+Widget _launcherIcon(List<Widget> layers, BorderRadius corners) => ClipRRect(
+  borderRadius: corners,
+  child: SizedBox.square(
+    dimension: 160,
+    child: OverflowBox(
+      maxWidth: 240,
+      maxHeight: 240,
+      child: Stack(fit: StackFit.expand, children: layers),
+    ),
+  ),
+);
 
 /// Pictures are read in real time, which tests do not wait for by themselves.
 /// Call it before the first screen: one that a screen has begun to read never
@@ -60,6 +85,16 @@ Future<void> _loadPictures(WidgetTester tester, List<ImageProvider> pictures) =>
         await ready.future;
       }
     });
+
+Future<void> _save(WidgetTester tester, GlobalKey key, String name) async {
+  final boundary =
+      key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 2);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    await File('$_out/$name.png').writeAsBytes(data!.buffer.asUint8List());
+  });
+}
 
 void _screen(
   String name,
@@ -95,7 +130,7 @@ void _screen(
     );
     addTearDown(state.dispose);
     final key = GlobalKey();
-    await _loadPictures(tester, [Mark.picture]);
+    await _loadPictures(tester, _logos);
     await tester.pumpWidget(
       RepaintBoundary(
         key: key,
@@ -198,13 +233,17 @@ void main() {
     await Directory(_out).create(recursive: true);
   });
 
-  // The header in both modes in its real size, and its mark 8 times as large.
+  // The header in both modes in its real size, and its logo 8 times as large.
   testWidgets('logo', (tester) async {
-    tester.view.physicalSize = const Size(390, 430) * 2;
+    tester.view.physicalSize = const Size(390, 748) * 2;
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final key = GlobalKey();
-    await _loadPictures(tester, [Mark.picture, _large]);
+    await _loadPictures(tester, [
+      ..._logos,
+      for (final mode in Brightness.values)
+        _artwork('logo-header-${mode.name}'),
+    ]);
     await tester.pumpWidget(
       RepaintBoundary(
         key: key,
@@ -234,36 +273,70 @@ void main() {
                     ),
                   ),
                 ),
-              Theme(
-                data: appTheme(Brightness.dark),
-                child: Builder(
-                  builder: (context) => ColoredBox(
-                    color: Theme.of(context).colorScheme.surface,
-                    child: SizedBox(
-                      width: 390,
-                      height: 318,
-                      child: Center(
-                        child: SizedBox.square(
-                          dimension: Sizes.logo * 8,
-                          child: Image(image: _large),
+              for (final mode in [Brightness.dark, Brightness.light])
+                ColoredBox(
+                  color: appTheme(mode).colorScheme.surface,
+                  child: SizedBox(
+                    width: 390,
+                    height: 318,
+                    child: Center(
+                      child: SizedBox.square(
+                        dimension: Sizes.logo * 8,
+                        child: Image(
+                          image: _artwork('logo-header-${mode.name}'),
+                          filterQuality: FilterQuality.medium,
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
       ),
     );
-    final boundary =
-        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    await tester.runAsync(() async {
-      final image = await boundary.toImage(pixelRatio: 2);
-      final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      await File('$_out/logo.png').writeAsBytes(data!.buffer.asUint8List());
-    });
+    await _save(tester, key, 'logo');
+  });
+
+  // Android takes the two colors of a themed icon from the wallpaper. These are
+  // like the ones in the owner's preview.
+  testWidgets('launcher', (tester) async {
+    tester.view.physicalSize = const Size(400, 220) * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey();
+    final [back, front, mono] = [
+      for (final name in ['background', 'foreground', 'monochrome'])
+        _layer(name),
+    ];
+    await _loadPictures(tester, [back, front, mono]);
+    Widget layer(ImageProvider image, {Color? color}) =>
+        Image(image: image, color: color, filterQuality: FilterQuality.medium);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: ColoredBox(
+            color: const Color(0xFF47474A),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _launcherIcon([
+                  layer(back),
+                  layer(front),
+                ], BorderRadius.circular(80)),
+                _launcherIcon([
+                  const ColoredBox(color: Color(0xFF264134)),
+                  layer(mono, color: const Color(0xFFBFE8D1)),
+                ], BorderRadius.circular(40)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await _save(tester, key, 'launcher');
   });
 
   _screen('welcome', _phone, (_, _) async {}, paired: []);
@@ -398,7 +471,11 @@ void main() {
     await tester.drag(find.byType(ListView).last, const Offset(0, -250));
     await tester.pumpAndSettle();
   });
+  _screen('about-light', _desktop, (tester, _) async {
+    await openSettings(tester, 'Updates and About');
+  });
   _screen('no-transfers', _desktop, (_, _) async {});
+  _screen('no-transfers-dark', _desktop, (_, _) async {}, brightness: dark);
   _screen('no-devices', _desktop, _transfers, paired: []);
   _screen(
     'welcome-dark',

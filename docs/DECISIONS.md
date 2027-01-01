@@ -144,4 +144,7 @@ Small decisions made without asking, one line each.
 - 2027-01-01: The Transfers tab shows the number of active transfers, since sending no longer shows them on the same page. Sending does not change the tab by itself.
 - 2027-01-01: A narrow table leaves out columns and says them below the name, instead of always scrolling sideways, so that the buttons stay in sight.
 - 2027-01-01 (owner): The accent is the green of the new icon, `#2FB274` in dark and `#137346` in light. This replaces the ice blue. The status of a device is in the color of other text, so that it does not look like a button, and only its dot is green.
+- 2027-01-01 (owner): New artwork for the icon and the logo, used as it is and only scaled. The logo in the app has no tile or border and has its own picture for dark and for light. This replaces the earlier icon and the dark tile.
+- 2027-01-01: macOS gets the rounded icon, since only its newest version rounds icons itself. The square one is kept for iOS.
+- 2027-01-01: The logos in the app are 144 and 288 pixels wide, at least 3 pixels per dp, which keeps the app small.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

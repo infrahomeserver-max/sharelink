@@ -364,8 +364,7 @@ class _Title extends StatelessWidget {
   Widget build(BuildContext context) => const Row(
     spacing: Gap.medium,
     children: [
-      // The name next to it says the same.
-      ExcludeSemantics(child: Mark()),
+      Mark(),
       Flexible(
         child: Text(
           'Sharelink',
@@ -391,15 +390,7 @@ class _Welcome extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: Gap.large,
         children: [
-          CircleAvatar(
-            radius: Sizes.bigIcon,
-            backgroundColor: theme.colorScheme.primaryContainer,
-            child: Icon(
-              Icons.devices,
-              size: Sizes.bigIcon,
-              color: theme.colorScheme.onPrimaryContainer,
-            ),
-          ),
+          const Mark.large(),
           Text(
             'Pair your first device',
             style: theme.textTheme.headlineSmall?.copyWith(fontWeight: strong),
@@ -441,14 +432,11 @@ class _Welcome extends StatelessWidget {
 /// What an empty list shows.
 class EmptyHint extends StatelessWidget {
   const EmptyHint.transfers({super.key})
-    : icon = Icons.swap_vert,
-      text = 'No transfers yet. Send a file to get started.';
+    : text = 'No transfers yet. Send a file to get started.';
 
   const EmptyHint.devices({super.key})
-    : icon = Icons.devices,
-      text = 'No devices yet. Pair a device.';
+    : text = 'No devices yet. Pair a device.';
 
-  final IconData icon;
   final String text;
 
   @override
@@ -463,15 +451,7 @@ class EmptyHint extends StatelessWidget {
       child: Column(
         spacing: Gap.large,
         children: [
-          CircleAvatar(
-            radius: Sizes.hintIcon,
-            backgroundColor: colors.primaryContainer,
-            child: Icon(
-              icon,
-              size: Sizes.hintIcon,
-              color: colors.onPrimaryContainer,
-            ),
-          ),
+          const Mark.large(),
           Text(
             text,
             textAlign: TextAlign.center,

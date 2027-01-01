@@ -23,4 +23,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/logo.png
+    - assets/logo-header-dark.png
+    - assets/logo-header-light.png
+    - assets/logo-lines-dark.png
+    - assets/logo-lines-light.png

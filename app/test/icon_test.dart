@@ -4,11 +4,13 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:sharelink_app/about.dart';
+import 'package:sharelink_app/home_screen.dart';
 import 'package:sharelink_app/theme.dart';
 
-import 'app_test.dart' show open;
+import 'app_test.dart' show open, openSettings;
 
 const _res = 'android/app/src/main/res';
 const _mac = 'macos/Runner/Assets.xcassets/AppIcon.appiconset';
@@ -35,6 +37,35 @@ Future<void> _isRounded(ui.Image image, String name) async {
   expect(middle[3], 255, reason: 'the middle of $name must be opaque');
 }
 
+/// The average color of each of 8 x 8 equal parts. Invisible colors count as
+/// black.
+Future<List<double>> _parts(ui.Image image) async {
+  final data = (await image.toByteData())!.buffer.asUint8List();
+  final size = image.width;
+  expect((size % 8, image.height), (0, size));
+  final part = size ~/ 8;
+  final sums = List.filled(8 * 8 * 4, 0.0);
+  for (var i = 0; i < size * size; i++) {
+    final at = (i ~/ size ~/ part * 8 + i % size ~/ part) * 4;
+    for (var c = 0; c < 4; c++) {
+      sums[at + c] += data[i * 4 + c];
+    }
+  }
+  return [for (final sum in sums) sum / (part * part)];
+}
+
+/// Whether [path] is the owner's artwork, only scaled: not moved, not tinted
+/// and with no space added around it.
+Future<void> _isArtwork(String path, String name, int size) async {
+  final image = await _open(path);
+  expect((image.width, image.height), (size, size), reason: path);
+  final made = await _parts(image);
+  final given = await _parts(await _open('../assets/icon/$name'));
+  for (var i = 0; i < made.length; i++) {
+    expect(made[i], closeTo(given[i], 1.5), reason: '$path, value $i');
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -55,27 +86,20 @@ void main() {
     final adaptive = File('$_res/mipmap-anydpi-v26/ic_launcher.xml')
         .readAsStringSync();
     for (final part in [
-      '<background android:drawable="@color/ic_launcher_background"',
+      '<background android:drawable="@drawable/ic_launcher_background"',
       '<foreground android:drawable="@drawable/ic_launcher_foreground"',
       '<monochrome android:drawable="@drawable/ic_launcher_monochrome"',
     ]) {
       expect(adaptive, contains(part));
     }
-    expect(
-      File('$_res/values/colors.xml').readAsStringSync(),
-      contains('<color name="ic_launcher_background">#0F1414</color>'),
-    );
     // 108 dp at the highest density. Android scales it down for the others.
-    final front = await _open(
-      '$_res/drawable-xxxhdpi/ic_launcher_foreground.png',
-    );
-    expect((front.width, front.height), (432, 432));
-    expect((await _pixel(front, 0, 0))[3], 255);
-    final mono = await _open(
-      '$_res/drawable-xxxhdpi/ic_launcher_monochrome.png',
-    );
-    expect((mono.width, mono.height), (432, 432));
-    expect((await _pixel(mono, 0, 0))[3], 0);
+    for (final layer in ['background', 'foreground', 'monochrome']) {
+      await _isArtwork(
+        '$_res/drawable-xxxhdpi/ic_launcher_$layer.png',
+        'adaptive-$layer.png',
+        432,
+      );
+    }
   });
 
   test('macOS has every size it lists', () async {
@@ -93,6 +117,7 @@ void main() {
       expect((image.width, image.height), (wanted, wanted), reason: name);
       await _isRounded(image, name);
     }
+    await _isArtwork('$_mac/app_icon_512.png', 'icon-rounded-dark.png', 512);
   });
 
   test('Windows has 16 to 256 pixels in one file', () async {
@@ -130,9 +155,9 @@ void main() {
   });
 
   test('Linux has a window icon, which is in the program folder', () async {
-    final image = await _open('linux/runner/resources/sharelink.png');
-    expect((image.width, image.height), (256, 256));
-    await _isRounded(image, 'the window icon');
+    const path = 'linux/runner/resources/sharelink.png';
+    await _isRounded(await _open(path), 'the window icon');
+    await _isArtwork(path, 'icon-rounded-dark.png', 256);
     expect(
       File('linux/CMakeLists.txt').readAsStringSync(),
       contains('runner/resources/sharelink.png'),
@@ -143,40 +168,52 @@ void main() {
     );
   });
 
-  testWidgets('the app shows its logo at the top', (tester) async {
-    await open(tester);
-    expect(tester.getSize(find.byType(Mark)), const Size.square(Sizes.logo));
-    final logo = find.descendant(
-      of: find.byType(Mark),
-      matching: find.byType(Image),
-    );
-    expect(tester.widget<Image>(logo).image, Mark.picture);
-  });
+  for (final mode in Brightness.values) {
+    testWidgets('the app shows its logo for a ${mode.name} page', (
+      tester,
+    ) async {
+      tester.platformDispatcher.platformBrightnessTestValue = mode;
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      // Nothing but the picture: no tile and no border.
+      void shows(Finder mark, {required bool large}) {
+        final image = find.descendant(of: mark, matching: find.byType(Image));
+        expect(
+          tester.widget<Image>(image).image,
+          AssetImage(
+            'assets/logo-${large ? 'lines' : 'header'}-${mode.name}.png',
+          ),
+        );
+        expect(
+          find.descendant(of: mark, matching: find.byType(DecoratedBox)),
+          findsNothing,
+        );
+        expect(tester.getSize(mark), Size.square(large ? 96 : 36));
+      }
 
-  test('the logo is the launcher artwork on a tile like the header', () async {
-    final logo = await _open('assets/logo.png');
-    expect((logo.width, logo.height), (128, 128));
-    final tile = [
-      for (final part in [logoTile.r, logoTile.g, logoTile.b])
-        (part * 255).round(),
-      255,
-    ];
-    expect(await _pixel(logo, 2, 2), tile);
-    // In the middle of flat parts of the artwork, where only scaling can
-    // change a color, and that by little.
-    final icon = await _open('../assets/icon/sharelink-icon-square-1024.png');
-    for (final (name, x, y) in [
-      ('left arrow', 52, 54),
-      ('right loop', 116, 46),
-      ('lock', 90, 94),
-      ('inside of the shield', 104, 84),
-    ]) {
-      final (small, large) = (
-        await _pixel(logo, x, y),
-        await _pixel(icon, x * 8 + 4, y * 8 + 4),
-      );
-      for (var i = 0; i < 4; i++) {
-        expect(small[i], closeTo(large[i], 12), reason: name);
+      Finder inside(Type type) =>
+          find.descendant(of: find.byType(type), matching: find.byType(Mark));
+
+      // The welcome screen has the small one in its header, then the large one.
+      await open(tester, paired: []);
+      expect(find.byType(Mark), findsNWidgets(2));
+      shows(inside(AppBar), large: false);
+      shows(inside(SingleChildScrollView), large: true);
+
+      await open(tester);
+      shows(inside(AppBar), large: false);
+      shows(inside(EmptyHint), large: true);
+      await openSettings(tester, 'Updates and About');
+      shows(inside(About), large: true);
+    });
+  }
+
+  test('the logos are the artwork on a clear background', () async {
+    for (final mode in ['dark', 'light']) {
+      for (final (name, size) in [('header', 144), ('lines', 288)]) {
+        final file = 'logo-$name-$mode.png';
+        await _isArtwork('assets/$file', file, size);
+        final corner = await _pixel(await _open('assets/$file'), 0, 0);
+        expect(corner[3], 0, reason: file);
       }
     }
   });

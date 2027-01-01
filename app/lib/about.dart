@@ -34,6 +34,7 @@ class _AboutState extends State<About> {
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: Gap.small,
     children: [
+      const Mark.large(),
       SelectableText(widget.state.version),
       OutlinedButton.icon(
         icon: Icon(_copied ? Icons.check : Icons.copy, size: Sizes.smallIcon),
