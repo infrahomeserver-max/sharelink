@@ -291,6 +291,24 @@ void main() {
     semantics.dispose();
   });
 
+  // scripts/android-smoke.sh finds the tab in this way too.
+  testWidgets('a screen reader gets to a paused transfer through its tab', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final engine = await _open(tester, const Size(320, 640));
+    await _start(tester, engine, 1, 'a.jpg');
+    await emit(tester, engine, event(EventKind.paused, number: 1));
+    expect(find.textContaining('Paused at'), findsNothing);
+    final tab = tester.getSemantics(find.widgetWithText(Tab, 'Transfers'));
+    expect(tab.label, startsWith('Transfers'));
+    expect(tab, isSemantics(hasTapAction: true));
+    tester.semantics.tap(find.semantics.byLabel(RegExp('^Transfers')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Paused at'), findsOneWidget);
+    semantics.dispose();
+  });
+
   testWidgets('an open history gets what ends meanwhile', (tester) async {
     final engine = await _open(tester, _phone);
     await openTab(tester, 'History');

@@ -512,6 +512,8 @@ press Pause
 logged "paused" "pausing there reaches the sender"
 adb shell cmd statusbar collapse
 adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+# A screen reader also gets the number of active transfers and "Tab 2 of 3" from it.
+tap 'content-desc="Transfers'
 expect "Paused at" "and the app shows it"
 if grep -q "$APP" <<< "$(adb shell dumpsys notification --noredact | grep 'NotificationRecord(')"; then
   echo "FAIL  a notification is left over"
