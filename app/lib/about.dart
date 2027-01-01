@@ -32,10 +32,10 @@ class _AboutState extends State<About> {
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: Gap.tiny,
+    spacing: Gap.small,
     children: [
       SelectableText(widget.state.version),
-      TextButton.icon(
+      OutlinedButton.icon(
         icon: Icon(_copied ? Icons.check : Icons.copy, size: Sizes.smallIcon),
         label: Text(_copied ? 'Copied' : 'Copy version info'),
         onPressed: _copy,

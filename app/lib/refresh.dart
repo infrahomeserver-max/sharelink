@@ -47,7 +47,7 @@ class _RefreshButtonState extends State<RefreshButton> {
   @override
   Widget build(BuildContext context) {
     if (_pulls(context)) return const SizedBox.shrink();
-    return IconButton(
+    return IconButton.filledTonal(
       tooltip: 'Look for devices again',
       onPressed: _busy ? null : _refresh,
       icon: _busy

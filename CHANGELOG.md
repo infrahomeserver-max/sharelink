@@ -4,6 +4,9 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+- A calmer, flat look in dark and in light, instead of glass and glow. Percentage and speed are larger. Everything is where it was. Not tried on real devices yet.
+- Actions that were plain text, such as "Check for updates", "Clear finished" and "Cancel", now look like buttons. So do pause, cancel and "Show in folder".
+
 ## 0.2.1 (2027-01-01)
 
 - A new look: glass cards with a soft glow behind them and an ice-blue accent, in dark and in light. Everything is where it was. "Reduce animations" turns off its movements too. Not tried on real devices yet.

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
+import 'package:sharelink_app/theme.dart';
 
 import '../test/app_test.dart' show FakeEngine, ended, event, link;
 
@@ -85,6 +86,24 @@ void _screen(
       final image = await boundary.toImage(pixelRatio: 2);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       await File('$_out/$name.png').writeAsBytes(data!.buffer.asUint8List());
+      // How much of the screen has the accent, give or take smooth edges.
+      final raw = (await image.toByteData())!.buffer.asUint8List();
+      final accent = appTheme(brightness).colorScheme.primary;
+      final parts = [accent.r, accent.g, accent.b];
+      var count = 0;
+      for (var at = 0; at < raw.length; at += 4) {
+        var near = true;
+        for (var c = 0; c < 3; c++) {
+          near &= (raw[at + c] - parts[c] * 255).abs() < 24;
+        }
+        if (near) count++;
+      }
+      final share = count * 400 / raw.length;
+      await File('$_out/accent.txt').writeAsString(
+        '${share.toStringAsFixed(2)}% $name\n',
+        mode: FileMode.append,
+      );
+      expect(share, lessThan(5), reason: 'the accent is only for a few things');
     });
     debugDisableShadows = true;
     debugDefaultTargetPlatformOverride = null;
@@ -150,6 +169,73 @@ void main() {
   setUpAll(() async {
     await _loadFonts();
     await Directory(_out).create(recursive: true);
+  });
+
+  // The header in both modes in its real size, and its mark 8 times as large.
+  testWidgets('logo', (tester) async {
+    tester.view.physicalSize = const Size(390, 430) * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: Column(
+            children: [
+              for (final brightness in [Brightness.dark, Brightness.light])
+                MediaQuery(
+                  data: const MediaQueryData(),
+                  child: Theme(
+                    data: appTheme(brightness),
+                    child: SizedBox(
+                      height: 56,
+                      child: AppBar(
+                        title: const Row(
+                          spacing: Gap.medium,
+                          children: [
+                            Mark(),
+                            Text(
+                              'Sharelink',
+                              style: TextStyle(fontWeight: strong),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Theme(
+                data: appTheme(Brightness.dark),
+                child: Builder(
+                  builder: (context) => ColoredBox(
+                    color: Theme.of(context).colorScheme.surface,
+                    child: const SizedBox(
+                      width: 390,
+                      height: 318,
+                      child: Center(
+                        child: SizedBox.square(
+                          dimension: Sizes.logo * 8,
+                          child: FittedBox(child: Mark()),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final boundary =
+        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    await tester.runAsync(() async {
+      final image = await boundary.toImage(pixelRatio: 2);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      await File('$_out/logo.png').writeAsBytes(data!.buffer.asUint8List());
+    });
   });
 
   _screen('welcome', _phone, (_, _) async {}, paired: []);

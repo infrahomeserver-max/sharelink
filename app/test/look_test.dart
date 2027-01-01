@@ -32,13 +32,8 @@ void main() {
     test('the ${brightness.name} colors have enough contrast', () {
       final theme = appTheme(brightness);
       final colors = theme.colorScheme;
-      // A card lets the glow behind it through, so text on it can have any of
-      // these backgrounds.
-      final pages = backdropColors(brightness);
-      final cards = [
-        for (final page in pages)
-          Color.alphaBlend(theme.cardTheme.color!, page),
-      ];
+      final page = colors.surface;
+      final card = theme.cardTheme.color!;
       final dialog = theme.dialogTheme.backgroundColor!;
       final online = onlineColor(colors);
       final sheet = colors.surfaceContainerLow;
@@ -46,8 +41,8 @@ void main() {
       // Text needs 4.5 (level AA).
       for (final (name, front, back) in [
         for (final (where, back) in [
-          for (final page in pages) ('page', page),
-          for (final card in cards) ('card', card),
+          ('page', page),
+          ('card', card),
           ('dialog', dialog),
           ('sheet', sheet),
         ]) ...[
@@ -56,7 +51,7 @@ void main() {
           ('accent on a $where', colors.primary, back),
           ('error on a $where', colors.error, back),
         ],
-        for (final card in cards) ('online on a card', online, card),
+        ('online on a card', online, card),
         ('online on a sheet', online, sheet),
         ('primary button', colors.onPrimary, colors.primary),
         ('primary icon', colors.onPrimaryContainer, colors.primaryContainer),
@@ -66,7 +61,7 @@ void main() {
           colors.secondaryContainer,
         ),
         // The colors that chips have for their text.
-        ('chosen chip', colors.onSecondaryContainer, colors.primaryContainer),
+        ('chosen chip', colors.onSecondaryContainer, chosenColor(colors)),
         ('other chip', colors.onSurfaceVariant, colors.surfaceContainerHigh),
         ('failed icon', colors.onErrorContainer, colors.errorContainer),
         (
@@ -81,34 +76,55 @@ void main() {
       // Shapes that mean something need 3.
       for (final (name, front, back) in [
         ('offline dot', colors.outline, colors.surfaceContainer),
-        for (final page in pages) ...[
-          ('outlined button', colors.outline, page),
-          ('primary button', colors.primary, page),
-        ],
-        for (final card in cards) ...[
-          ('outlined button', colors.outline, card),
-          ('primary button', colors.primary, card),
+        for (final (where, back) in [('page', page), ('card', card)]) ...[
+          ('outlined button on a $where', colors.outline, back),
+          ('primary button on a $where', colors.primary, back),
         ],
         ('progress', colors.primary, colors.surfaceContainerHighest),
-        ('end of progress', colors.tertiary, colors.surfaceContainerHighest),
+        ('check mark', colors.primary, chosenColor(colors)),
+        ('first tone of the mark', colors.primary, page),
+        ('second tone of the mark', markTint(colors), page),
       ]) {
         expect(_contrast(front, back), greaterThanOrEqualTo(3), reason: name);
       }
 
-      // Not a rule of WCAG, but a card must not melt into the page.
-      for (final (i, card) in cards.indexed) {
-        expect(_contrast(card, pages[i]), greaterThanOrEqualTo(1.15));
+      // Not a rule of WCAG, but a card must not melt into the page. Its line
+      // keeps them apart.
+      final line = colors.outlineVariant;
+      expect(_contrast(line, page), greaterThanOrEqualTo(1.3));
+    });
+
+    test('the ${brightness.name} look is flat', () {
+      final theme = appTheme(brightness);
+      for (final (name, elevation) in [
+        ('card', theme.cardTheme.elevation),
+        ('header', theme.appBarTheme.scrolledUnderElevation),
+        ('menu', theme.popupMenuTheme.elevation),
+        ('menu of a filter', theme.menuTheme.style!.elevation!.resolve({})),
+        ('sheet', theme.bottomSheetTheme.modalElevation),
+        ('snack bar', theme.snackBarTheme.elevation),
+        (
+          'button below the mouse',
+          theme.filledButtonTheme.style!.elevation!.resolve({
+            WidgetState.hovered,
+          }),
+        ),
+      ]) {
+        expect(elevation, 0, reason: name);
       }
+      expect(theme.dialogTheme.elevation, inInclusiveRange(1, 3));
     });
 
     test('the ${brightness.name} look has one accent', () {
       final theme = appTheme(brightness);
       final colors = theme.colorScheme;
+      final hue = HSLColor.fromColor(colors.primary).hue;
+      expect(hue, inInclusiveRange(195, 220));
       for (final (name, color) in [
-        for (final page in backdropColors(brightness)) ('page', page),
+        ('page', colors.surface),
         ('card', theme.cardTheme.color!),
-        ('accent', colors.primary),
-        ('end of progress', colors.tertiary),
+        ('text', colors.onSurface),
+        ('tertiary', colors.tertiary),
         ('primary icon', colors.primaryContainer),
         ('dialog', theme.dialogTheme.backgroundColor!),
         ('sheet', colors.surfaceContainerLow),
@@ -122,10 +138,8 @@ void main() {
         ('outline', colors.outline),
       ]) {
         final parts = [color.r, color.g, color.b]..sort();
-        // Differences this small look like grey, which has no hue.
-        if (parts.last - parts.first < 0.04) continue;
-        final hue = HSLColor.fromColor(color).hue;
-        expect(hue, inInclusiveRange(195, 220), reason: name);
+        // Differences this small look like grey, be it warm or cool.
+        expect(parts.last - parts.first, lessThan(0.06), reason: name);
       }
       expect(colors.surfaceTint.a, 0);
     });
@@ -153,6 +167,69 @@ void main() {
       }
     }
   });
+
+  test('nothing has a gradient, glow or blur, and no action is plain text', () {
+    final effect = RegExp(
+      r'Gradient\(|BoxShadow|MaskFilter|ImageFilter|BackdropFilter|drawShadow',
+    );
+    for (final file in Directory('lib').listSync().whereType<File>()) {
+      for (final (i, line) in file.readAsLinesSync().indexed) {
+        final place = '${file.path}:${i + 1} $line';
+        expect(effect.hasMatch(line), false, reason: place);
+        expect(line, isNot(contains('TextButton')), reason: place);
+      }
+    }
+  });
+
+  testWidgets(
+    'every button has the same corners and height',
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.linux,
+    }),
+    (tester) async {
+      final pair = find.ancestor(
+        of: find.text('Pair a device'),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      );
+      final check = find.ancestor(
+        of: find.text('Check for updates'),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      );
+      final cancel = find.widgetWithIcon(IconButton, Icons.close);
+      // What is drawn, without the space around it that makes it easier to hit.
+      Finder drawn(Finder button) =>
+          find.descendant(of: button, matching: find.byType(Material)).first;
+      double heightOf(Finder button) => tester.getSize(drawn(button)).height;
+      BorderRadiusGeometry corners(Finder button) =>
+          (tester.widget<Material>(drawn(button)).shape!
+                  as RoundedRectangleBorder)
+              .borderRadius;
+      final expected = BorderRadius.circular(Sizes.corner);
+
+      final engine = await open(tester);
+      await emit(
+        tester,
+        engine,
+        event(EventKind.started, number: 1, peer: 'Phone', text: 'a.jpg'),
+      );
+      final height = heightOf(pair);
+      expect(corners(pair), expected);
+      expect(corners(cancel), expected);
+      expect(heightOf(cancel), height);
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        check,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(tester.widget(check), isA<OutlinedButton>());
+      expect(corners(check), expected);
+      expect(heightOf(check), height);
+    },
+  );
 
   testWidgets('without animations, the next screen is there at once', (
     tester,
@@ -237,9 +314,9 @@ void main() {
     }
   });
 
-  testWidgets('the main actions have the accent color', (tester) async {
-    await open(tester);
-    for (final action in ['Send files', 'Pair a device']) {
+  testWidgets('only the main button has the accent color', (tester) async {
+    final engine = await open(tester);
+    Future<void> check(String action, {required bool accent}) async {
       final button = find.ancestor(
         of: find.text(action),
         matching: find.bySubtype<FilledButton>(),
@@ -249,8 +326,22 @@ void main() {
         find.descendant(of: button, matching: find.byType(Material)).first,
       );
       final colors = Theme.of(tester.element(button)).colorScheme;
-      expect(material.color, colors.primary, reason: action);
+      final expected = accent ? colors.primary : colors.secondaryContainer;
+      expect(material.color, expected, reason: action);
     }
+
+    await check('Send files', accent: false);
+    await emit(
+      tester,
+      engine,
+      event(EventKind.reachable, items: ['id1'], links: [link(Medium.wifi)]),
+    );
+    await tester.pumpAndSettle();
+    await check('Send files', accent: true);
+    await check('Pair a device', accent: false);
+
+    await open(tester, paired: []);
+    await check('Pair a device', accent: true);
   });
 
   testWidgets('a device that is there differs in more than its color', (

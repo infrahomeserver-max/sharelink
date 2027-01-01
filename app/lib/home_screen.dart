@@ -40,7 +40,7 @@ Future<bool> confirm(
       title: Text(title),
       content: Text(text),
       actions: [
-        TextButton(
+        OutlinedButton(
           onPressed: () => Navigator.pop(context, false),
           child: const Text('Cancel'),
         ),
@@ -62,7 +62,7 @@ class ShowInFolder extends StatelessWidget {
   final String path;
 
   @override
-  Widget build(BuildContext context) => IconButton(
+  Widget build(BuildContext context) => IconButton.filledTonal(
     tooltip: 'Show in folder',
     icon: const Icon(Icons.folder_open),
     onPressed: () => attempt(context, () => state.showFile(path)),
@@ -147,10 +147,12 @@ class HomeScreen extends StatelessWidget {
       'Devices',
       action: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: Gap.small,
         children: [
           RefreshButton(state: state),
           Flexible(
-            child: FilledButton.icon(
+            // Sending is the main action here, so only that has the accent.
+            child: FilledButton.tonalIcon(
               icon: const Icon(Icons.add),
               label: const Text('Pair a device'),
               onPressed: () => _pair(context),
@@ -195,7 +197,7 @@ class HomeScreen extends StatelessWidget {
     return [
       _Heading(
         'Transfers',
-        action: TextButton(
+        action: OutlinedButton(
           onPressed: transfers.any((t) => !t.active)
               ? () => _clearFinished(context)
               : null,
@@ -258,7 +260,7 @@ class HomeScreen extends StatelessWidget {
                   leading: const Icon(Icons.info_outline),
                   content: Text(state.notice),
                   actions: [
-                    TextButton(
+                    OutlinedButton(
                       onPressed: state.dismissNotice,
                       child: const Text('OK'),
                     ),
@@ -306,14 +308,7 @@ class _Title extends StatelessWidget {
     spacing: Gap.medium,
     children: [
       // The name next to it says the same.
-      ExcludeSemantics(
-        child: Image(
-          image: AssetImage('assets/icon.png'),
-          width: Sizes.logo,
-          height: Sizes.logo,
-          filterQuality: FilterQuality.medium,
-        ),
-      ),
+      ExcludeSemantics(child: Mark()),
       Flexible(
         child: Text(
           'Sharelink',
@@ -556,17 +551,21 @@ class _DeviceTile extends StatelessWidget {
     ],
   );
 
+  /// With the accent only for a device that is there. Both do the same.
+  Widget _send(BuildContext context) {
+    final onPressed = device.removedUs
+        ? null
+        : () => attempt(context, () => state.sendFiles([device]));
+    const label = Text('Send files');
+    return state.isOnline(device)
+        ? FilledButton(onPressed: onPressed, child: label)
+        : FilledButton.tonal(onPressed: onPressed, child: label);
+  }
+
   Widget _actions(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Flexible(
-        child: FilledButton(
-          onPressed: device.removedUs
-              ? null
-              : () => attempt(context, () => state.sendFiles([device])),
-          child: const Text('Send files'),
-        ),
-      ),
+      Flexible(child: _send(context)),
       PopupMenuButton<void>(
         tooltip: 'More for ${device.name}',
         onOpened: () => onMenu(true),

@@ -191,11 +191,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               decoration: const InputDecoration(
                 hintText: 'Search files and devices',
                 prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.all(
-                    Radius.circular(Sizes.searchCorner),
-                  ),
-                ),
+                border: fieldBorder,
                 isDense: true,
               ),
             ),
@@ -218,9 +214,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   ),
           ),
           if (_filtered)
-            TextButton(
-              onPressed: _showAll,
-              child: const Text('Show all transfers'),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: Gap.small),
+              child: OutlinedButton(
+                onPressed: _showAll,
+                child: const Text('Show all transfers'),
+              ),
             ),
         ],
       ),
@@ -330,7 +329,7 @@ class _Day extends StatelessWidget {
       child: Text(
         text,
         style: theme.textTheme.titleSmall?.copyWith(
-          color: theme.colorScheme.primary,
+          color: theme.colorScheme.onSurfaceVariant,
         ),
       ),
     );

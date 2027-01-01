@@ -44,14 +44,25 @@ class TransferTile extends StatelessWidget {
     };
   }
 
-  /// Speed and time left, as far as they are known.
-  String get _pace {
+  /// Speed and time left, as far as they are known. The speed stands out.
+  Widget? _pace(ThemeData theme, TextStyle? quiet) {
     final speed = transfer.speed;
     final left = transfer.timeLeft;
-    return [
-      if (speed != null) '${formatBytes(speed.round())}/s',
-      if (left != null) '${formatDuration(left)} left',
-    ].join(' · ');
+    if (speed == null && left == null) return null;
+    return Text.rich(
+      TextSpan(
+        children: [
+          if (speed != null)
+            TextSpan(
+              text: '${formatBytes(speed.round())}/s',
+              style: theme.textTheme.headlineMedium,
+            ),
+          if (speed != null && left != null) const TextSpan(text: ' · '),
+          if (left != null) TextSpan(text: '${formatDuration(left)} left'),
+        ],
+      ),
+      style: quiet,
+    );
   }
 
   Widget _icon(BuildContext context, ColorScheme colors) {
@@ -83,8 +94,8 @@ class TransferTile extends StatelessWidget {
       ),
       TransferStatus.running => (
         transfer.incoming ? Icons.arrow_downward : Icons.arrow_upward,
-        colors.primary,
-        colors.onPrimary,
+        colors.primaryContainer,
+        colors.onPrimaryContainer,
       ),
     };
     return AnimatedSwitcher(
@@ -102,7 +113,7 @@ class TransferTile extends StatelessWidget {
     final number = transfer.number;
     return [
       if (transfer.canPause)
-        IconButton(
+        IconButton.filledTonal(
           tooltip: 'Pause ${transfer.label}',
           icon: const Icon(Icons.pause),
           onPressed: () =>
@@ -116,7 +127,7 @@ class TransferTile extends StatelessWidget {
               attempt(context, () => engine.resume(transfer: number)),
         ),
       if (transfer.canCancel)
-        IconButton(
+        IconButton.filledTonal(
           tooltip: 'Cancel ${transfer.label}',
           icon: const Icon(Icons.close),
           onPressed: () =>
@@ -172,9 +183,21 @@ class TransferTile extends StatelessWidget {
                     ],
                   ),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: _actions(context),
+                Padding(
+                  // Ends where the bar ends. On phones, there is already some
+                  // space around each button, to make it easier to hit.
+                  padding: EdgeInsets.only(
+                    right:
+                        theme.materialTapTargetSize ==
+                            MaterialTapTargetSize.padded
+                        ? Gap.tiny
+                        : Gap.small,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: Gap.tiny,
+                    children: _actions(context),
+                  ),
                 ),
               ],
             ),
@@ -192,18 +215,16 @@ class TransferTile extends StatelessWidget {
                       children: [
                         Percent(
                           fraction: transfer.fraction,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: strong,
+                          style: theme.textTheme.displaySmall?.copyWith(
                             color: running
-                                ? colors.primary
+                                ? colors.onSurface
                                 : colors.onSurfaceVariant,
                           ),
                         ),
-                        if (running && _pace.isNotEmpty)
-                          Text(_pace, style: quiet),
+                        if (running) ?_pace(theme, quiet),
                       ],
                     ),
-                    GradientBar(
+                    ProgressBar(
                       fraction: transfer.fraction,
                       label: transfer.label,
                       moving: running,

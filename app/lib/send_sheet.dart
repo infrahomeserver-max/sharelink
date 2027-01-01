@@ -150,8 +150,9 @@ class _SendSheetState extends State<_SendSheet> {
                         ),
                   child: Text(widget.shared ? 'Send' : 'Choose files'),
                 ),
-                if (!widget.shared)
-                  TextButton(
+                if (!widget.shared) ...[
+                  const SizedBox(height: Gap.small),
+                  OutlinedButton(
                     onPressed: to.isEmpty
                         ? null
                         : () => Navigator.pop(
@@ -160,6 +161,7 @@ class _SendSheetState extends State<_SendSheet> {
                           ),
                     child: const Text('Choose a folder'),
                   ),
+                ],
               ],
             ),
           );

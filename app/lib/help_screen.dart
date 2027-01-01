@@ -13,7 +13,7 @@ class HelpButton extends StatelessWidget {
   final AppState state;
 
   @override
-  Widget build(BuildContext context) => TextButton.icon(
+  Widget build(BuildContext context) => OutlinedButton.icon(
     icon: const Icon(Icons.help_outline, size: Sizes.smallIcon),
     label: const Text("Can't see your device?"),
     onPressed: () => unawaited(
@@ -98,7 +98,7 @@ class HelpScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: Gap.large,
                       children: [
-                        Icon(icon, color: theme.colorScheme.primary),
+                        Icon(icon, color: theme.colorScheme.onSurfaceVariant),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,

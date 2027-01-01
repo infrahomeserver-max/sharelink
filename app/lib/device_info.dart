@@ -59,7 +59,7 @@ class DeviceIcon extends StatelessWidget {
               padding: const EdgeInsets.all(Sizes.dotGap),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                // A card itself lets the icon through.
+                // Like the card below it.
                 color: colors.surfaceContainer,
               ),
               child: DecoratedBox(
@@ -67,7 +67,6 @@ class DeviceIcon extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: reachable ? onlineColor(colors) : null,
-                  boxShadow: reachable ? glowOf(onlineColor(colors)) : null,
                   border: reachable
                       ? null
                       : Border.all(color: colors.outline, width: Sizes.dotRing),
@@ -129,7 +128,7 @@ Future<void> showDeviceDetails(
       ),
     ),
     actions: [
-      TextButton(
+      OutlinedButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('Close'),
       ),

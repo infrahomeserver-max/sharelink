@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sharelink_app/theme.dart';
 
 import 'app_test.dart' show open;
 
@@ -142,9 +143,11 @@ void main() {
     );
   });
 
-  testWidgets('the app shows its icon at the top', (tester) async {
+  testWidgets('the app draws its mark at the top, without a picture', (
+    tester,
+  ) async {
     await open(tester);
-    final image = find.image(const AssetImage('assets/icon.png'));
-    expect(tester.getSize(image), const Size.square(36));
+    expect(tester.getSize(find.byType(Mark)), const Size.square(Sizes.logo));
+    expect(find.byType(Image), findsNothing);
   });
 }

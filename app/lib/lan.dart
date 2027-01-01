@@ -64,7 +64,7 @@ class _LanSettingsState extends State<LanSettings> {
         Row(
           children: [
             Expanded(child: SelectableText(address)),
-            IconButton(
+            IconButton.filledTonal(
               tooltip: 'Copy $address',
               icon: const Icon(Icons.copy, size: Sizes.smallIcon),
               onPressed: () => _copy(address),
@@ -191,7 +191,7 @@ class _AddressFieldState extends State<AddressField> {
             labelText: 'Address',
             hintText: '192.168.1.20:29417',
             helperText: 'Shown in Settings on that device',
-            border: OutlineInputBorder(),
+            border: fieldBorder,
           ),
         ),
         OutlinedButton(

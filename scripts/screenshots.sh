@@ -12,6 +12,7 @@ case "${1:-}" in
   *) echo "Usage: screenshots.sh [before]" >&2; exit 2 ;;
 esac
 export SCREENSHOTS="$SHARELINK_ROOT/$FOLDER"
+rm -f "$SCREENSHOTS/accent.txt"
 cd app || exit 1
 if flutter test --no-pub tool/screenshots.dart > "$LOG" 2>&1; then
   echo "PASS  screenshots, in $FOLDER/"

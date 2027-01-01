@@ -173,7 +173,7 @@ class _PairScreenState extends State<PairScreen> {
         controller: _link,
         decoration: InputDecoration(
           labelText: 'Pairing link',
-          border: const OutlineInputBorder(),
+          border: fieldBorder,
           suffixIcon: IconButton(
             tooltip: 'Paste',
             icon: const Icon(Icons.content_paste),

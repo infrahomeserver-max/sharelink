@@ -475,7 +475,7 @@ void main() {
     await emit(tester, engine, started);
     await emit(tester, engine, progress);
     expect(find.text('500 kB of 2.0 MB'), findsOneWidget);
-    final bar = tester.widget<GradientBar>(find.byType(GradientBar));
+    final bar = tester.widget<ProgressBar>(find.byType(ProgressBar));
     expect(bar.fraction, 0.25);
 
     await emit(tester, engine, event(EventKind.waiting, number: 1));

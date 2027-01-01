@@ -69,6 +69,15 @@ To test on real devices. The owner released 0.2.0 on 2026-12-31 without running 
 
 The device tests of 0.2.0 above stay open too.
 
+## Version 0.2.2 (approved 2027-01-01)
+
+1. **Look:** flat "Ink" instead of glass, in dark and light (SPEC 9.7). Layout and behaviour are unchanged. No new package or font. This replaces the look of 0.2.1, so its device test is done with this one.
+2. **Mark:** the launcher icon's artwork in two flat tones, without a picture file.
+3. **Buttons:** no action is plain text any more, and all have the same corners.
+
+- [x] auto: contrast in both modes, no gradient, glow, blur or shadow except below dialogs, the accent only on the main button, and the same corners and height for buttons on phones and computers (`app/test/look_test.dart`).
+- [ ] device **[HW]**: the new look on a phone and on a computer, light and dark, outdoors too.
+
 ## Progress (2026-12-24)
 
 CI passed on every platform for the first time at commit `a1f33dc`: tests on Linux, Windows and macOS, app builds that start on all three, and the Android app in an emulator. The discovery test runs only on Linux, where it passed 24 of 24 times. The owner has used the app on real Windows, Android and Linux devices. The acceptance tests marked **device** have not been run one by one, and macOS has only been tested in CI.

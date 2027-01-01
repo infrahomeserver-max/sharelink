@@ -110,9 +110,9 @@ class Percent extends StatelessWidget {
   );
 }
 
-/// A progress bar with a gradient. Grey while nothing moves.
-class GradientBar extends StatelessWidget {
-  const GradientBar({
+/// A flat progress bar. Grey while nothing moves.
+class ProgressBar extends StatelessWidget {
+  const ProgressBar({
     required this.fraction,
     required this.label,
     this.moving = true,
@@ -137,10 +137,7 @@ class GradientBar extends StatelessWidget {
           painter: _BarPainter(
             fraction: shown,
             back: colors.surfaceContainerHighest,
-            front: moving
-                ? [colors.primary, colors.tertiary]
-                : [colors.outline, colors.outline],
-            glows: moving,
+            front: moving ? colors.primary : colors.outline,
           ),
         ),
       ),
@@ -153,13 +150,11 @@ class _BarPainter extends CustomPainter {
     required this.fraction,
     required this.back,
     required this.front,
-    required this.glows,
   });
 
   final double fraction;
   final Color back;
-  final List<Color> front;
-  final bool glows;
+  final Color front;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -173,23 +168,13 @@ class _BarPainter extends CustomPainter {
     // Never narrower than its round ends.
     final width = max(size.height, size.width * fraction.clamp(0, 1));
     final filled = Offset.zero & Size(width, size.height);
-    if (glows) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(filled, round),
-        barGlow(front.first),
-      );
-    }
     canvas.drawRRect(
       RRect.fromRectAndRadius(filled, round),
-      Paint()..shader = LinearGradient(colors: front).createShader(filled),
+      Paint()..color = front,
     );
   }
 
   @override
   bool shouldRepaint(_BarPainter old) =>
-      old.fraction != fraction ||
-      old.back != back ||
-      old.glows != glows ||
-      old.front.first != front.first ||
-      old.front.last != front.last;
+      old.fraction != fraction || old.back != back || old.front != front;
 }

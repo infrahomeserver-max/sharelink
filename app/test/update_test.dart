@@ -279,7 +279,7 @@ void main() {
     );
     await tap(tester, 'Update');
     // The transfer has a button of that name too, below this one.
-    await tester.tap(find.widgetWithText(TextButton, 'Cancel').first);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel').first);
     await tester.pumpAndSettle();
     expect(find.text('Update'), findsOneWidget);
     expect(engine.calls, isNot(contains('get')));

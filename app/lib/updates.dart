@@ -55,7 +55,7 @@ class _AllowInstalling extends StatelessWidget {
       'Update. Android also asks you before each one.',
     ),
     actions: [
-      TextButton(
+      OutlinedButton(
         onPressed: () => Navigator.pop(context, false),
         child: const Text('Not now'),
       ),
@@ -132,11 +132,11 @@ class UpdateBanner extends StatelessWidget {
           '$_whatGitHubSees You can change this in Settings.',
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => onError(() => state.answerAboutUpdates(false)),
             child: const Text('Turn off'),
           ),
-          TextButton(
+          OutlinedButton(
             onPressed: () => onError(() => state.answerAboutUpdates(true)),
             child: const Text('OK'),
           ),
@@ -164,7 +164,7 @@ class UpdateBanner extends StatelessWidget {
       ),
       actions: step != null
           ? [
-              TextButton(
+              OutlinedButton(
                 onPressed: step.canCancel
                     ? () => onError(state.update.cancel)
                     : null,
@@ -172,11 +172,11 @@ class UpdateBanner extends StatelessWidget {
               ),
             ]
           : [
-              TextButton(
+              OutlinedButton(
                 onPressed: state.hideNewVersion,
                 child: const Text('Later'),
               ),
-              TextButton(
+              OutlinedButton(
                 onPressed: () => onError(state.showNewVersion),
                 child: const Text('Download'),
               ),
@@ -293,7 +293,7 @@ class _UpdateSettingsState extends State<UpdateSettings> {
             (!canInstall || state.update.problem.isNotEmpty);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: Gap.tiny,
+          spacing: Gap.small,
           children: [
             Text('Installed: ${state.engine.version()}'),
             if (newer.isNotEmpty) Text(_isAvailable(state)),
@@ -301,7 +301,7 @@ class _UpdateSettingsState extends State<UpdateSettings> {
             if (_result.isNotEmpty) Text(_result),
             Wrap(
               spacing: Gap.small,
-              runSpacing: Gap.tiny,
+              runSpacing: Gap.small,
               children: [
                 if (step != null)
                   OutlinedButton(
@@ -314,13 +314,13 @@ class _UpdateSettingsState extends State<UpdateSettings> {
                       onPressed: () => _update(context, state),
                       child: const Text('Update'),
                     ),
-                  TextButton.icon(
+                  OutlinedButton.icon(
                     icon: const Icon(Icons.refresh, size: Sizes.smallIcon),
                     label: Text(_busy ? 'Checking…' : 'Check for updates'),
                     onPressed: _busy ? null : _check,
                   ),
                   if (newer.isNotEmpty)
-                    TextButton.icon(
+                    OutlinedButton.icon(
                       icon: const Icon(
                         Icons.open_in_new,
                         size: Sizes.smallIcon,
@@ -329,7 +329,7 @@ class _UpdateSettingsState extends State<UpdateSettings> {
                       onPressed: _download,
                     ),
                   if (offersCommand)
-                    TextButton.icon(
+                    OutlinedButton.icon(
                       icon: const Icon(Icons.copy, size: Sizes.smallIcon),
                       label: const Text('Copy install command'),
                       onPressed: _copy,

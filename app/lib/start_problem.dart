@@ -26,7 +26,7 @@ class SlowStart extends StatelessWidget {
             Icon(
               Icons.hourglass_empty,
               size: Sizes.bigIcon,
-              color: theme.colorScheme.primary,
+              color: theme.colorScheme.onSurfaceVariant,
             ),
             Text(
               'Sharelink takes longer than usual to start',
@@ -77,7 +77,7 @@ class StartProblem extends StatelessWidget {
           'history stay.',
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancel'),
           ),

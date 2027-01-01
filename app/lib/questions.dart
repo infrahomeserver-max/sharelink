@@ -74,7 +74,7 @@ class _NotificationQuestion extends StatelessWidget {
       "this later in Android's settings.",
     ),
     actions: [
-      TextButton(
+      OutlinedButton(
         onPressed: () => onAnswer(false),
         child: const Text('Not now'),
       ),
@@ -109,7 +109,7 @@ class _TwinQuestion extends StatelessWidget {
       'devices, keep both.',
     ),
     actions: [
-      TextButton(
+      OutlinedButton(
         onPressed: () => onAnswer(false),
         child: const Text('Keep both'),
       ),
@@ -178,7 +178,7 @@ class _Question extends StatelessWidget {
       content: content,
       // Neither answer is focused, so that Enter does not choose one.
       actions: [
-        TextButton(onPressed: () => onAnswer(false), child: Text(no)),
+        OutlinedButton(onPressed: () => onAnswer(false), child: Text(no)),
         FilledButton(onPressed: () => onAnswer(true), child: Text(yes)),
       ],
     );
