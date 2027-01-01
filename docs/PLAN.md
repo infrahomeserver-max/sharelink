@@ -71,12 +71,17 @@ The device tests of 0.2.0 above stay open too.
 
 ## Version 0.2.2 (approved 2027-01-01)
 
-1. **Look:** flat "Ink" instead of glass, in dark and light (SPEC 9.7). Layout and behaviour are unchanged. No new package or font. This replaces the look of 0.2.1, so its device test is done with this one.
-2. **Mark:** the launcher icon's artwork in two flat tones, without a picture file.
+1. **Look:** flat "Ink" instead of glass, in dark and light (SPEC 9.7). Layout and behaviour change only as in 4 and 5. No new package or font. This replaces the look of 0.2.1, so its device test is done with this one.
+2. **Logo:** the launcher icon's own artwork, on a tile with the color of the dark header.
 3. **Buttons:** no action is plain text any more, and all have the same corners.
+4. **Transfers as cards or as a table**, chosen in Settings (SPEC 9.8).
+5. **Tabs:** in Settings everywhere, and on the main screen of a phone (SPEC 9.8).
 
 - [x] auto: contrast in both modes, no gradient, glow, blur or shadow except below dialogs, the accent only on the main button, and the same corners and height for buttons on phones and computers (`app/test/look_test.dart`).
-- [ ] device **[HW]**: the new look on a phone and on a computer, light and dark, outdoors too.
+- [x] auto: the logo has the artwork's own colors (`app/test/icon_test.dart`).
+- [x] auto: the choice is saved, read back and used at once, and older and unknown settings mean cards (`crates/sharelink-core/tests/core.rs`, `app/test/bridge_test.dart`, `app/test/transfer_view_test.dart`).
+- [x] auto: tabs and table fit phones and computers with text up to three times as large, the table has the buttons of the cards, and tabs change at once without animations (`app/test/transfer_view_test.dart`, `app/test/settings_page_test.dart`).
+- [ ] device **[HW]**: the new look, the tabs and the table on a phone and on a computer, light and dark, outdoors too.
 
 ## Progress (2026-12-24)
 

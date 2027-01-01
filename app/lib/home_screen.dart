@@ -10,7 +10,9 @@ import 'refresh.dart';
 import 'send_sheet.dart';
 import 'settings_page.dart';
 import 'src/rust/api/engine.dart';
+import 'tabs.dart';
 import 'theme.dart';
+import 'transfer_table.dart';
 import 'transfer_tile.dart';
 import 'updates.dart';
 
@@ -80,71 +82,102 @@ class HomeScreen extends StatelessWidget {
     ).push(MaterialPageRoute<void>(builder: (_) => PairScreen(state: state)));
   }
 
-  Widget _content(BuildContext context) {
-    if (state.devices.isEmpty && state.transfers.isEmpty) {
-      return _Welcome(onPair: () => _pair(context));
-    }
-    final devices = _devices(context);
-    return LayoutBuilder(
-      builder: (context, size) {
-        if (size.maxWidth < Sizes.wideWindow) {
-          return PullToRefresh(
-            state: state,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(
-                Gap.large,
-                Gap.small,
-                Gap.large,
-                Gap.huge,
-              ),
-              children: [
-                ...devices,
-                const SizedBox(height: Gap.large),
-                ..._transfers(context),
-              ],
-            ),
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: Sizes.devices,
-              child: PullToRefresh(
-                state: state,
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(
-                    Gap.huge,
-                    Gap.small,
-                    Gap.medium,
-                    Gap.huge,
-                  ),
-                  children: devices,
-                ),
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  Gap.medium,
-                  Gap.small,
-                  Gap.huge,
-                  Gap.huge,
-                ),
-                children: _transfers(context),
-              ),
-            ),
-          ],
-        );
-      },
+  bool get _isNew => state.devices.isEmpty && state.transfers.isEmpty;
+
+  /// Whether devices and transfers fit side by side.
+  static bool _isWide(BuildContext context) {
+    final edges = MediaQuery.paddingOf(context).horizontal;
+    return MediaQuery.sizeOf(context).width - edges >= Sizes.wideWindow;
+  }
+
+  /// Devices, transfers and the history, where there is no room for two panes.
+  Widget _tabs(BuildContext context) {
+    const padding = EdgeInsets.fromLTRB(
+      Gap.large,
+      Gap.small,
+      Gap.large,
+      Gap.huge,
+    );
+    return TabBarView(
+      children: [
+        PullToRefresh(
+          state: state,
+          child: ListView(
+            key: const PageStorageKey('devices'),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: padding,
+            children: _devices(context, title: false),
+          ),
+        ),
+        ListView(
+          key: const PageStorageKey('transfers'),
+          padding: padding,
+          children: _transfers(context, title: false),
+        ),
+        HistoryScreen(state: state, isTab: true),
+      ],
     );
   }
 
-  List<Widget> _devices(BuildContext context) => [
+  /// Transfers run on while another tab is open, so their number is in sight.
+  Widget _tabRow() {
+    final active = state.transfers.where((t) => t.active).length;
+    return TabRow(
+      fill: true,
+      tabs: [
+        const ('Devices', null),
+        (
+          'Transfers',
+          active == 0
+              ? null
+              : Semantics(
+                  label: '$active active',
+                  excludeSemantics: true,
+                  child: Badge.count(count: active),
+                ),
+        ),
+        const ('History', null),
+      ],
+    );
+  }
+
+  Widget _panes(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SizedBox(
+        width: Sizes.devices,
+        child: PullToRefresh(
+          state: state,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              Gap.huge,
+              Gap.small,
+              Gap.medium,
+              Gap.huge,
+            ),
+            children: _devices(context, title: true),
+          ),
+        ),
+      ),
+      Expanded(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+            Gap.medium,
+            Gap.small,
+            Gap.huge,
+            Gap.huge,
+          ),
+          children: _transfers(context, title: true),
+        ),
+      ),
+    ],
+  );
+
+  /// Without a [title], the tab says it.
+  List<Widget> _devices(BuildContext context, {required bool title}) => [
     _Heading(
-      'Devices',
+      title ? 'Devices' : null,
       action: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: Gap.small,
@@ -192,11 +225,12 @@ class HomeScreen extends StatelessWidget {
     if (sure) state.clearFinished();
   }
 
-  List<Widget> _transfers(BuildContext context) {
+  List<Widget> _transfers(BuildContext context, {required bool title}) {
     final transfers = state.transfers;
+    final table = state.transferView.value == TransferView.table;
     return [
       _Heading(
-        'Transfers',
+        title ? 'Transfers' : null,
         action: OutlinedButton(
           onPressed: transfers.any((t) => !t.active)
               ? () => _clearFinished(context)
@@ -204,14 +238,73 @@ class HomeScreen extends StatelessWidget {
           child: const Text('Clear finished'),
         ),
       ),
-      for (final transfer in transfers)
-        TransferTile(
-          key: ValueKey(transfer.number),
-          state: state,
-          transfer: transfer,
-        ),
-      if (transfers.isEmpty) const EmptyHint.transfers(),
+      if (transfers.isEmpty)
+        const EmptyHint.transfers()
+      else if (table)
+        TransferTable(state: state, transfers: transfers.toList())
+      else
+        for (final transfer in transfers)
+          TransferTile(
+            key: ValueKey(transfer.number),
+            state: state,
+            transfer: transfer,
+          ),
     ];
+  }
+
+  Widget _body(BuildContext context) {
+    final tabs = !_isNew && !_isWide(context);
+    final body = Column(
+      children: [
+        if (tabs) _tabRow(),
+        UpdateBanner(
+          state: state,
+          onError: (action) => attempt(context, action),
+        ),
+        if (state.notice.isNotEmpty)
+          MaterialBanner(
+            leading: const Icon(Icons.info_outline),
+            content: Text(state.notice),
+            actions: [
+              OutlinedButton(
+                onPressed: state.dismissNotice,
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        Expanded(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: Sizes.page),
+              child: _isNew
+                  ? _Welcome(onPair: () => _pair(context))
+                  : tabs
+                  ? _tabs(context)
+                  : _panes(context),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            Gap.large,
+            Gap.tiny,
+            Gap.large,
+            Gap.small,
+          ),
+          // One line, so that large text leaves room for the devices.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              state.version,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    return tabs ? Tabs(count: 3, child: body) : body;
   }
 
   @override
@@ -220,14 +313,20 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         title: const _Title(),
         actions: [
-          IconButton(
-            tooltip: 'History',
-            icon: const Icon(Icons.history),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => HistoryScreen(state: state),
-              ),
-            ),
+          ListenableBuilder(
+            listenable: state,
+            // With tabs, the history is one of them.
+            builder: (context, _) => !_isNew && !_isWide(context)
+                ? const SizedBox.shrink()
+                : IconButton(
+                    tooltip: 'History',
+                    icon: const Icon(Icons.history),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => HistoryScreen(state: state),
+                      ),
+                    ),
+                  ),
           ),
           ListenableBuilder(
             listenable: state,
@@ -248,52 +347,8 @@ class HomeScreen extends StatelessWidget {
       ),
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: state,
-          builder: (context, _) => Column(
-            children: [
-              UpdateBanner(
-                state: state,
-                onError: (action) => attempt(context, action),
-              ),
-              if (state.notice.isNotEmpty)
-                MaterialBanner(
-                  leading: const Icon(Icons.info_outline),
-                  content: Text(state.notice),
-                  actions: [
-                    OutlinedButton(
-                      onPressed: state.dismissNotice,
-                      child: const Text('OK'),
-                    ),
-                  ],
-                ),
-              Expanded(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: Sizes.page),
-                    child: _content(context),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Gap.large,
-                  Gap.tiny,
-                  Gap.large,
-                  Gap.small,
-                ),
-                // One line, so that large text leaves room for the devices.
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    state.version,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          listenable: Listenable.merge([state, state.transferView]),
+          builder: (context, _) => _body(context),
         ),
       ),
     );
@@ -431,11 +486,15 @@ class EmptyHint extends StatelessWidget {
 class _Heading extends StatelessWidget {
   const _Heading(this.text, {required this.action});
 
-  final String text;
+  final String? text;
   final Widget action;
 
   @override
   Widget build(BuildContext context) {
+    final text = this.text;
+    if (text == null) {
+      return Align(alignment: AlignmentDirectional.centerEnd, child: action);
+    }
     // Wraps on narrow screens and with large text.
     return Wrap(
       alignment: WrapAlignment.spaceBetween,

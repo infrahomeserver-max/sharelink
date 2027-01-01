@@ -78,6 +78,13 @@ pub struct AppSettings {
     /// is used from the next start on.
     pub lan_access: bool,
     pub appearance: Appearance,
+    pub transfer_view: TransferView,
+}
+
+/// How transfers are listed.
+pub enum TransferView {
+    Cards,
+    Table,
 }
 
 /// Whether the app is light or dark.
@@ -580,6 +587,10 @@ impl AppEngine {
                 sharelink_core::Appearance::Light => Appearance::Light,
                 sharelink_core::Appearance::Dark => Appearance::Dark,
             },
+            transfer_view: match settings.transfer_view {
+                sharelink_core::TransferView::Cards => TransferView::Cards,
+                sharelink_core::TransferView::Table => TransferView::Table,
+            },
         }
     }
 
@@ -593,6 +604,10 @@ impl AppEngine {
                 Appearance::System => sharelink_core::Appearance::System,
                 Appearance::Light => sharelink_core::Appearance::Light,
                 Appearance::Dark => sharelink_core::Appearance::Dark,
+            },
+            transfer_view: match settings.transfer_view {
+                TransferView::Cards => sharelink_core::TransferView::Cards,
+                TransferView::Table => sharelink_core::TransferView::Table,
             },
         })
     }

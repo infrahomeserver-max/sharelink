@@ -7,6 +7,7 @@ import 'app_state.dart';
 import 'lan.dart';
 import 'settings_rows.dart';
 import 'src/rust/api/engine.dart';
+import 'tabs.dart';
 import 'theme.dart';
 import 'updates.dart';
 
@@ -14,7 +15,7 @@ Future<void> openSettings(BuildContext context, AppState state) => Navigator.of(
   context,
 ).push(MaterialPageRoute<void>(builder: (_) => SettingsPage(state: state)));
 
-/// The settings in groups. Each change is saved at once. Nothing here depends
+/// The settings on a few tabs. Each change is saved at once. Nothing here depends
 /// on the system it runs on.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({required this.state, super.key});
@@ -73,6 +74,7 @@ class _SettingsPageState extends State<SettingsPage> {
     bool? reduceAnimations,
     bool? lanAccess,
     Appearance? appearance,
+    TransferView? transferView,
   }) => _try(() async {
     final settings = AppSettings(
       name: name ?? _saved.name,
@@ -80,6 +82,7 @@ class _SettingsPageState extends State<SettingsPage> {
       reduceAnimations: reduceAnimations ?? _saved.reduceAnimations,
       lanAccess: lanAccess ?? _saved.lanAccess,
       appearance: appearance ?? _saved.appearance,
+      transferView: transferView ?? _saved.transferView,
     );
     // Enter also takes the focus away, which asks twice to save a name.
     if (settings == _saved) return;
@@ -98,9 +101,10 @@ class _SettingsPageState extends State<SettingsPage> {
     if (folder != null && mounted) await _save(folder: folder);
   }
 
-  List<Widget> _groups() {
+  /// The name of each tab, and the groups on it.
+  Map<String, List<Widget>> _tabs() {
     final state = widget.state;
-    return [
+    final general = [
       _Group(
         title: 'Device',
         children: [
@@ -117,30 +121,50 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
-      _Group(
-        title: 'Network',
-        children: [
-          LanSettings(
-            state: state,
-            enabled: _saved.lanAccess,
-            onEnabled: (on) => _save(lanAccess: on),
-          ),
-          DiagnosticsRow(state: state),
-        ],
-      ),
-      _Group(
-        title: 'Appearance',
-        children: [
-          ThemeSetting(
-            appearance: _saved.appearance,
-            onChanged: (choice) => _save(appearance: choice),
-          ),
-          AnimationSetting(
-            reduce: _saved.reduceAnimations,
-            onReduce: (on) => _save(reduceAnimations: on),
-          ),
-        ],
-      ),
+    ];
+    // The tab is the title of a single group.
+    final transfers = _Group(
+      children: [
+        ChoiceSetting(
+          title: 'Show transfers as',
+          choices: const {
+            TransferView.cards: 'Cards',
+            TransferView.table: 'Table',
+          },
+          chosen: _saved.transferView,
+          onChanged: (choice) => _save(transferView: choice),
+        ),
+      ],
+    );
+    final network = _Group(
+      children: [
+        LanSettings(
+          state: state,
+          enabled: _saved.lanAccess,
+          onEnabled: (on) => _save(lanAccess: on),
+        ),
+        DiagnosticsRow(state: state),
+      ],
+    );
+    final appearance = _Group(
+      children: [
+        ChoiceSetting(
+          title: 'Theme',
+          choices: const {
+            Appearance.system: 'System',
+            Appearance.light: 'Light',
+            Appearance.dark: 'Dark',
+          },
+          chosen: _saved.appearance,
+          onChanged: (choice) => _save(appearance: choice),
+        ),
+        AnimationSetting(
+          reduce: _saved.reduceAnimations,
+          onReduce: (on) => _save(reduceAnimations: on),
+        ),
+      ],
+    );
+    final about = [
       _Group(
         title: 'Updates',
         children: [
@@ -155,49 +179,67 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [About(state: state)],
       ),
     ];
+    return {
+      'General': general,
+      'Transfers': [transfers],
+      'Network': [network],
+      'Appearance': [appearance],
+      _updates: about,
+    };
   }
+
+  static const _updates = 'Updates and About';
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final tabs = _tabs();
     return PopScope(
       onPopInvokedWithResult: (_, _) => unawaited(_saveName()),
       child: Scaffold(
         appBar: AppBar(title: const Text('Settings')),
         body: SafeArea(
           top: false,
-          child: Column(
-            children: [
-              // Above the groups, where it is always in sight.
-              if (_error case final error?)
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(Gap.large),
-                    child: Text(error, style: TextStyle(color: colors.error)),
+          child: Tabs(
+            count: tabs.length,
+            child: Column(
+              children: [
+                ListenableBuilder(
+                  listenable: widget.state,
+                  builder: (context, _) => TabRow(
+                    tabs: [
+                      for (final name in tabs.keys)
+                        (
+                          name,
+                          // Leads on from the one on the settings button.
+                          name == _updates && widget.state.newVersion.isNotEmpty
+                              ? Semantics(
+                                  label: 'New version available',
+                                  child: const Badge(),
+                                )
+                              : null,
+                        ),
+                    ],
                   ),
                 ),
-              Expanded(
-                flex: 3,
-                child: Scrollbar(
-                  child: SingleChildScrollView(
-                    primary: true,
-                    padding: const EdgeInsets.all(Gap.large),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: Sizes.settings,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: Gap.large,
-                          children: _groups(),
-                        ),
-                      ),
+                // Above the groups, where it is always in sight.
+                if (_error case final error?)
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(Gap.large),
+                      child: Text(error, style: TextStyle(color: colors.error)),
                     ),
                   ),
+                Expanded(
+                  flex: 3,
+                  child: TabBarView(
+                    children: [
+                      for (final groups in tabs.values) _Page(groups: groups),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -205,10 +247,49 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-class _Group extends StatelessWidget {
-  const _Group({required this.title, required this.children});
+/// What is on one tab. It scrolls by itself.
+class _Page extends StatefulWidget {
+  const _Page({required this.groups});
 
-  final String title;
+  final List<Widget> groups;
+
+  @override
+  State<_Page> createState() => _PageState();
+}
+
+class _PageState extends State<_Page> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scrollbar(
+    controller: _scroll,
+    child: SingleChildScrollView(
+      controller: _scroll,
+      padding: const EdgeInsets.all(Gap.large),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: Sizes.settings),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: Gap.large,
+            children: widget.groups,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Group extends StatelessWidget {
+  const _Group({required this.children, this.title});
+
+  final String? title;
   final List<Widget> children;
 
   @override
@@ -224,7 +305,8 @@ class _Group extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: Gap.small,
         children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          if (title case final title?)
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
           ...children,
         ],
       ),

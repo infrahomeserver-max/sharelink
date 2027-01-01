@@ -197,11 +197,15 @@ class AppState extends ChangeNotifier {
   /// Light, dark, or like the system.
   late final appearance = ValueNotifier(engine.settings().appearance);
 
+  /// Transfers as cards or as a table.
+  late final transferView = ValueNotifier(engine.settings().transferView);
+
   Future<void> saveSettings(AppSettings settings) async {
     await engine.setSettings(settings: settings);
     if (_disposed) return;
     reduceAnimations.value = settings.reduceAnimations;
     appearance.value = settings.appearance;
+    transferView.value = settings.transferView;
   }
 
   final Future<List<String>> Function() pickFiles;
@@ -860,6 +864,7 @@ class AppState extends ChangeNotifier {
     unawaited(_events.cancel());
     reduceAnimations.dispose();
     appearance.dispose();
+    transferView.dispose();
     super.dispose();
   }
 }

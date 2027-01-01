@@ -230,6 +230,7 @@ class FakeEngine implements AppEngine {
 
   bool lanAccess = false;
   Appearance appearance = Appearance.system;
+  TransferView transferView = TransferView.cards;
 
   @override
   AppSettings settings() => AppSettings(
@@ -238,6 +239,7 @@ class FakeEngine implements AppEngine {
     reduceAnimations: false,
     lanAccess: lanAccess,
     appearance: appearance,
+    transferView: transferView,
   );
 
   @override
@@ -245,10 +247,12 @@ class FakeEngine implements AppEngine {
     if (settingsProblem.isNotEmpty) throw settingsProblem;
     lanAccess = settings.lanAccess;
     appearance = settings.appearance;
+    transferView = settings.transferView;
     final theme = appearance == Appearance.system ? '' : ' ${appearance.name}';
+    final table = transferView == TransferView.table ? ' table' : '';
     calls.add(
       'settings ${settings.name} ${settings.folder} '
-      '${settings.reduceAnimations}${lanAccess ? ' lan' : ''}$theme',
+      '${settings.reduceAnimations}${lanAccess ? ' lan' : ''}$theme$table',
     );
   }
 
@@ -393,6 +397,8 @@ class FakeNotifications implements PhoneNotifications {
   }
 }
 
+/// In a window where devices and transfers are side by side, unless the test has
+/// set another size.
 Future<FakeEngine> open(
   WidgetTester tester, {
   List<Device> paired = const [phone],
@@ -408,6 +414,10 @@ Future<FakeEngine> open(
   Object onGitHub = noUpdate,
   QrCamera? camera,
 }) async {
+  if (tester.view.physicalSize == const Size(800, 600) * 3) {
+    tester.view.physicalSize = const Size(1180, 760) * 3;
+    addTearDown(tester.view.resetPhysicalSize);
+  }
   final engine = FakeEngine()
     ..paired = paired
     ..known = known
@@ -439,6 +449,31 @@ Future<void> emit(WidgetTester tester, FakeEngine engine, AppEvent e) async {
   engine.sink.add(e);
   await tester.pump();
   await tester.pump();
+}
+
+Future<void> openTab(WidgetTester tester, String name) async {
+  final tab = find.widgetWithText(Tab, name);
+  await tester.ensureVisible(tab);
+  await tester.pumpAndSettle();
+  // With huge text, a tab can be wider than the window.
+  final window = tester.view.physicalSize / tester.view.devicePixelRatio;
+  final visible = (Offset.zero & window).intersect(tester.getRect(tab));
+  await tester.tapAt(visible.center);
+  await tester.pumpAndSettle();
+}
+
+/// Opens the settings at a tab.
+Future<void> openSettings(WidgetTester tester, String tab) async {
+  await tester.tap(find.byTooltip('Settings'));
+  await tester.pumpAndSettle();
+  await openTab(tester, tab);
+}
+
+Future<void> openDiagnostics(WidgetTester tester) async {
+  await openSettings(tester, 'Network');
+  await tester.ensureVisible(find.text('Diagnostics'));
+  await tester.tap(find.text('Diagnostics'));
+  await tester.pumpAndSettle();
 }
 
 Future<void> openPairing(WidgetTester tester) async {
@@ -1034,8 +1069,7 @@ void main() {
 
   testWidgets('reduces animations at once', (tester) async {
     await open(tester);
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
+    await openSettings(tester, 'Appearance');
     await tester.ensureVisible(find.text('Reduce animations'));
     await tester.pump();
     await tester.tap(find.text('Reduce animations'));
@@ -1043,11 +1077,6 @@ void main() {
     final context = tester.element(find.text('Reduce animations'));
     expect(MediaQuery.disableAnimationsOf(context), true);
   });
-
-  Future<void> openSettings(WidgetTester tester) async {
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-  }
 
   Future<void> switchLan(WidgetTester tester) async {
     await tester.ensureVisible(find.text('Connect by address'));
@@ -1060,7 +1089,7 @@ void main() {
     tester,
   ) async {
     final engine = await open(tester);
-    await openSettings(tester);
+    await openSettings(tester, 'Network');
     expect(find.textContaining('29417'), findsNothing);
     expect(engine.calls, isEmpty);
     await switchLan(tester);
@@ -1094,7 +1123,7 @@ void main() {
         problem: '',
         addresses: ['192.168.1.20:29417'],
       );
-    await openSettings(tester);
+    await openSettings(tester, 'Network');
     expect(find.text('192.168.1.20:29417'), findsOneWidget);
     expect(find.textContaining('after a restart'), findsNothing);
     final copy = find.byTooltip('Copy 192.168.1.20:29417');
@@ -1119,7 +1148,7 @@ void main() {
         problem: 'UDP port 29417 cannot be used',
         addresses: [],
       );
-    await openSettings(tester);
+    await openSettings(tester, 'Network');
     expect(find.textContaining('cannot be used'), findsOneWidget);
   });
 
@@ -1410,7 +1439,7 @@ void main() {
   testWidgets('shows ended transfers, and clears them only after asking', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(320, 568);
+    tester.view.physicalSize = const Size(1000, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final engine = await open(tester, now: () => DateTime(2026, 12, 24, 18));
@@ -1727,8 +1756,7 @@ void main() {
 
   testWidgets('checks for updates in Settings', (tester) async {
     final engine = await open(tester);
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
+    await openSettings(tester, 'Updates and About');
     expect(find.text('Installed: 0.1.1 (build 1234567)'), findsOneWidget);
 
     Future<void> check(Object answer) async {
@@ -1767,11 +1795,7 @@ void main() {
   testWidgets('shows how it looks for devices', (tester) async {
     final day = DateTime(2026, 12, 25, 14, 30);
     final engine = await open(tester, now: () => day);
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Diagnostics'));
-    await tester.tap(find.text('Diagnostics'));
-    await tester.pumpAndSettle();
+    await openDiagnostics(tester);
     expect(find.text('This device is on no network.'), findsOneWidget);
     expect(find.text('Not yet'), findsNWidgets(2));
 
@@ -1817,11 +1841,7 @@ void main() {
         return null;
       },
     );
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Diagnostics'));
-    await tester.tap(find.text('Diagnostics'));
-    await tester.pumpAndSettle();
+    await openDiagnostics(tester);
     await emit(
       tester,
       engine,
@@ -1862,11 +1882,7 @@ void main() {
 
   testWidgets('says what holds a transfer up', (tester) async {
     final engine = await open(tester);
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Diagnostics'));
-    await tester.tap(find.text('Diagnostics'));
-    await tester.pumpAndSettle();
+    await openDiagnostics(tester);
     expect(find.text('Transfers'), findsNothing);
 
     await emit(
@@ -1930,11 +1946,7 @@ void main() {
       expect(find.textContaining(text), findsOneWidget);
     }
 
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Diagnostics'));
-    await tester.tap(find.text('Diagnostics'));
-    await tester.pumpAndSettle();
+    await openDiagnostics(tester);
     await shows('does not hear it, since searching does not work here');
 
     engine.found = const Diagnostics(
@@ -2002,7 +2014,7 @@ void main() {
   ) async {
     // Room for two devices and two transfers, since lists build only what is
     // visible.
-    tester.view.physicalSize = const Size(800, 1200) * 3;
+    tester.view.physicalSize = const Size(1200, 1200) * 3;
     addTearDown(tester.view.reset);
     const twin = Device(id: 'id2', name: 'Phone');
     final engine = await open(tester, paired: [phone, twin]);

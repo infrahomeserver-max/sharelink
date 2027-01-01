@@ -1,6 +1,6 @@
 use sharelink_core::{
-    Appearance, ConnectionNews, DeviceInfo, HistoryEntry, Settings, Store, connect_to_pair,
-    send_until_done,
+    Appearance, ConnectionNews, DeviceInfo, HistoryEntry, Settings, Store, TransferView,
+    connect_to_pair, send_until_done,
 };
 use sharelink_net::{
     About, Connection, DiscoveryKey, Error, Inbound, Node, OnProgress, PairedDevice, Platform,
@@ -140,8 +140,15 @@ fn settings_are_kept_and_checked() {
         reduce_animations: true,
         lan_access: true,
         appearance: Appearance::Dark,
+        transfer_view: TransferView::Cards,
     };
     let default = store.settings().unwrap();
+    assert_eq!(default.transfer_view, TransferView::Cards);
+    for view in [TransferView::Table, TransferView::Cards] {
+        settings.transfer_view = view;
+        store.save_settings(&settings).unwrap();
+        assert_eq!(store.settings().unwrap(), settings);
+    }
     assert!(!default.lan_access, "opens nothing unless asked to");
     assert_eq!(default.appearance, Appearance::Dark, "on the first start");
     for appearance in [Appearance::System, Appearance::Light, Appearance::Dark] {
@@ -155,9 +162,12 @@ fn settings_are_kept_and_checked() {
     assert_eq!((old.name.as_str(), old.reduce_animations), ("Old", false));
     assert!(!old.lan_access);
     assert_eq!(old.appearance, Appearance::Dark);
+    assert_eq!(old.transfer_view, TransferView::Cards);
     // As a newer version could write it.
-    fs::write(dir.0.join("settings"), "name\tNew\ntheme\tsepia\n").unwrap();
+    let text = "name\tNew\ntheme\tsepia\ntransfers\ttiles\n";
+    fs::write(dir.0.join("settings"), text).unwrap();
     let new = store.settings().unwrap();
+    assert_eq!(new.transfer_view, TransferView::Cards);
     assert_eq!(
         (new.name.as_str(), new.appearance),
         ("New", Appearance::System)

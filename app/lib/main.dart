@@ -84,6 +84,7 @@ Future<AppState> _startOnAndroid(StartAttempt attempt) async {
       reduceAnimations: false,
       lanAccess: false,
       appearance: saved.appearance,
+      transferView: saved.transferView,
     );
     await engine.setSettings(settings: settings);
   }

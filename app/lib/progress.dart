@@ -116,12 +116,14 @@ class ProgressBar extends StatelessWidget {
     required this.fraction,
     required this.label,
     this.moving = true,
+    this.height = Sizes.bar,
     super.key,
   });
 
   final double fraction;
   final String label;
   final bool moving;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -133,7 +135,7 @@ class ProgressBar extends StatelessWidget {
         value: fraction,
         closeEnough: 0.0005,
         builder: (_, shown) => CustomPaint(
-          size: const Size(double.infinity, Sizes.bar),
+          size: Size(double.infinity, height),
           painter: _BarPainter(
             fraction: shown,
             back: colors.surfaceContainerHighest,

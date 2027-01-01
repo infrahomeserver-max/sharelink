@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/settings_page.dart';
 
-import 'app_test.dart' show FakeEngine, open;
+import 'app_test.dart' show FakeEngine, open, openTab;
 
 /// Desktop windows and phones, down to sizes that nobody should have to use.
 const _sizes = {
@@ -18,31 +18,26 @@ const _sizes = {
   'a phone on its side': Size(740, 360),
 };
 
-const _sections = [
-  'Device',
-  'Receiving',
-  'Network',
-  'Appearance',
-  'Updates',
-  'About',
-];
-
 const _automatic = 'Check automatically, once a day at most';
+const _updates = 'Updates and About';
 
-const _rows = [
-  'Name of this device',
-  'Choose another folder',
-  'Connect by address',
-  'Diagnostics',
-  'Theme',
-  'System',
-  'Light',
-  'Dark',
-  'Reduce animations',
-  'Check for updates',
-  _automatic,
-  'Copy version info',
-];
+/// Each tab with the titles of its groups, and then its rows.
+const _tabs = {
+  'General': (
+    ['Device', 'Receiving'],
+    ['Name of this device', 'Choose another folder'],
+  ),
+  'Transfers': (<String>[], ['Show transfers as', 'Cards', 'Table']),
+  'Network': (<String>[], ['Connect by address', 'Diagnostics']),
+  'Appearance': (
+    <String>[],
+    ['Theme', 'System', 'Light', 'Dark', 'Reduce animations'],
+  ),
+  _updates: (
+    ['Updates', 'About'],
+    ['Check for updates', _automatic, 'Copy version info'],
+  ),
+};
 
 /// The systems that Sharelink runs on.
 const _systems = TargetPlatformVariant({
@@ -95,10 +90,19 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
     expect(find.text('Save'), findsNothing);
     var last = 0.0;
-    for (final section in _sections) {
-      final top = tester.getTopLeft(find.text(section)).dy;
-      expect(top, greaterThan(last), reason: 'the order of $section');
-      last = top;
+    for (final MapEntry(key: name, value: (titles, _)) in _tabs.entries) {
+      final left = tester.getTopLeft(find.widgetWithText(Tab, name)).dx;
+      expect(left, greaterThan(last), reason: 'the order of $name');
+      last = left;
+      await openTab(tester, name);
+      for (final title in titles) {
+        expect(find.text(title), findsOneWidget);
+      }
+      for (final (others, _) in _tabs.values) {
+        for (final other in others.where((t) => !titles.contains(t))) {
+          expect(find.text(other), findsNothing, reason: '$other in $name');
+        }
+      }
     }
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
@@ -111,8 +115,15 @@ void main() {
   ) async {
     final semantics = tester.ensureSemantics();
     await _open(tester);
-    for (final title in _sections) {
-      expect(tester.getSemantics(find.text(title)).label, title);
+    for (final MapEntry(key: name, value: (titles, _)) in _tabs.entries) {
+      await openTab(tester, name);
+      final tab = find.widgetWithText(Tab, name);
+      final read = tester.getSemantics(tab);
+      expect(read.label, startsWith(name));
+      expect(read, isSemantics(isSelected: true));
+      for (final title in titles) {
+        expect(tester.getSemantics(find.text(title)).label, title);
+      }
     }
     semantics.dispose();
   }, variant: _systems);
@@ -124,14 +135,18 @@ void main() {
       ) async {
         await _open(tester, size: size, textScale: textScale);
         // Anything that does not fit fails the test by itself.
-        for (final row in [..._sections, ..._rows]) {
-          await _show(tester, row);
-          expect(find.text(row).hitTestable(), findsOneWidget, reason: row);
+        for (final MapEntry(key: name, value: (titles, rows))
+            in _tabs.entries) {
+          await openTab(tester, name);
+          for (final row in [...titles, ...rows]) {
+            await _show(tester, row);
+            expect(find.text(row).hitTestable(), findsOneWidget, reason: row);
+          }
+          expect(find.byType(BackButton).hitTestable(), findsOneWidget);
+          final card = tester.getRect(find.byType(Card).first);
+          expect(card.width, lessThanOrEqualTo(640));
+          expect(card.center.dx, closeTo(size.width / 2, 1));
         }
-        expect(find.byType(BackButton).hitTestable(), findsOneWidget);
-        final card = tester.getRect(find.byType(Card).first);
-        expect(card.width, lessThanOrEqualTo(640));
-        expect(card.center.dx, closeTo(size.width / 2, 1));
       });
     }
   }
@@ -158,14 +173,18 @@ void main() {
 
   testWidgets('each change on the page is saved at once', (tester) async {
     final engine = await _open(tester);
+    await openTab(tester, 'Appearance');
     await _tap(tester, 'Reduce animations');
     expect(engine.calls, ['settings Desk /in true']);
+    await openTab(tester, 'General');
     await _tap(tester, 'Choose another folder');
     expect(engine.calls.last, 'settings Desk /new true');
     expect(find.text('/new'), findsOneWidget);
+    await openTab(tester, 'Network');
     await _tap(tester, 'Connect by address');
     expect(engine.calls.last, 'settings Desk /new true lan');
     expect(find.textContaining('after a restart'), findsOneWidget);
+    await openTab(tester, _updates);
     await _tap(tester, _automatic);
     expect(engine.calls.last, 'automatic updates false');
     expect(engine.calls, hasLength(4));
@@ -173,6 +192,7 @@ void main() {
 
   testWidgets('a theme is used and saved at once', (tester) async {
     final engine = await _open(tester);
+    await openTab(tester, 'Appearance');
     Brightness shown() =>
         Theme.of(tester.element(find.byType(SettingsPage))).brightness;
     for (final (choice, saved, brightness) in [
@@ -187,6 +207,44 @@ void main() {
       expect(tester.widget<ChoiceChip>(chip).selected, true);
     }
     expect(engine.calls, hasLength(3));
+  });
+
+  testWidgets('a new name is saved when another tab opens', (tester) async {
+    final engine = await _open(tester);
+    await tester.enterText(find.byType(TextField), 'Office');
+    await openTab(tester, 'Network');
+    expect(engine.calls, ['settings Office /in false']);
+    expect(tester.testTextInput.isVisible, false);
+    await openTab(tester, 'General');
+    expect(find.text('Office'), findsOneWidget);
+
+    // Swiping leaves the tab too.
+    await tester.enterText(find.byType(TextField), 'Desk 2');
+    await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 2000);
+    await tester.pumpAndSettle();
+    expect(find.text('Show transfers as'), findsOneWidget);
+    expect(engine.calls.last, 'settings Desk 2 /in false');
+  });
+
+  testWidgets('tabs change at once without animations', (tester) async {
+    await _open(tester);
+    Future<bool> moves(String tab) async {
+      await tester.tap(find.widgetWithText(Tab, tab));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      final moving = tester.binding.hasScheduledFrame;
+      final position = DefaultTabController.of(
+        tester.element(find.byType(TabBarView)),
+      ).animation!.value;
+      await tester.pumpAndSettle();
+      return moving && position != position.roundToDouble();
+    }
+
+    expect(await moves('Appearance'), true);
+    await _tap(tester, 'Reduce animations');
+    expect(find.text('Theme'), findsOneWidget, reason: 'the tab stays open');
+    expect(await moves('Network'), false);
+    expect(find.text('Diagnostics'), findsOneWidget);
   });
 
   testWidgets('a new name is saved with Enter, or when leaving it', (
@@ -231,6 +289,7 @@ void main() {
 
   testWidgets('says why something could not be saved', (tester) async {
     final engine = await _open(tester);
+    await openTab(tester, 'Appearance');
     engine.settingsProblem = 'the disk is full';
     await _tap(tester, 'Reduce animations');
     expect(find.textContaining('the disk is full'), findsOneWidget);
@@ -258,6 +317,7 @@ void main() {
       },
     );
     await _open(tester);
+    await openTab(tester, _updates);
     const version = 'Sharelink 0.1.1 (build 1234567)';
     expect(find.text(version), findsOneWidget);
     expect(find.textContaining('Apache'), findsNothing);

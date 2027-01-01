@@ -197,6 +197,7 @@ fn starting_over_gives_a_new_identity_without_paired_devices() {
         reduce_animations: false,
         lan_access: false,
         appearance: Default::default(),
+        transfer_view: Default::default(),
     };
     store.save_settings(&settings).unwrap();
     let phone = PairedDevice {

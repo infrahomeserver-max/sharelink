@@ -75,6 +75,7 @@ impl Device {
             reduce_animations: false,
             lan_access,
             appearance: Default::default(),
+            transfer_view: Default::default(),
         };
         store.save_settings(&settings).unwrap();
         let key = store.key().unwrap();

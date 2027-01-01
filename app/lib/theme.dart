@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:material_ui/material_ui.dart';
 
 /// The whole look of the app, the same on every system: flat, solid surfaces
@@ -82,6 +80,10 @@ abstract final class Sizes {
   static const dotRing = 2.5;
 
   static const bar = 8.0;
+
+  /// In a row of the table.
+  static const thinBar = 4.0;
+  static const tab = 48.0;
   static const spinner = 20.0;
   static const spinnerLine = 2.0;
   static const menuLabel = 32.0;
@@ -101,6 +103,23 @@ abstract final class Sizes {
   static const history = 720.0;
   static const page = 1200.0;
   static const chip = 200.0;
+}
+
+/// How wide the columns of the table of transfers are, for text of normal size.
+/// All of them fit next to the devices in a window of the usual size.
+abstract final class Columns {
+  /// At least. It gets what the others leave.
+  static const name = 104.0;
+  static const device = 92.0;
+  static const direction = 76.0;
+  static const size = 68.0;
+  static const progress = 72.0;
+  static const speed = 80.0;
+  static const status = 72.0;
+
+  /// A button in a row, which is larger where fingers press it.
+  static const button = 34.0;
+  static const touchButton = 48.0;
 }
 
 /// For names, headings and numbers that stand out.
@@ -181,7 +200,20 @@ ThemeData appTheme(Brightness brightness, {bool moving = true}) {
         visualDensity: VisualDensity.adaptivePlatformDensity,
       ),
     ),
-    badgeTheme: BadgeThemeData(backgroundColor: colors.primary),
+    badgeTheme: BadgeThemeData(
+      backgroundColor: colors.primary,
+      textColor: colors.onPrimary,
+    ),
+    // The line below the chosen tab has the accent. Its text is brighter too.
+    tabBarTheme: TabBarThemeData(
+      labelColor: colors.onSurface,
+      unselectedLabelColor: colors.onSurfaceVariant,
+      labelStyle: _text.labelLarge,
+      unselectedLabelStyle: _text.labelLarge,
+      indicatorColor: colors.primary,
+      dividerColor: colors.outlineVariant,
+      labelPadding: const EdgeInsets.symmetric(horizontal: Gap.medium),
+    ),
     dialogTheme: DialogThemeData(
       backgroundColor: colors.surfaceContainerHigh,
       // The only shadow in the app.
@@ -264,177 +296,38 @@ const barrier = Colors.black54;
 const qrPaper = Colors.white;
 const qrInk = Colors.black;
 
-/// The second tone of the mark: a lighter tint of the accent.
-Color markTint(ColorScheme colors) => Color.lerp(
-  colors.primary,
-  Colors.white,
-  colors.brightness == Brightness.dark ? 0.65 : 0.25,
-)!;
+/// The surface of the dark header. The logo has it behind its artwork, which
+/// scripts/icons.sh puts there. In light mode too, since the artwork is made
+/// for a dark tile and would look washed out on a light one.
+const logoTile = Color(0xFF0A0A0B);
 
-/// The artwork of the launcher icon, drawn flat in two tones: two arrows that
-/// hold each other, waves, and a shield with a lock. Its tile has the color of
-/// the header, so only a thin border shows it.
+/// The picture of the launcher icon. On the dark header, only a thin border
+/// shows its tile.
 class Mark extends StatelessWidget {
   const Mark({super.key});
 
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: const Size.square(Sizes.logo),
-    painter: _MarkPainter(Theme.of(context).colorScheme),
-  );
-}
-
-class _MarkPainter extends CustomPainter {
-  const _MarkPainter(this.colors);
-
-  final ColorScheme colors;
+  static const picture = AssetImage('assets/logo.png');
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final tile = RRect.fromRectAndRadius(
-      (Offset.zero & size).deflate(Sizes.line / 2),
-      const Radius.circular(Sizes.logoCorner),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    const corners = BorderRadius.all(Radius.circular(Sizes.logoCorner));
+    return Container(
+      width: Sizes.logo,
+      height: Sizes.logo,
+      clipBehavior: Clip.antiAlias,
+      decoration: const BoxDecoration(color: logoTile, borderRadius: corners),
+      // Over the picture, so that its corners are covered too.
+      foregroundDecoration: dark
+          ? BoxDecoration(
+              border: Border.all(color: colors.outlineVariant),
+              borderRadius: corners,
+            )
+          : null,
+      child: const Image(image: picture, filterQuality: FilterQuality.medium),
     );
-    canvas
-      ..drawRRect(tile, Paint()..color = colors.surface)
-      ..drawRRect(
-        tile,
-        Paint()
-          ..color = colors.outlineVariant
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = Sizes.line,
-      )
-      ..save()
-      // All numbers below are pixels of assets/icon, which is 1024 wide.
-      ..scale(size.width / 1024)
-      // A little larger than there, around its middle.
-      ..translate(512, 512)
-      ..scale(1.08)
-      ..translate(-512, -517);
-
-    final accent = colors.primary;
-    final tint = markTint(colors);
-    void line(
-      Path path,
-      Color color,
-      double width, [
-      StrokeCap cap = StrokeCap.butt,
-    ]) => canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = width
-        ..strokeCap = cap,
-    );
-    void fill(Path path, Color color) =>
-        canvas.drawPath(path, Paint()..color = color);
-    Path shape(List<Offset> corners) => Path()..addPolygon(corners, true);
-
-    // What is in front keeps its distance to what is behind it.
-    const gap = 18.0;
-    void apart(Path path, [double width = 0]) => canvas.drawPath(
-      path,
-      Paint()
-        ..color = colors.surface
-        ..style = PaintingStyle.stroke
-        ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = width + 2 * gap,
-    );
-
-    // The angle at which the straight parts meet the round ones.
-    const turn = 0.65;
-    const band = 100.0;
-
-    // The arrow behind: from the middle around the right, and its tip, which
-    // comes out on the left.
-    fill(
-      shape(const [Offset(300, 650), Offset(470, 584), Offset(316, 500)]),
-      tint,
-    );
-    line(
-      Path()
-        ..moveTo(468, 397)
-        ..arcTo(
-          Rect.fromCircle(center: const Offset(686, 375), radius: 160),
-          pi + turn,
-          pi + 0.8,
-          false,
-        ),
-      tint,
-      band,
-    );
-
-    // The arrow in front: around the left, with a tip at both ends.
-    final right = shape(const [
-      Offset(370, 358),
-      Offset(522, 470),
-      Offset(370, 582),
-    ]);
-    final up = shape(const [
-      Offset(552, 440),
-      Offset(722, 378),
-      Offset(714, 566),
-    ]);
-    final around = Path()
-      ..moveTo(380, 468)
-      ..lineTo(342, 468)
-      ..arcTo(
-        Rect.fromCircle(center: const Offset(342, 637), radius: 169),
-        -pi / 2,
-        -(3 * pi / 2 - turn),
-        false,
-      )
-      ..lineTo(660, 488);
-    apart(right);
-    apart(up);
-    line(around, accent, band);
-    fill(right, accent);
-    fill(up, accent);
-
-    for (final radius in [97.0, 152.0, 208.0]) {
-      line(
-        Path()..addArc(
-          Rect.fromCircle(center: const Offset(400, 395), radius: radius),
-          pi * 1.06,
-          pi * 0.49,
-        ),
-        tint,
-        32,
-        StrokeCap.round,
-      );
-    }
-
-    final shield = Path()
-      ..moveTo(738, 560)
-      ..quadraticBezierTo(790, 604, 858, 608)
-      ..quadraticBezierTo(868, 786, 738, 852)
-      ..quadraticBezierTo(608, 786, 618, 608)
-      ..quadraticBezierTo(686, 604, 738, 560)
-      ..close();
-    apart(shield, 34);
-    fill(shield, colors.surface);
-    line(shield, tint, 34);
-    fill(
-      Path()..addRRect(
-        RRect.fromLTRBR(680, 690, 796, 778, const Radius.circular(14)),
-      ),
-      accent,
-    );
-    line(
-      Path()
-        ..moveTo(706, 698)
-        ..lineTo(706, 668)
-        ..arcToPoint(const Offset(770, 668), radius: const Radius.circular(32))
-        ..lineTo(770, 698),
-      accent,
-      26,
-    );
-    canvas.restore();
   }
-
-  @override
-  bool shouldRepaint(_MarkPainter old) => old.colors != colors;
 }
 
 /// The system's own way to show the next screen, but in the app's time.
@@ -520,7 +413,7 @@ final _dark = _greys(Brightness.dark).copyWith(
   onPrimaryContainer: const Color(0xFFF2F2F3),
   secondaryContainer: const Color(0xFF232327),
   onSecondaryContainer: const Color(0xFFF2F2F3),
-  surface: const Color(0xFF0A0A0B),
+  surface: logoTile,
   onSurface: const Color(0xFFF2F2F3),
   onSurfaceVariant: const Color(0xFFA6A6AE),
   surfaceContainerLowest: const Color(0xFF060607),

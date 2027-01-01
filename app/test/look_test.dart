@@ -10,7 +10,7 @@ import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/start_problem.dart';
 import 'package:sharelink_app/theme.dart';
 
-import 'app_test.dart' show emit, event, link, open;
+import 'app_test.dart' show emit, event, link, open, openTab;
 
 /// How WCAG 2 measures contrast, from 1 to 21.
 double _contrast(Color a, Color b) {
@@ -82,8 +82,7 @@ void main() {
         ],
         ('progress', colors.primary, colors.surfaceContainerHighest),
         ('check mark', colors.primary, chosenColor(colors)),
-        ('first tone of the mark', colors.primary, page),
-        ('second tone of the mark', markTint(colors), page),
+        ('line below a tab', colors.primary, page),
       ]) {
         expect(_contrast(front, back), greaterThanOrEqualTo(3), reason: name);
       }
@@ -220,11 +219,7 @@ void main() {
 
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        check,
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
+      await openTab(tester, 'Updates and About');
       expect(tester.widget(check), isA<OutlinedButton>());
       expect(corners(check), expected);
       expect(heightOf(check), height);
@@ -307,6 +302,7 @@ void main() {
           reduceAnimations: old.reduceAnimations,
           lanAccess: old.lanAccess,
           appearance: choice,
+          transferView: old.transferView,
         ),
       );
       await tester.pumpAndSettle();
@@ -369,6 +365,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await open(tester);
+      if (width < Sizes.wideWindow) await openTab(tester, 'Transfers');
       expect(find.text(noTransfers), findsOneWidget, reason: '$width');
     }
     await tester.tap(find.byTooltip('History'));

@@ -4,8 +4,11 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
-- A calmer, flat look in dark and in light, instead of glass and glow. Percentage and speed are larger. Everything is where it was. Not tried on real devices yet.
+- A calmer, flat look in dark and in light, instead of glass and glow. Percentage and speed are larger.
+- Settings has tabs instead of one long page. On a phone, the main screen has the tabs Devices, Transfers and History.
+- Transfers can be shown as a compact table instead of cards: Settings, Transfers, "Show transfers as".
 - Actions that were plain text, such as "Check for updates", "Clear finished" and "Cancel", now look like buttons. So do pause, cancel and "Show in folder".
+- Not tried on real devices yet: everything new in this version.
 
 ## 0.2.1 (2027-01-01)
 

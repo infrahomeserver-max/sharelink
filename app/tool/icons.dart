@@ -1,11 +1,14 @@
 // Makes the icons of all platforms from the pictures in assets/icon/. It only
-// scales them, and changes nothing else. Run it with scripts/icons.sh.
+// scales them, and for the logo in the app, changes the color of the background.
+// Run it with scripts/icons.sh.
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sharelink_app/theme.dart' show logoTile;
 
 const _res = 'android/app/src/main/res';
 const _mac = 'macos/Runner/Assets.xcassets/AppIcon.appiconset';
@@ -53,6 +56,53 @@ class _Picture {
       }
     }
     return _Picture(to, result);
+  }
+
+  /// The same picture with its near-black background in exactly [color], and
+  /// every other pixel as it is. What is enclosed by the shield is part of the
+  /// artwork, so it is not touched either, however dark it is.
+  _Picture onTile(Color color) {
+    int at(int x, int y) => y * size + x;
+    int light(int i) =>
+        max(pixels[i * 4], max(pixels[i * 4 + 1], pixels[i * 4 + 2]));
+    // Spreads from the edge, and from inside both loops, up to the artwork.
+    const artwork = 110;
+    final outside = Uint8List(size * size);
+    final open = <int>[
+      for (var i = 0; i < size; i++) ...[
+        at(i, 0),
+        at(i, size - 1),
+        at(0, i),
+        at(size - 1, i),
+      ],
+      at(size * 740 ~/ 1024, size * 300 ~/ 1024),
+      at(size * 300 ~/ 1024, size * 750 ~/ 1024),
+    ];
+    while (open.isNotEmpty) {
+      final i = open.removeLast();
+      if (outside[i] == 1 || light(i) >= artwork) continue;
+      outside[i] = 1;
+      final (x, y) = (i % size, i ~/ size);
+      if (x > 0) open.add(i - 1);
+      if (x < size - 1) open.add(i + 1);
+      if (y > 0) open.add(i - size);
+      if (y < size - 1) open.add(i + size);
+    }
+    // All of the background is darker than the first, and the lines on it are
+    // lighter than the second. Between them, the edges stay smooth.
+    const background = 38;
+    const line = 64;
+    final to = [color.r, color.g, color.b];
+    final result = Uint8List.fromList(pixels);
+    for (var i = 0; i < size * size; i++) {
+      if (outside[i] == 0) continue;
+      final keep = ((light(i) - background) / (line - background)).clamp(0, 1);
+      for (var c = 0; c < 3; c++) {
+        final old = pixels[i * 4 + c];
+        result[i * 4 + c] = (old * keep + to[c] * 255 * (1 - keep)).round();
+      }
+    }
+    return _Picture(size, result);
   }
 
   Future<ui.Image> _image() async {
@@ -174,6 +224,15 @@ void main() {
     await _write(
       'linux/runner/resources/sharelink.png',
       await rounded.scaled(256).png(),
+    );
+    // At the top of the app, where it is 36 dp wide. Its tile has the color of
+    // the dark header. The large one is only to look at.
+    final square = await _Picture.open('sharelink-icon-square-1024.png');
+    final logo = square.onTile(logoTile);
+    await _write('assets/logo.png', await logo.scaled(128).png());
+    await _write(
+      '../target/screenshots/logo-large.png',
+      await logo.scaled(576).png(),
     );
   });
 }

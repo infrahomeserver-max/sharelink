@@ -78,7 +78,9 @@ void main() {
       reduceAnimations: true,
       lanAccess: true,
       appearance: Appearance.light,
+      transferView: TransferView.table,
     );
+    expect(engine.settings().transferView, TransferView.cards);
     expect(engine.settings().lanAccess, false, reason: 'off by default');
     expect(engine.settings().appearance, Appearance.dark);
     await engine.setSettings(settings: settings);
@@ -86,6 +88,7 @@ void main() {
     expect(engine.settings().reduceAnimations, true);
     expect(engine.settings().lanAccess, true);
     expect(engine.settings().appearance, Appearance.light);
+    expect(engine.settings().transferView, TransferView.table);
     // Only from the next start on.
     final lan = await engine.lan();
     expect((lan.active, lan.port, lan.addresses.length), (false, 29417, 0));
@@ -100,6 +103,7 @@ void main() {
       reduceAnimations: false,
       lanAccess: false,
       appearance: Appearance.system,
+      transferView: TransferView.cards,
     );
     await expectLater(
       engine.setSettings(settings: missing),

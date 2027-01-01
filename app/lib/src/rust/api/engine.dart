@@ -232,6 +232,7 @@ class AppSettings {
   /// is used from the next start on.
   final bool lanAccess;
   final Appearance appearance;
+  final TransferView transferView;
 
   const AppSettings({
     required this.name,
@@ -239,6 +240,7 @@ class AppSettings {
     required this.reduceAnimations,
     required this.lanAccess,
     required this.appearance,
+    required this.transferView,
   });
 
   @override
@@ -247,7 +249,8 @@ class AppSettings {
       folder.hashCode ^
       reduceAnimations.hashCode ^
       lanAccess.hashCode ^
-      appearance.hashCode;
+      appearance.hashCode ^
+      transferView.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -258,7 +261,8 @@ class AppSettings {
           folder == other.folder &&
           reduceAnimations == other.reduceAnimations &&
           lanAccess == other.lanAccess &&
-          appearance == other.appearance;
+          appearance == other.appearance &&
+          transferView == other.transferView;
 }
 
 /// Whether the app is light or dark.
@@ -660,6 +664,9 @@ class StartError implements FrbException {
           message == other.message &&
           keyUnreadable == other.keyUnreadable;
 }
+
+/// How transfers are listed.
+enum TransferView { cards, table }
 
 /// How the download of an update runs.
 class UpdateProgress {

@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'diagnostics_screen.dart';
-import 'src/rust/api/engine.dart';
 import 'theme.dart';
 
 /// The rows of the settings page. Each only shows a value and tells about a
@@ -70,21 +69,22 @@ class FolderSetting extends StatelessWidget {
   }
 }
 
-class ThemeSetting extends StatelessWidget {
-  const ThemeSetting({
-    required this.appearance,
+/// One of a few choices.
+class ChoiceSetting<T> extends StatelessWidget {
+  const ChoiceSetting({
+    required this.title,
+    required this.choices,
+    required this.chosen,
     required this.onChanged,
     super.key,
   });
 
-  final Appearance appearance;
-  final ValueChanged<Appearance> onChanged;
+  final String title;
 
-  static String name(Appearance appearance) => switch (appearance) {
-    Appearance.system => 'System',
-    Appearance.light => 'Light',
-    Appearance.dark => 'Dark',
-  };
+  /// Each with its name.
+  final Map<T, String> choices;
+  final T chosen;
+  final ValueChanged<T> onChanged;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -98,19 +98,20 @@ class ThemeSetting extends StatelessWidget {
         spacing: Gap.large,
         runSpacing: Gap.small,
         children: [
-          Text('Theme', style: Theme.of(context).textTheme.bodyLarge),
+          Text(title, style: Theme.of(context).textTheme.bodyLarge),
           Semantics(
-            label: 'Theme',
+            label: title,
             explicitChildNodes: true,
             // Chips instead of one bar, since they wrap with large text.
             child: Wrap(
               spacing: Gap.small,
               runSpacing: Gap.small,
               children: [
-                for (final choice in Appearance.values)
+                for (final MapEntry(key: choice, value: name)
+                    in choices.entries)
                   ChoiceChip(
-                    label: Text(name(choice)),
-                    selected: choice == appearance,
+                    label: Text(name),
+                    selected: choice == chosen,
                     onSelected: (_) => onChanged(choice),
                   ),
               ],

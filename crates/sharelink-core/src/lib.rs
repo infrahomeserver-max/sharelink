@@ -25,7 +25,7 @@ pub use scan::{Scanned, read_code};
 pub use sharelink_seal::Sealer;
 pub use sharelink_transfer::cleanup::Removed;
 pub use show::{SOURCE_URL, open_page, show_in_folder};
-pub use store::{Appearance, DeviceInfo, Settings, Store, device_name};
+pub use store::{Appearance, DeviceInfo, Settings, Store, TransferView, device_name};
 pub use unsent::Unsent;
 pub use update::{INSTALL_COMMAND, Updates, release_page};
 

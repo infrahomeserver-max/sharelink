@@ -8,7 +8,7 @@ import 'package:sharelink_app/app_update.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 
-import 'app_test.dart' show FakeEngine, emit, event;
+import 'app_test.dart' show FakeEngine, emit, event, openTab;
 
 const _command = 'install it';
 
@@ -106,6 +106,7 @@ void main() {
     if (!settings) return;
     await tester.tap(find.byTooltip('Settings, new version available'));
     await tester.pumpAndSettle();
+    await openTab(tester, 'Updates and About');
   }
 
   Future<void> tap(WidgetTester tester, String text) async {

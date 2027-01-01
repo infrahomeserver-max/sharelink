@@ -8,9 +8,17 @@ import 'theme.dart';
 
 /// Transfers that have ended, newest first and grouped by day.
 class HistoryScreen extends StatefulWidget {
-  const HistoryScreen({required this.state, this.device, super.key});
+  const HistoryScreen({
+    required this.state,
+    this.device,
+    this.isTab = false,
+    super.key,
+  });
 
   final AppState state;
+
+  /// Part of the main screen, and not a screen with a header of its own.
+  final bool isTab;
 
   /// Shows only transfers with this device, until the user chooses otherwise.
   final Device? device;
@@ -36,11 +44,26 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   void initState() {
     super.initState();
+    _ended = _countEnded();
+    widget.state.addListener(_follow);
+    _load();
+  }
+
+  /// How many transfers have ended since the app started.
+  late int _ended;
+  int _countEnded() => widget.state.transfers.where((t) => !t.active).length;
+
+  /// The next one to end belongs in the list too.
+  void _follow() {
+    final ended = _countEnded();
+    if (ended == _ended) return;
+    _ended = ended;
     _load();
   }
 
   @override
   void dispose() {
+    widget.state.removeListener(_follow);
     _search.dispose();
     super.dispose();
   }
@@ -228,11 +251,35 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final canClear = _items?.isNotEmpty ?? false;
+    if (widget.isTab) {
+      return Column(
+        children: [
+          if (canClear)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Gap.large,
+                  Gap.small,
+                  Gap.large,
+                  0,
+                ),
+                child: OutlinedButton(
+                  onPressed: _clear,
+                  child: const Text('Clear history'),
+                ),
+              ),
+            ),
+          Expanded(child: Center(child: _body(context))),
+        ],
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         title: const Text('History'),
         actions: [
-          if (_items?.isNotEmpty ?? false)
+          if (canClear)
             IconButton(
               tooltip: 'Clear history',
               icon: const Icon(Icons.delete_outline),

@@ -1,5 +1,6 @@
 // Draws the real screens with invented data, to look at the design without a
 // device. Run it with scripts/screenshots.sh.
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -13,7 +14,8 @@ import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/theme.dart';
 
-import '../test/app_test.dart' show FakeEngine, ended, event, link;
+import '../test/app_test.dart'
+    show FakeEngine, ended, event, link, openSettings, openTab;
 
 /// Set by scripts/screenshots.sh.
 final _out = Platform.environment['SCREENSHOTS'] ?? '../target/screenshots';
@@ -37,6 +39,28 @@ Future<void> _loadFonts() async {
   await icons.load();
 }
 
+/// Made by scripts/icons.sh, from the same pixels as the logo in the app.
+final _large = FileImage(File('../target/screenshots/logo-large.png'));
+
+/// Pictures are read in real time, which tests do not wait for by themselves.
+/// Call it before the first screen: one that a screen has begun to read never
+/// gets ready.
+Future<void> _loadPictures(WidgetTester tester, List<ImageProvider> pictures) =>
+    tester.runAsync(() async {
+      for (final picture in pictures) {
+        final ready = Completer<void>();
+        picture
+            .resolve(ImageConfiguration.empty)
+            .addListener(
+              ImageStreamListener(
+                (_, _) => ready.complete(),
+                onError: ready.completeError,
+              ),
+            );
+        await ready.future;
+      }
+    });
+
 void _screen(
   String name,
   Size size,
@@ -48,6 +72,7 @@ void _screen(
   ],
   Brightness brightness = Brightness.light,
   double textScale = 1,
+  bool table = false,
 }) {
   testWidgets(name, (tester) async {
     debugDisableShadows = false;
@@ -62,6 +87,7 @@ void _screen(
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     var now = DateTime(2026);
     final engine = FakeEngine()..paired = paired;
+    if (table) engine.transferView = TransferView.table;
     final state = AppState(
       engine,
       pickFiles: () async => [],
@@ -69,6 +95,7 @@ void _screen(
     );
     addTearDown(state.dispose);
     final key = GlobalKey();
+    await _loadPictures(tester, [Mark.picture]);
     await tester.pumpWidget(
       RepaintBoundary(
         key: key,
@@ -177,6 +204,7 @@ void main() {
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final key = GlobalKey();
+    await _loadPictures(tester, [Mark.picture, _large]);
     await tester.pumpWidget(
       RepaintBoundary(
         key: key,
@@ -211,13 +239,13 @@ void main() {
                 child: Builder(
                   builder: (context) => ColoredBox(
                     color: Theme.of(context).colorScheme.surface,
-                    child: const SizedBox(
+                    child: SizedBox(
                       width: 390,
                       height: 318,
                       child: Center(
                         child: SizedBox.square(
                           dimension: Sizes.logo * 8,
-                          child: FittedBox(child: Mark()),
+                          child: Image(image: _large),
                         ),
                       ),
                     ),
@@ -243,6 +271,30 @@ void main() {
   _screen('phone-dark', _phone, _transfers, brightness: Brightness.dark);
   _screen('desktop', _desktop, _transfers);
   _screen('desktop-dark', _desktop, _transfers, brightness: Brightness.dark);
+  Future<void> transfersTab(WidgetTester tester, FakeEngine engine) async {
+    await _transfers(tester, engine);
+    await openTab(tester, 'Transfers');
+  }
+
+  for (final (end, brightness) in [
+    ('', Brightness.light),
+    ('-dark', Brightness.dark),
+  ]) {
+    _screen('cards-phone$end', _phone, transfersTab, brightness: brightness);
+    for (final (name, size, prepare) in [
+      ('table-phone', _phone, transfersTab),
+      ('table-desktop', _desktop, _transfers),
+    ]) {
+      _screen('$name$end', size, prepare, brightness: brightness, table: true);
+    }
+  }
+  _screen(
+    'table-phone-large-text',
+    _phone,
+    transfersTab,
+    table: true,
+    textScale: 2,
+  );
   _screen('send', _phone, (tester, engine) async {
     await _transfers(tester, engine);
     await tester.tap(find.text('Send to several devices'));
@@ -269,8 +321,7 @@ void main() {
       ended('Song.flac', time: before, device: pixel, path: '/in/d'),
     ];
     await tester.pump();
-    await tester.tap(find.byTooltip('History'));
-    await tester.pumpAndSettle();
+    await openTab(tester, 'History');
   });
   _screen('pair', _phone, (tester, engine) async {
     await tester.pump();
@@ -299,30 +350,31 @@ void main() {
     );
   _screen('settings-address', _phone, (tester, engine) async {
     lan(engine);
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
+    await openSettings(tester, 'Network');
     await tester.ensureVisible(find.text('Diagnostics'));
     await tester.pumpAndSettle();
   });
-  Future<void> settings(WidgetTester tester, FakeEngine engine) async {
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-    // Where the buttons are close to a switch.
-    await tester.ensureVisible(find.text('Reduce animations'));
-    await tester.pumpAndSettle();
-  }
+  Future<void> settings(WidgetTester tester, FakeEngine engine) =>
+      openSettings(tester, 'Appearance');
 
   const dark = Brightness.dark;
-  _screen('settings-page', _desktop, (tester, engine) async {
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
-  });
+  for (final (name, tab) in [
+    ('general', 'General'),
+    ('transfers', 'Transfers'),
+    ('network', 'Network'),
+    ('appearance', 'Appearance'),
+    ('updates', 'Updates and About'),
+  ]) {
+    for (final (where, size) in [('phone', _phone), ('desktop', _desktop)]) {
+      _screen('tab-$name-$where', size, brightness: dark, (tester, _) async {
+        await openSettings(tester, tab);
+      });
+    }
+  }
   _screen('settings-desktop', _desktop, settings);
-  _screen('settings-desktop-dark', _desktop, settings, brightness: dark);
   _screen('settings-small-window', _smallWindow, settings);
   _screen('settings-large-text', _desktop, settings, textScale: 2);
   _screen('settings-phone', _phone, settings);
-  _screen('settings-phone-dark', _phone, settings, brightness: dark);
   _screen('settings-phone-landscape', _phoneFlat, settings);
 
   _screen('diagnostics', _phone, (tester, engine) async {
@@ -339,8 +391,7 @@ void main() {
       records: 2,
       lastRecord: DateTime(2026, 1, 1, 14, 5, 9).millisecondsSinceEpoch ~/ 1000,
     );
-    await tester.tap(find.byTooltip('Settings'));
-    await tester.pumpAndSettle();
+    await openSettings(tester, 'Network');
     await tester.ensureVisible(find.text('Diagnostics'));
     await tester.tap(find.text('Diagnostics'));
     await tester.pumpAndSettle();

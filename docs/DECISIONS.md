@@ -137,4 +137,10 @@ Small decisions made without asking, one line each.
 - 2027-01-01 (owner): The mark in the app is the artwork of the launcher icon, flat in two tones on a tile with the header's color. It is drawn by `theme.dart`, so it follows the theme, and the picture `app/assets/icon.png` is gone. The circuit lines behind the artwork are left out, as they cannot be seen at that size. The launcher icons stay as they are.
 - 2027-01-01 (owner): Buttons have corners of 12, from one value. Cards have 16 and dialogs 20, which are derived from it. Fields, chips and menus have 12 too.
 - 2027-01-01: No action is plain text any more, which a test checks. The main button has the accent, "Pair a device" and icons in cards and lists are filled with grey, and all others have a border. Icons in a header or a field and the menu of a device stay plain, as is usual there.
+- 2027-01-01 (owner): The logo in the app is the launcher icon's own artwork, not redrawn or tinted. Only its tile may change color. This replaces the mark in two tones.
+- 2027-01-01: The logo's tile is as dark as the dark header in light mode too. The artwork is pale and made for a dark tile, so it would look washed out on a light one.
+- 2027-01-01 (owner): Settings has tabs on every system, and the main screen has tabs on a phone. Transfers can be shown as cards or as a table.
+- 2027-01-01: Tabs depend on the width of the window, not on the system, as the two panes did before. So a small window on a computer has them too, and a wide phone held sideways can have two panes.
+- 2027-01-01: The Transfers tab shows the number of active transfers, since sending no longer shows them on the same page. Sending does not change the tab by itself.
+- 2027-01-01: A narrow table leaves out columns and says them below the name, instead of always scrolling sideways, so that the buttons stay in sight.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

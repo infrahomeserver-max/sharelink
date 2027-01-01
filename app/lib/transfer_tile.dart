@@ -6,43 +6,79 @@ import 'home_screen.dart';
 import 'progress.dart';
 import 'theme.dart';
 
-/// One transfer, with its progress and what can be done with it.
+/// How a transfer is going, in a sentence.
+String transferStatus(Transfer transfer) {
+  final size = formatBytes(transfer.total);
+  final done = '${formatBytes(transfer.done)} of $size';
+  // Without a number if it is not known, as after a restart of the app.
+  final interrupted = transfer.done == 0
+      ? 'Interrupted'
+      : 'Interrupted at $done';
+  final skipped = transfer.skipped == 0
+      ? ''
+      : '. ${transfer.skipped} links or special files were left out';
+  return switch (transfer.status) {
+    TransferStatus.running => '$done$skipped',
+    TransferStatus.waiting => '$interrupted. Waiting for ${transfer.peer}',
+    // Says what the sender answered, or that its user paused it.
+    TransferStatus.paused
+        when transfer.incoming && transfer.message.isNotEmpty =>
+      '$done. ${transfer.message}',
+    TransferStatus.paused when transfer.incoming && !transfer.canResume =>
+      'Paused at $done. Continues when ${transfer.peer} sends it again',
+    TransferStatus.paused when transfer.message.isNotEmpty =>
+      '$interrupted, since ${transfer.message}',
+    TransferStatus.paused => 'Paused at $done',
+    TransferStatus.saving => '$size received. Saving in Downloads/Sharelink',
+    TransferStatus.finished =>
+      transfer.incoming
+          ? '$size received${transfer.message}'
+          : '$size sent$skipped',
+    TransferStatus.failed => 'Stopped: ${transfer.message}',
+  };
+}
+
+/// The buttons for what can be done with a transfer now.
+List<Widget> transferActions(
+  BuildContext context,
+  AppState state,
+  Transfer transfer,
+) {
+  final engine = state.engine;
+  final number = transfer.number;
+  return [
+    if (transfer.canPause)
+      IconButton.filledTonal(
+        tooltip: 'Pause ${transfer.label}',
+        icon: const Icon(Icons.pause),
+        onPressed: () => attempt(context, () => engine.pause(transfer: number)),
+      ),
+    if (transfer.canResume)
+      IconButton.filledTonal(
+        tooltip: 'Continue ${transfer.label}',
+        icon: const Icon(Icons.play_arrow),
+        onPressed: () =>
+            attempt(context, () => engine.resume(transfer: number)),
+      ),
+    if (transfer.canCancel)
+      IconButton.filledTonal(
+        tooltip: 'Cancel ${transfer.label}',
+        icon: const Icon(Icons.close),
+        onPressed: () =>
+            attempt(context, () => engine.cancel(transfer: number)),
+      ),
+    if (transfer.status == TransferStatus.finished &&
+        transfer.savedAt.isNotEmpty)
+      ShowInFolder(state: state, path: transfer.savedAt),
+  ];
+}
+
+/// One transfer as a card, with its progress and what can be done with it.
 class TransferTile extends StatelessWidget {
   const TransferTile({required this.state, required this.transfer, super.key});
 
   final AppState state;
   final Transfer transfer;
-
-  String get _status {
-    final size = formatBytes(transfer.total);
-    final done = '${formatBytes(transfer.done)} of $size';
-    // Without a number if it is not known, as after a restart of the app.
-    final interrupted = transfer.done == 0
-        ? 'Interrupted'
-        : 'Interrupted at $done';
-    final skipped = transfer.skipped == 0
-        ? ''
-        : '. ${transfer.skipped} links or special files were left out';
-    return switch (transfer.status) {
-      TransferStatus.running => '$done$skipped',
-      TransferStatus.waiting => '$interrupted. Waiting for ${transfer.peer}',
-      // Says what the sender answered, or that its user paused it.
-      TransferStatus.paused
-          when transfer.incoming && transfer.message.isNotEmpty =>
-        '$done. ${transfer.message}',
-      TransferStatus.paused when transfer.incoming && !transfer.canResume =>
-        'Paused at $done. Continues when ${transfer.peer} sends it again',
-      TransferStatus.paused when transfer.message.isNotEmpty =>
-        '$interrupted, since ${transfer.message}',
-      TransferStatus.paused => 'Paused at $done',
-      TransferStatus.saving => '$size received. Saving in Downloads/Sharelink',
-      TransferStatus.finished =>
-        transfer.incoming
-            ? '$size received${transfer.message}'
-            : '$size sent$skipped',
-      TransferStatus.failed => 'Stopped: ${transfer.message}',
-    };
-  }
 
   /// Speed and time left, as far as they are known. The speed stands out.
   Widget? _pace(ThemeData theme, TextStyle? quiet) {
@@ -108,37 +144,6 @@ class TransferTile extends StatelessWidget {
     );
   }
 
-  List<Widget> _actions(BuildContext context) {
-    final engine = state.engine;
-    final number = transfer.number;
-    return [
-      if (transfer.canPause)
-        IconButton.filledTonal(
-          tooltip: 'Pause ${transfer.label}',
-          icon: const Icon(Icons.pause),
-          onPressed: () =>
-              attempt(context, () => engine.pause(transfer: number)),
-        ),
-      if (transfer.canResume)
-        IconButton.filledTonal(
-          tooltip: 'Continue ${transfer.label}',
-          icon: const Icon(Icons.play_arrow),
-          onPressed: () =>
-              attempt(context, () => engine.resume(transfer: number)),
-        ),
-      if (transfer.canCancel)
-        IconButton.filledTonal(
-          tooltip: 'Cancel ${transfer.label}',
-          icon: const Icon(Icons.close),
-          onPressed: () =>
-              attempt(context, () => engine.cancel(transfer: number)),
-        ),
-      if (transfer.status == TransferStatus.finished &&
-          transfer.savedAt.isNotEmpty)
-        ShowInFolder(state: state, path: transfer.savedAt),
-    ];
-  }
-
   @override
   Widget build(BuildContext context) =>
       ListenableBuilder(listenable: transfer.moved, builder: _card);
@@ -196,7 +201,7 @@ class TransferTile extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     spacing: Gap.tiny,
-                    children: _actions(context),
+                    children: transferActions(context, state, transfer),
                   ),
                 ),
               ],
@@ -243,7 +248,7 @@ class TransferTile extends StatelessWidget {
                     spacing: Gap.medium,
                     children: [
                       Text(
-                        _status,
+                        transferStatus(transfer),
                         style: transfer.status == TransferStatus.failed
                             ? quiet?.copyWith(color: colors.error)
                             : quiet,

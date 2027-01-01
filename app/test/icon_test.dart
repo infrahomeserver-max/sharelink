@@ -143,11 +143,41 @@ void main() {
     );
   });
 
-  testWidgets('the app draws its mark at the top, without a picture', (
-    tester,
-  ) async {
+  testWidgets('the app shows its logo at the top', (tester) async {
     await open(tester);
     expect(tester.getSize(find.byType(Mark)), const Size.square(Sizes.logo));
-    expect(find.byType(Image), findsNothing);
+    final logo = find.descendant(
+      of: find.byType(Mark),
+      matching: find.byType(Image),
+    );
+    expect(tester.widget<Image>(logo).image, Mark.picture);
+  });
+
+  test('the logo is the launcher artwork on a tile like the header', () async {
+    final logo = await _open('assets/logo.png');
+    expect((logo.width, logo.height), (128, 128));
+    final tile = [
+      for (final part in [logoTile.r, logoTile.g, logoTile.b])
+        (part * 255).round(),
+      255,
+    ];
+    expect(await _pixel(logo, 2, 2), tile);
+    // In the middle of flat parts of the artwork, where only scaling can
+    // change a color, and that by little.
+    final icon = await _open('../assets/icon/sharelink-icon-square-1024.png');
+    for (final (name, x, y) in [
+      ('left arrow', 52, 54),
+      ('right loop', 116, 46),
+      ('lock', 90, 94),
+      ('inside of the shield', 104, 84),
+    ]) {
+      final (small, large) = (
+        await _pixel(logo, x, y),
+        await _pixel(icon, x * 8 + 4, y * 8 + 4),
+      );
+      for (var i = 0; i < 4; i++) {
+        expect(small[i], closeTo(large[i], 12), reason: name);
+      }
+    }
   });
 }

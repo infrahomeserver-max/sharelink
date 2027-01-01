@@ -2432,12 +2432,14 @@ impl SseDecode for crate::api::engine::AppSettings {
         let mut var_reduceAnimations = <bool>::sse_decode(deserializer);
         let mut var_lanAccess = <bool>::sse_decode(deserializer);
         let mut var_appearance = <crate::api::engine::Appearance>::sse_decode(deserializer);
+        let mut var_transferView = <crate::api::engine::TransferView>::sse_decode(deserializer);
         return crate::api::engine::AppSettings {
             name: var_name,
             folder: var_folder,
             reduce_animations: var_reduceAnimations,
             lan_access: var_lanAccess,
             appearance: var_appearance,
+            transfer_view: var_transferView,
         };
     }
 }
@@ -2838,6 +2840,18 @@ impl SseDecode for crate::api::engine::StartError {
     }
 }
 
+impl SseDecode for crate::api::engine::TransferView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::engine::TransferView::Cards,
+            1 => crate::api::engine::TransferView::Table,
+            _ => unreachable!("Invalid variant for TransferView: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for u16 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3106,6 +3120,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::AppSettings {
             self.reduce_animations.into_into_dart().into_dart(),
             self.lan_access.into_into_dart().into_dart(),
             self.appearance.into_into_dart().into_dart(),
+            self.transfer_view.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3446,6 +3461,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::StartError>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::engine::TransferView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Cards => 0.into_dart(),
+            Self::Table => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::engine::TransferView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::TransferView>
+    for crate::api::engine::TransferView
+{
+    fn into_into_dart(self) -> crate::api::engine::TransferView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::engine::UpdateProgress {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3598,6 +3634,7 @@ impl SseEncode for crate::api::engine::AppSettings {
         <bool>::sse_encode(self.reduce_animations, serializer);
         <bool>::sse_encode(self.lan_access, serializer);
         <crate::api::engine::Appearance>::sse_encode(self.appearance, serializer);
+        <crate::api::engine::TransferView>::sse_encode(self.transfer_view, serializer);
     }
 }
 
@@ -3937,6 +3974,22 @@ impl SseEncode for crate::api::engine::StartError {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.message, serializer);
         <bool>::sse_encode(self.key_unreadable, serializer);
+    }
+}
+
+impl SseEncode for crate::api::engine::TransferView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::engine::TransferView::Cards => 0,
+                crate::api::engine::TransferView::Table => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

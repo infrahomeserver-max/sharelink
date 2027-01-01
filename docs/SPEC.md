@@ -508,7 +508,17 @@ The app remembers what it is sending, so that the user does not have to choose t
 
 The app is dark at first, also on a light system. Settings has System, Light and Dark. The choice is the line `theme` in the file `settings`, with `light`, `dark` or `system`. If the line is missing, it counts as `dark`, and another word counts as `system`. Versions up to 0.2.0 wrote `system` also when nobody had chosen it, so after an update from them it stays. The start screen, before the settings are read, is always dark. Versions before 0.1.6 ignore the line `theme`, and drop it when they save.
 
-The look is the same on every system and flat: solid surfaces, near black or near white, with borders of 1 px. There are no gradients, glow or blur, and only dialogs have a shadow. One accent, an ice blue, is used only for the main button, progress, what is selected and the app's mark, and covers less than 5% of a screen. Green means "there" and red means an error. Every action is a button with a border or a filled surface and corners of 12. Only icons in a header, in a field and the menu of a device have neither. All colors, sizes, weights and animation times are in `app/lib/theme.dart`. Text has a contrast of at least 4.5 (WCAG AA) and shapes that mean something at least 3. Screens change within 250 ms. With "Reduce animations", or the system's own setting, they change at once.
+The look is the same on every system and flat: solid surfaces, near black or near white, with borders of 1 px. There are no gradients, glow or blur, and only dialogs have a shadow. One accent, an ice blue, is used only for the main button, progress, a count next to a tab and what is selected, and covers less than 5% of a screen. Green means "there" and red means an error. Every action is a button with a border or a filled surface and corners of 12. Only icons in a header, in a field and the menu of a device have neither. All colors, sizes, weights and animation times are in `app/lib/theme.dart`. Text has a contrast of at least 4.5 (WCAG AA) and shapes that mean something at least 3. Screens change within 250 ms. With "Reduce animations", or the system's own setting, they change at once.
+
+The logo in the header is the launcher icon's own picture, made by `scripts/icons.sh`, which changes only the color of the tile behind the artwork to that of the dark header. In light mode the tile stays dark, since the artwork is too pale for a light one.
+
+### 9.8 Tabs and the view of transfers
+
+The main screen shows devices and transfers side by side from a width of 840 on. In a narrower window, and so on a phone held upright, it has the tabs Devices, Transfers and History instead. The Transfers tab shows how many transfers are active. Before the first device is paired, there are no tabs. Settings has the tabs General, Transfers, Network, Appearance, and Updates and About, on every system. A name that was typed in is saved when its tab is left.
+
+Settings has "Show transfers as", with Cards and Table. The choice is the line `transfers` in the file `settings`, with `cards` or `table`. If the line is missing, or has another word, it counts as `cards`. Versions before 0.2.2 ignore it, and drop it when they save.
+
+The table has the columns name, device, direction, size, progress, speed and status, and the same buttons as a card. If there is no room, it leaves out direction, device, size, speed and status, in this order, and says them below the name. If that is not enough, as with very large text, it scrolls sideways.
 
 ## 10. Open questions
 

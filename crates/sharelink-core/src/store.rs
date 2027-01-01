@@ -28,6 +28,32 @@ pub struct Settings {
     /// Use a fixed port, and the addresses typed in for paired devices.
     pub lan_access: bool,
     pub appearance: Appearance,
+    pub transfer_view: TransferView,
+}
+
+/// How the app lists transfers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TransferView {
+    #[default]
+    Cards,
+    Table,
+}
+
+impl TransferView {
+    /// Cards, unless the table was chosen. Also for words of newer versions.
+    fn from_word(word: Option<&str>) -> Self {
+        match word {
+            Some("table") => Self::Table,
+            _ => Self::Cards,
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::Cards => "cards",
+            Self::Table => "table",
+        }
+    }
 }
 
 /// Whether the app is light or dark.
@@ -176,6 +202,7 @@ impl Store {
             reduce_animations: get("reduce_animations").as_deref() == Some("yes"),
             lan_access: get("lan_access").as_deref() == Some("yes"),
             appearance: Appearance::from_word(get("theme").as_deref()),
+            transfer_view: TransferView::from_word(get("transfers").as_deref()),
         })
     }
 
@@ -192,9 +219,10 @@ impl Store {
         let word = |on| if on { "yes" } else { "no" };
         let (reduce, lan) = (word(settings.reduce_animations), word(settings.lan_access));
         let theme = settings.appearance.word();
+        let transfers = settings.transfer_view.word();
         let text = format!(
             "name\t{name}\nfolder\t{folder}\nreduce_animations\t{reduce}\nlan_access\t{lan}\n\
-             theme\t{theme}\n"
+             theme\t{theme}\ntransfers\t{transfers}\n"
         );
         self.replace("settings", &text)
     }
