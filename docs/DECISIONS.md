@@ -130,6 +130,7 @@ Small decisions made without asking, one line each.
 - 2027-01-01: Cards are see-through over a still background, without live blur, which costs battery and makes old phones slow. Dialogs, sheets and menus are not see-through, so that text stays easy to read.
 - 2027-01-01 (owner): The app is dark on the first start, also on a light system. Settings keeps System, Light and Dark.
 - 2027-01-01: A saved "System" stays after an update, since versions up to 0.2.0 do not show whether someone chose it. The start screen is always dark, which replaces the decision of 2026-12-28.
+- 2027-01-01 (owner): Only one engine test at a time has a file of 400 MB. In CI run 53091471991, one waited more than 30 seconds for "finished" after everything was stored. The likely cause is that several flushed such files to a slow disk together. The limit stays. Each test now prints how long that step took, and a stuck one says whether a thread was in a flush. If it happens again, it is to be treated as a real hang until that says otherwise.
 - 2027-01-01: The accent is the ice blue of the app's icon. Green stays for "nearby" and red for errors, as they have a meaning.
 - 2027-01-01: Screens change in 250 ms. A test refuses colors, sizes and times outside `theme.dart`.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

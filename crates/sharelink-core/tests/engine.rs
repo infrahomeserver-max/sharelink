@@ -7,17 +7,29 @@ use sharelink_net::{
 };
 use std::collections::HashMap;
 use std::fs;
+use std::io::Write;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::{Mutex, MutexGuard};
+use tokio::time::{Instant, timeout_at};
+
+/// Large enough that a transfer can be stopped halfway.
+const BIG: usize = 400 << 20;
 
 struct Device {
     engine: Engine,
     events: UnboundedReceiver<Event>,
     name: &'static str,
     dir: PathBuf,
+    /// The size of each large file that arrives, and since when all of it is
+    /// stored.
+    arriving: HashMap<u32, (u64, Option<Instant>)>,
+    /// Held by the one test that has a large file. The last field, so that it
+    /// is released after the files are deleted.
+    big: Option<MutexGuard<'static, ()>>,
 }
 
 impl Drop for Device {
@@ -32,12 +44,18 @@ impl Device {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("sharelink-engine-{}-{n}", std::process::id()));
         fs::create_dir_all(dir.join("in")).unwrap();
+        Self::open(name, dir).await
+    }
+
+    async fn open(name: &'static str, dir: PathBuf) -> Self {
         let (engine, events) = Self::start(name, &dir).await;
         Self {
             engine,
             events,
             name,
             dir,
+            arriving: HashMap::new(),
+            big: None,
         }
     }
 
@@ -81,14 +99,18 @@ impl Device {
     /// again and again may not.
     async fn wait<T>(&mut self, mut pick: impl FnMut(&Event) -> Option<T>) -> T {
         let limit = Duration::from_secs(30);
-        let mut deadline = tokio::time::Instant::now() + limit;
+        let mut deadline = Instant::now() + limit;
         let mut furthest = HashMap::new();
         let mut seen = Vec::new();
         loop {
-            let event = match tokio::time::timeout_at(deadline, self.events.recv()).await {
+            let event = match timeout_at(deadline, self.events.recv()).await {
                 Ok(event) => event.expect("the engine stopped"),
-                Err(_) => panic!("{} saw only {seen:?}", self.name),
+                Err(_) => {
+                    let why = self.look_why(&mut pick).await;
+                    panic!("{} {why}. It saw only {seen:?}", self.name)
+                }
             };
+            self.time_finish(&event);
             if let Some(value) = pick(&event) {
                 return value;
             }
@@ -96,11 +118,66 @@ impl Device {
                 let before = furthest.entry(*transfer).or_insert(0);
                 if *done > *before {
                     *before = *done;
-                    deadline = tokio::time::Instant::now() + limit;
+                    deadline = Instant::now() + limit;
                 }
             }
             seen.push(event);
         }
+    }
+
+    /// Says how long a large file took from the last byte stored until it was
+    /// finished, which is mostly the flush to disk.
+    fn time_finish(&mut self, event: &Event) {
+        match event {
+            Event::Started {
+                transfer,
+                incoming: true,
+                total,
+                ..
+            } if *total >= BIG as u64 => {
+                self.arriving.insert(*transfer, (*total, None));
+            }
+            Event::Progress { transfer, done } => {
+                if let Some((total, stored)) = self.arriving.get_mut(transfer)
+                    && done == total
+                {
+                    stored.get_or_insert_with(Instant::now);
+                }
+            }
+            Event::Finished { transfer, .. } => {
+                if let Some((_, Some(stored))) = self.arriving.remove(transfer) {
+                    say(&format!("finish step took {:?}", stored.elapsed()));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The test has failed already. This only finds out whether the event comes
+    /// late or never, and whether the disk is what takes so long.
+    async fn look_why<T>(&mut self, pick: &mut impl FnMut(&Event) -> Option<T>) -> String {
+        let stored = self.arriving.values().find_map(|(_, stored)| *stored);
+        let stored = stored.map(|since| since.elapsed());
+        say(&format!(
+            "stuck, everything stored since {stored:?}, in a flush: {}",
+            in_flush()
+        ));
+        let begin = Instant::now();
+        let mut flushing = 0;
+        for look in 1..=90 {
+            flushing += u32::from(in_flush());
+            let next = begin + Duration::from_secs(look);
+            while let Ok(Some(event)) = timeout_at(next, self.events.recv()).await {
+                self.time_finish(&event);
+                if pick(&event).is_some() {
+                    let late = begin.elapsed();
+                    return format!(
+                        "was {late:?} too late, in a flush at {flushing} of {look} looks"
+                    );
+                }
+            }
+        }
+        format!("was stuck for 90 more seconds, in a flush at {flushing} of 90 looks")
     }
 
     async fn answer_offer(&mut self, yes: bool) {
@@ -117,6 +194,37 @@ impl Device {
         fs::write(&path, &data).unwrap();
         (path, data)
     }
+
+    /// A file of 400 MB. Only one test at a time has one: several that flush
+    /// theirs together can keep a slow disk busy for longer than `wait` waits,
+    /// as in CI run 53091471991.
+    async fn big_file(&mut self) -> (PathBuf, Vec<u8>) {
+        static ONE: Mutex<()> = Mutex::const_new(());
+        self.big = Some(ONE.lock().await);
+        self.file("big", BIG)
+    }
+}
+
+/// Writes past the test harness, which hides what passing tests print.
+fn say(text: &str) {
+    let test = std::thread::current().name().unwrap_or("?").to_owned();
+    let _ = writeln!(std::io::stderr(), "{test}: {text}");
+}
+
+/// Whether a thread of this program waits for the disk in `fsync` or
+/// `fdatasync`. Known only on Linux, and false elsewhere.
+fn in_flush() -> bool {
+    let calls = match std::env::consts::ARCH {
+        "x86_64" => ["74", "75"],
+        _ => ["82", "83"],
+    };
+    let Ok(threads) = fs::read_dir("/proc/self/task") else {
+        return false;
+    };
+    threads.flatten().any(|thread| {
+        let call = fs::read_to_string(thread.path().join("syscall")).unwrap_or_default();
+        calls.contains(&call.split(' ').next().unwrap_or_default())
+    })
 }
 
 fn offer(e: &Event) -> Option<u32> {
@@ -240,7 +348,7 @@ async fn four_devices_exchange_files_at_the_same_time() {
 #[tokio::test(flavor = "multi_thread")]
 async fn sending_continues_after_the_app_was_closed() {
     let (mut a, mut b) = paired().await;
-    let (path, data) = a.file("big", 400 << 20);
+    let (path, data) = a.big_file().await;
     a.engine.send(b.engine.id(), vec![path]).await.unwrap();
     b.answer_offer(true).await;
     b.wait(progress).await;
@@ -295,7 +403,7 @@ async fn files_that_are_gone_are_not_offered_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn unpairing_ends_what_is_being_sent() {
     let (mut a, mut b) = paired().await;
-    let path = a.file("big", 400 << 20).0;
+    let path = a.big_file().await.0;
     a.engine.send(b.engine.id(), vec![path]).await.unwrap();
     b.answer_offer(true).await;
     b.wait(progress).await;
@@ -351,7 +459,13 @@ async fn a_new_name_reaches_the_other_device_with_the_next_transfer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn both_sides_know_how_a_transfer_is_connected() {
     let (mut a, mut b) = paired().await;
-    let path = a.file("big", 400 << 20).0;
+    let path = a.big_file().await.0;
+    // The speed is known from the second look on, a second after the first. A
+    // fast computer sends 400 MB in less. The rest is empty and takes no time
+    // to write, and the test ends long before all of it is sent.
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_len(5 * BIG as u64).unwrap();
+    drop(file);
     let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
     b.answer_offer(true).await;
     let started = b.wait(|e| match e {
@@ -486,7 +600,7 @@ async fn the_receiver_can_cancel() {
 
 async fn cancel_from(sender: bool) {
     let (mut a, mut b) = paired().await;
-    let path = a.file("big", 400 << 20).0;
+    let path = a.big_file().await.0;
     let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
     b.answer_offer(true).await;
     let received = b.wait(progress).await;
@@ -524,7 +638,7 @@ async fn the_receiver_can_pause_and_the_sender_continues() {
 
 async fn pause_from(sender: bool) {
     let (mut a, mut b) = paired().await;
-    let (path, data) = a.file("big", 400 << 20);
+    let (path, data) = a.big_file().await;
     let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
     b.answer_offer(true).await;
     let received = b.wait(progress).await;
@@ -605,7 +719,7 @@ async fn the_receiver_can_continue_once_the_sender_is_back() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_receiver_can_pause_and_continue() {
     let (mut a, mut b) = paired().await;
-    let (path, data) = a.file("big", 400 << 20);
+    let (path, data) = a.big_file().await;
     a.engine.send(b.engine.id(), vec![path]).await.unwrap();
     b.answer_offer(true).await;
     let received = b.wait(progress).await;
@@ -627,7 +741,7 @@ async fn the_receiver_can_pause_and_continue() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_receiver_is_told_that_the_sender_no_longer_has_the_transfer() {
     let (mut a, mut b) = paired().await;
-    let path = a.file("big", 400 << 20).0;
+    let path = a.big_file().await.0;
     let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
     b.answer_offer(true).await;
     let received = b.wait(progress).await;
@@ -647,7 +761,7 @@ async fn nobody_else_can_make_a_device_send() {
     let (mut a, mut b) = paired().await;
     let mut c = Device::new("phone").await;
     pair(&a, &mut c).await;
-    let path = a.file("big", 400 << 20).0;
+    let path = a.big_file().await.0;
     let files = [SourceFile::new(&path).unwrap()];
     let id = transfer_id(a.engine.id(), b.engine.id(), &files);
     a.engine.send(b.engine.id(), vec![path]).await.unwrap();
@@ -690,7 +804,7 @@ async fn nobody_else_can_make_a_device_send() {
 /// the missing part may be sent.
 async fn after_a_pause_and_a_closed_sender(again: Again) {
     let (mut a, mut b) = paired().await;
-    let (path, data) = a.file("big", 400 << 20);
+    let (path, data) = a.big_file().await;
     a.engine
         .send(b.engine.id(), vec![path.clone()])
         .await
@@ -759,7 +873,7 @@ async fn after_a_pause_and_a_closed_sender(again: Again) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_paused_transfer_can_be_cancelled() {
     let (mut a, mut b) = paired().await;
-    let path = a.file("big", 400 << 20).0;
+    let path = a.big_file().await.0;
     let sent = a.engine.send(b.engine.id(), vec![path]).await.unwrap();
     b.answer_offer(true).await;
     b.wait(progress).await;
@@ -773,7 +887,7 @@ async fn a_paused_transfer_can_be_cancelled() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_resumed_transfer_is_not_asked_about_again() {
     let (mut a, mut b) = paired().await;
-    let (path, data) = a.file("big", 400 << 20);
+    let (path, data) = a.big_file().await;
     a.engine
         .send(b.engine.id(), vec![path.clone()])
         .await
@@ -809,13 +923,7 @@ async fn old_unfinished_files_are_removed_with_a_notice() {
     file.set_modified(week_ago).unwrap();
     drop(file);
 
-    let (engine, events) = Device::start("laptop", &dir).await;
-    let mut device = Device {
-        engine,
-        events,
-        name: "laptop",
-        dir,
-    };
+    let mut device = Device::open("laptop", dir).await;
     let removed = device.wait(|e| match e {
         Event::RemovedOld { files, bytes } => Some((*files, *bytes)),
         _ => None,
