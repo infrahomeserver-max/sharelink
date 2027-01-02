@@ -10,27 +10,30 @@ import 'package:material_ui/material_ui.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 
-/// Percentage and speed are large, and their digits keep their place.
+/// Small, so that much fits on a screen. The percentage is the largest thing on
+/// a card, then the speed, and their digits keep their place.
 const _text = TextTheme(
   displaySmall: TextStyle(
-    fontSize: 40,
-    height: 1.1,
+    fontSize: 24,
+    height: 1.15,
     fontWeight: strong,
-    letterSpacing: -1,
+    letterSpacing: -0.5,
     fontFeatures: _tabular,
   ),
   headlineMedium: TextStyle(
-    fontSize: 22,
+    fontSize: 15,
     height: 1.2,
     fontWeight: strong,
-    letterSpacing: -0.3,
+    letterSpacing: 0,
     fontFeatures: _tabular,
   ),
-  titleLarge: TextStyle(fontSize: 20, letterSpacing: -0.2),
-  titleMedium: TextStyle(fontSize: 15, letterSpacing: 0),
-  bodyLarge: TextStyle(fontSize: 15, letterSpacing: 0),
-  bodyMedium: TextStyle(fontSize: 14, letterSpacing: 0),
-  bodySmall: TextStyle(fontSize: 12.5, letterSpacing: 0.1),
+  headlineSmall: TextStyle(fontSize: 20, height: 1.25, letterSpacing: -0.2),
+  titleLarge: TextStyle(fontSize: 18, height: 1.25, letterSpacing: -0.2),
+  titleMedium: TextStyle(fontSize: 15, height: 1.3, letterSpacing: 0),
+  titleSmall: TextStyle(fontSize: 13, height: 1.3, letterSpacing: 0),
+  bodyLarge: TextStyle(fontSize: 14.5, height: 1.35, letterSpacing: 0),
+  bodyMedium: TextStyle(fontSize: 14, height: 1.35, letterSpacing: 0),
+  bodySmall: TextStyle(fontSize: 12.5, height: 1.35, letterSpacing: 0),
   labelLarge: TextStyle(fontSize: 14, letterSpacing: 0, fontWeight: strong),
 );
 
@@ -41,6 +44,7 @@ const _onlineDark = Color(0xFF58C48A);
 
 /// Distances between things.
 abstract final class Gap {
+  static const hair = 2.0;
   static const tiny = 4.0;
   static const small = 8.0;
   static const medium = 12.0;
@@ -48,12 +52,9 @@ abstract final class Gap {
   static const wide = 20.0;
   static const huge = 24.0;
 
-  /// Above and below what an empty list says.
-  static const empty = 40.0;
-
   /// Between cards, half above and half below each.
-  static const card = 5.0;
-  static const section = 6.0;
+  static const card = 3.0;
+  static const section = 4.0;
 }
 
 /// How large things are.
@@ -67,19 +68,31 @@ abstract final class Sizes {
   static const smallCorner = 4.0;
   static const line = 1.0;
 
+  static const header = 48.0;
+
+  /// What is drawn of a button. Where fingers press it, the space around it
+  /// counts too, which makes it [touch] high.
+  static const button = 36.0;
+  static const touch = 48.0;
+
   static const smallIcon = 18.0;
-  static const logo = 36.0;
-  static const largeLogo = 96.0;
-  static const bigIcon = 48.0;
-  static const deviceIcon = 48.0;
-  static const deviceCircle = 22.0;
+  static const buttonIcon = 20.0;
+  static const logo = 28.0;
+  static const largeLogo = 80.0;
+  static const bigIcon = 40.0;
+  static const deviceIcon = 36.0;
+  static const deviceCircle = 16.0;
 
   /// The dot of a device with the ring around it that keeps it apart.
-  static const dot = 19.0;
-  static const dotGap = 3.0;
-  static const dotRing = 2.5;
+  static const dot = 14.0;
+  static const dotGap = 2.0;
+  static const dotRing = 2.0;
 
-  static const bar = 8.0;
+  /// How a transfer goes, next to its name.
+  static const stateCircle = 14.0;
+  static const stateIcon = 16.0;
+
+  static const bar = 6.0;
 
   /// In a row of the table.
   static const thinBar = 4.0;
@@ -97,7 +110,17 @@ abstract final class Sizes {
 
   /// From here on, devices and transfers are side by side.
   static const wideWindow = 840.0;
-  static const devices = 440.0;
+  static const devices = 400.0;
+
+  /// A card with buttons at its side needs this, for text of normal size.
+  /// Otherwise, they are below.
+  static const sideBySide = 250.0;
+
+  /// A percentage and a speed next to it need this.
+  static const pace = 130.0;
+
+  /// A card this wide has room for what is only nice to know.
+  static const roomy = 400.0;
 
   /// Text is hard to read in longer lines.
   static const problem = 480.0;
@@ -121,8 +144,8 @@ abstract final class Columns {
   static const status = 72.0;
 
   /// A button in a row, which is larger where fingers press it.
-  static const button = 34.0;
-  static const touchButton = 48.0;
+  static const button = Sizes.button;
+  static const touchButton = Sizes.touch;
 }
 
 /// For names, headings and numbers that stand out.
@@ -155,6 +178,15 @@ ThemeData appTheme(Brightness brightness, {bool moving = true}) {
   // Flat, also while the mouse is over it.
   const flat = WidgetStatePropertyAll(0.0);
   const button = RoundedRectangleBorder(borderRadius: _round);
+  // The same height on every system. Only the space around it differs.
+  const compact = ButtonStyle(
+    minimumSize: WidgetStatePropertyAll(Size.square(Sizes.button)),
+    iconSize: WidgetStatePropertyAll(Sizes.buttonIcon),
+    visualDensity: VisualDensity.standard,
+  );
+  const padded = WidgetStatePropertyAll(
+    EdgeInsets.symmetric(horizontal: Gap.medium),
+  );
   return ThemeData(
     colorScheme: colors,
     textTheme: _text,
@@ -172,6 +204,8 @@ ThemeData appTheme(Brightness brightness, {bool moving = true}) {
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: colors.surface,
+      toolbarHeight: Sizes.header,
+      titleSpacing: Gap.medium,
       scrolledUnderElevation: 0,
       // Otherwise guessed from the color of the header. That was wrong in
       // 0.2.1, whose header was see-through.
@@ -183,10 +217,11 @@ ThemeData appTheme(Brightness brightness, {bool moving = true}) {
       margin: const EdgeInsets.symmetric(vertical: Gap.card),
       shape: box(Sizes.cardCorner),
     ),
-    filledButtonTheme: const FilledButtonThemeData(
-      style: ButtonStyle(
+    filledButtonTheme: FilledButtonThemeData(
+      style: compact.copyWith(
         elevation: flat,
-        shape: WidgetStatePropertyAll(button),
+        padding: padded,
+        shape: const WidgetStatePropertyAll(button),
       ),
     ),
     // Only the main button has the accent. All others have a border, since
@@ -196,14 +231,12 @@ ThemeData appTheme(Brightness brightness, {bool moving = true}) {
         foregroundColor: colors.onSurface,
         side: BorderSide(color: colors.outline),
         shape: button,
-      ),
+      ).merge(compact).copyWith(padding: padded),
     ),
     iconButtonTheme: IconButtonThemeData(
-      style: ButtonStyle(
+      style: compact.copyWith(
         shape: const WidgetStatePropertyAll(button),
-        // Without these two, they are higher than other buttons on computers.
         padding: const WidgetStatePropertyAll(EdgeInsets.all(Gap.tiny)),
-        visualDensity: VisualDensity.adaptivePlatformDensity,
       ),
     ),
     badgeTheme: BadgeThemeData(
@@ -234,10 +267,10 @@ ThemeData appTheme(Brightness brightness, {bool moving = true}) {
       iconColor: colors.onSurfaceVariant,
       // Without space above them, buttons touch a row that is cut off.
       actionsPadding: const EdgeInsets.fromLTRB(
-        Gap.huge,
-        Gap.medium,
-        Gap.huge,
-        Gap.huge,
+        Gap.wide,
+        Gap.small,
+        Gap.wide,
+        Gap.large,
       ),
     ),
     popupMenuTheme: PopupMenuThemeData(

@@ -5,7 +5,8 @@ What changed for users, newest version first. New entries go under "Unreleased",
 ## Unreleased
 
 - On Android, the icons in the status bar and the navigation bar fit the theme of the app, also if the phone uses the other one. They could be dark on dark or white on light.
-- A calmer, flat look in dark and in light, instead of glass and glow. Percentage and speed are larger.
+- Much more fits on one screen: each device is one short row, each transfer has at most three lines, and headers, gaps and buttons are smaller.
+- A calmer, flat look in dark and in light, instead of glass and glow.
 - Settings is one short page. On a phone, the main screen has the tabs Devices and Transfers.
 - Transfers can be shown as a compact table instead of cards: Settings, "Show transfers as".
 - Actions that were plain text, such as "Check for updates", "Clear finished" and "Cancel", now look like buttons. So do pause, cancel and "Show in folder".

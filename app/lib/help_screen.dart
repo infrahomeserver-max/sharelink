@@ -93,10 +93,10 @@ class HelpScreen extends StatelessWidget {
               children: [
                 for (final (icon, title, text) in _steps)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: Gap.wide),
+                    padding: const EdgeInsets.only(bottom: Gap.medium),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: Gap.large,
+                      spacing: Gap.medium,
                       children: [
                         Icon(icon, color: theme.colorScheme.onSurfaceVariant),
                         Expanded(

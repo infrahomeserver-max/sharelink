@@ -233,9 +233,9 @@ class _Cell extends StatelessWidget {
     padding: EdgeInsetsDirectional.fromSTEB(
       // Away from the edge of the card.
       column == _Column.name ? Gap.medium : Gap.tiny,
-      Gap.small,
       Gap.tiny,
-      Gap.small,
+      Gap.tiny,
+      Gap.tiny,
     ),
     child: child,
   );

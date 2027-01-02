@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'compact.dart';
 import 'connection_info.dart';
 import 'device_info.dart';
 import 'device_list.dart';
@@ -93,10 +94,10 @@ class HomeScreen extends StatelessWidget {
   /// Devices and transfers, where there is no room for two panes.
   Widget _tabs(BuildContext context) {
     const padding = EdgeInsets.fromLTRB(
+      Gap.medium,
+      Gap.tiny,
+      Gap.medium,
       Gap.large,
-      Gap.small,
-      Gap.large,
-      Gap.huge,
     );
     return TabBarView(
       children: [
@@ -148,10 +149,10 @@ class HomeScreen extends StatelessWidget {
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(
-              Gap.huge,
+              Gap.large,
+              0,
               Gap.small,
-              Gap.medium,
-              Gap.huge,
+              Gap.large,
             ),
             children: _devices(context, title: true),
           ),
@@ -160,10 +161,10 @@ class HomeScreen extends StatelessWidget {
       Expanded(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(
-            Gap.medium,
             Gap.small,
-            Gap.huge,
-            Gap.huge,
+            0,
+            Gap.large,
+            Gap.large,
           ),
           children: _transfers(context, title: true),
         ),
@@ -171,46 +172,54 @@ class HomeScreen extends StatelessWidget {
     ],
   );
 
-  /// Without a [title], the tab says it.
-  List<Widget> _devices(BuildContext context, {required bool title}) => [
-    _Heading(
-      title ? 'Devices' : null,
-      action: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: Gap.small,
-        children: [
-          RefreshButton(state: state),
-          Flexible(
-            // Sending is the main action here, so only that has the accent.
-            child: FilledButton.tonalIcon(
-              icon: const Icon(Icons.add),
-              label: const Text('Pair a device'),
-              onPressed: () => _pair(context),
+  /// Without a [title], the tab says it, and there is room for another button
+  /// in the same row.
+  List<Widget> _devices(BuildContext context, {required bool title}) {
+    final several = state.devices.length > 1
+        ? OutlinedButton(
+            child: const Text('Send to several'),
+            onPressed: () => showSendSheet(context, state),
+          )
+        : null;
+    return [
+      _Heading(
+        title ? const _HeadingText('Devices') : several,
+        action: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: Gap.small,
+          children: [
+            RefreshButton(state: state),
+            Flexible(
+              // Sending is the main action here, so only that has the accent.
+              child: FilledButton.tonalIcon(
+                icon: const Icon(Icons.add),
+                label: const Text('Pair a device'),
+                onPressed: () => _pair(context),
+              ),
             ),
-          ),
-        ],
-      ),
-    ),
-    if (state.devices.isEmpty) const EmptyHint.devices(),
-    DeviceList(
-      devices: sortDevices(
-        state.devices,
-        isOnline: state.isOnline,
-        lastSeen: state.lastSeen,
-      ),
-      builder: (device, onMenu) =>
-          _DeviceTile(state: state, device: device, onMenu: onMenu),
-    ),
-    if (state.devices.length > 1)
-      Padding(
-        padding: const EdgeInsets.only(top: Gap.tiny),
-        child: OutlinedButton.icon(
-          icon: const Icon(Icons.group_work_outlined),
-          label: const Text('Send to several devices'),
-          onPressed: () => showSendSheet(context, state),
+          ],
         ),
       ),
-  ];
+      if (state.devices.isEmpty) const EmptyHint.devices(),
+      DeviceList(
+        devices: sortDevices(
+          state.devices,
+          isOnline: state.isOnline,
+          lastSeen: state.lastSeen,
+        ),
+        builder: (device, onMenu) =>
+            _DeviceTile(state: state, device: device, onMenu: onMenu),
+      ),
+      if (title && several != null)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Padding(
+            padding: const EdgeInsets.only(top: Gap.tiny),
+            child: several,
+          ),
+        ),
+    ];
+  }
 
   Future<void> _clearFinished(BuildContext context) async {
     final sure = await confirm(
@@ -225,16 +234,19 @@ class HomeScreen extends StatelessWidget {
   List<Widget> _transfers(BuildContext context, {required bool title}) {
     final transfers = state.transfers;
     final table = state.transferView.value == TransferView.table;
+    final ended = transfers.any((t) => !t.active);
     return [
-      _Heading(
-        title ? 'Transfers' : null,
-        action: OutlinedButton(
-          onPressed: transfers.any((t) => !t.active)
-              ? () => _clearFinished(context)
+      // On a tab, there is no empty row above the transfers.
+      if (title || ended)
+        _Heading(
+          title ? const _HeadingText('Transfers') : null,
+          action: ended
+              ? OutlinedButton(
+                  onPressed: () => _clearFinished(context),
+                  child: const Text('Clear finished'),
+                )
               : null,
-          child: const Text('Clear finished'),
         ),
-      ),
       if (transfers.isEmpty)
         const EmptyHint.transfers()
       else if (table)
@@ -278,24 +290,6 @@ class HomeScreen extends StatelessWidget {
                   : tabs
                   ? _tabs(context)
                   : _panes(context),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            Gap.large,
-            Gap.tiny,
-            Gap.large,
-            Gap.small,
-          ),
-          // One line, so that large text leaves room for the devices.
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              state.version,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
             ),
           ),
         ),
@@ -353,7 +347,7 @@ class _Title extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const Row(
-    spacing: Gap.medium,
+    spacing: Gap.small,
     children: [
       Mark(),
       Flexible(
@@ -423,7 +417,7 @@ class _Welcome extends StatelessWidget {
 /// What an empty list shows.
 class EmptyHint extends StatelessWidget {
   const EmptyHint.transfers({super.key})
-    : text = 'No transfers yet. Send a file to get started.';
+    : text = 'No transfers yet. Send a file to start.';
 
   const EmptyHint.devices({super.key})
     : text = 'No devices yet. Pair a device.';
@@ -432,23 +426,16 @@ class EmptyHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        vertical: Gap.empty,
-        horizontal: Gap.huge,
-      ),
-      child: Column(
-        spacing: Gap.large,
+      padding: const EdgeInsets.all(Gap.medium),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        spacing: Gap.medium,
         children: [
-          const Mark.large(),
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
+          const Mark(),
+          Flexible(
+            child: Text(text, style: TextStyle(color: color)),
           ),
         ],
       ),
@@ -456,32 +443,39 @@ class EmptyHint extends StatelessWidget {
   }
 }
 
+/// A small row above a list.
 class _Heading extends StatelessWidget {
-  const _Heading(this.text, {required this.action});
+  const _Heading(this.first, {required this.action});
 
-  final String? text;
-  final Widget action;
+  final Widget? first;
+  final Widget? action;
 
   @override
-  Widget build(BuildContext context) {
-    final text = this.text;
-    if (text == null) {
-      return Align(alignment: AlignmentDirectional.centerEnd, child: action);
-    }
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: Sizes.touch),
     // Wraps on narrow screens and with large text.
-    return Wrap(
+    child: Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text(
-          text,
-          style: Theme.of(context).textTheme.titleLarge
-              ?.copyWith(fontWeight: strong),
-        ),
-        action,
-      ],
-    );
-  }
+      runAlignment: WrapAlignment.center,
+      spacing: Gap.small,
+      // Something at the start keeps the action at the end.
+      children: [first ?? const SizedBox.shrink(), ?action],
+    ),
+  );
+}
+
+class _HeadingText extends StatelessWidget {
+  const _HeadingText(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: Theme.of(context).textTheme.titleMedium
+        ?.copyWith(fontWeight: strong),
+  );
 }
 
 class _DeviceTile extends StatelessWidget {
@@ -528,60 +522,35 @@ class _DeviceTile extends StatelessWidget {
     }
   }
 
-  Widget _status(BuildContext context, ThemeData theme, bool online) {
-    final colors = theme.colorScheme;
-    final system = systemName(device.system);
-    var status = presence(context, state, device);
-    // Continues the line, as in "Linux · last seen yesterday".
-    if (system != null && !online && !device.removedUs) {
-      status = '${status[0].toLowerCase()}${status.substring(1)}';
-    }
-    return Text.rich(
-      TextSpan(
+  /// All of it explains the status, so that it is easy to hit.
+  Widget _name(BuildContext context) => Tooltip(
+    message: 'What does this mean?',
+    child: InkWell(
+      borderRadius: BorderRadius.circular(Sizes.smallCorner),
+      onTap: () => showConnectionInfo(context),
+      child: Row(
+        spacing: Gap.small,
         children: [
-          // Not every system has an icon that everyone knows.
-          if (system != null) TextSpan(text: '$system · '),
-          TextSpan(
-            text: status,
-            // Only the dot is green, since green text looks like a button.
-            style: online
-                ? TextStyle(color: colors.onSurface, fontWeight: strong)
-                : null,
+          DeviceIcon(system: device.system, reachable: state.isOnline(device)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  device.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: strong),
+                ),
+                DeviceStatus(state: state, device: device),
+              ],
+            ),
           ),
         ],
       ),
-      style: theme.textTheme.bodyMedium?.copyWith(
-        color: colors.onSurfaceVariant,
-      ),
-    );
-  }
-
-  Widget _name(BuildContext context, ThemeData theme, bool online) => Row(
-    spacing: Gap.medium,
-    children: [
-      DeviceIcon(system: device.system, reachable: online),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              device.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium?.copyWith(fontWeight: strong),
-            ),
-            Tooltip(
-              message: 'What does this mean?',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(Sizes.smallCorner),
-                onTap: () => showConnectionInfo(context),
-                child: _status(context, theme, online),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ],
+    ),
   );
 
   /// With the accent only for a device that is there. Both do the same.
@@ -589,7 +558,7 @@ class _DeviceTile extends StatelessWidget {
     final onPressed = device.removedUs
         ? null
         : () => attempt(context, () => state.sendFiles([device]));
-    const label = Text('Send files');
+    final label = Text('Send', semanticsLabel: 'Send files to ${device.name}');
     return state.isOnline(device)
         ? FilledButton(onPressed: onPressed, child: label)
         : FilledButton.tonal(onPressed: onPressed, child: label);
@@ -648,38 +617,6 @@ class _DeviceTile extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) {
-    final name = _name(context, Theme.of(context), state.isOnline(device));
-    final actions = _actions(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          Gap.large,
-          Gap.medium,
-          Gap.small,
-          Gap.medium,
-        ),
-        child: LayoutBuilder(
-          builder: (context, size) {
-            // Below each other on very narrow screens and with large text.
-            final needed = MediaQuery.textScalerOf(context).scale(320);
-            if (size.maxWidth >= needed) {
-              return Row(
-                spacing: Gap.small,
-                children: [
-                  Expanded(child: name),
-                  actions,
-                ],
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: Gap.small,
-              children: [name, actions],
-            );
-          },
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      CompactCard(main: _name(context), actions: _actions(context));
 }

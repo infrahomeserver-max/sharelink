@@ -496,7 +496,7 @@ void main() {
 
   testWidgets('sends chosen files and shows progress', (tester) async {
     final engine = await open(tester);
-    await tester.tap(find.text('Send files'));
+    await tester.tap(find.text('Send'));
     await tester.pump();
     expect(engine.calls, ['send id1 [/a, /b]']);
 
@@ -510,22 +510,23 @@ void main() {
     final progress = event(EventKind.progress, number: 1, bytes: 500000);
     await emit(tester, engine, started);
     await emit(tester, engine, progress);
-    expect(find.text('500 kB of 2.0 MB'), findsOneWidget);
+    const details = 'To Phone · 500 kB of 2.0 MB';
+    expect(find.text(details), findsOneWidget);
     final bar = tester.widget<ProgressBar>(find.byType(ProgressBar));
     expect(bar.fraction, 0.25);
 
     await emit(tester, engine, event(EventKind.waiting, number: 1));
     expect(
-      find.text('Interrupted at 500 kB of 2.0 MB. Waiting for Phone'),
+      find.byTooltip('Interrupted at 500 kB of 2.0 MB. Waiting for Phone'),
       findsOneWidget,
     );
     await emit(tester, engine, started);
-    expect(find.text('500 kB of 2.0 MB'), findsOneWidget);
+    expect(find.text(details), findsOneWidget);
     await tester.tap(find.byTooltip('Cancel 2 files'));
     expect(engine.calls.last, 'cancel 1');
 
     await emit(tester, engine, event(EventKind.finished, number: 1));
-    expect(find.text('2.0 MB sent'), findsOneWidget);
+    expect(find.text('To Phone · 2.0 MB'), findsOneWidget);
     for (final (button, left) in [
       ('Cancel', findsOneWidget),
       ('Clear', findsNothing),
@@ -556,13 +557,19 @@ void main() {
     ]) {
       await emit(tester, engine, next);
     }
-    expect(find.text('Paused at $at'), findsOneWidget);
+    expect(find.text('Paused'), findsOneWidget);
+    expect(find.text('From Laptop · $at'), findsOneWidget);
+    expect(find.byTooltip('Paused at $at'), findsOneWidget);
     await tester.tap(resume);
     expect(engine.calls.last, 'resume 1');
 
     // It is being tried, which only the X ends.
     await emit(tester, engine, event(EventKind.waiting, number: 1));
-    expect(find.text('Interrupted at $at. Waiting for Laptop'), findsOneWidget);
+    expect(find.text('Waiting for Laptop'), findsOneWidget);
+    expect(
+      find.byTooltip('Interrupted at $at. Waiting for Laptop'),
+      findsOneWidget,
+    );
     expect(resume, findsNothing);
     expect(find.byTooltip('Cancel a.zip'), findsOneWidget);
 
@@ -576,7 +583,8 @@ void main() {
         engine,
         event(EventKind.paused, number: 1, text: text, canResume: canResume),
       );
-      expect(find.text('$at. $text'), findsOneWidget);
+      expect(find.text(text), findsOneWidget);
+      expect(find.byTooltip('$at. $text'), findsOneWidget);
       expect(resume, canResume ? findsOneWidget : findsNothing);
     }
 
@@ -624,7 +632,11 @@ void main() {
       if (incoming) {
         expect(find.byTooltip('Continue file 2'), findsNothing);
         expect(
-          find.text(
+          find.text('From Phone · continues when it is sent again'),
+          findsOneWidget,
+        );
+        expect(
+          find.byTooltip(
             'Paused at 500 kB of 2.0 MB. Continues when Phone sends it again',
           ),
           findsOneWidget,
@@ -719,7 +731,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PairScreen), findsNothing);
     expect(find.text('Paired with Phone'), findsOneWidget);
-    expect(find.text('Send files'), findsOneWidget);
+    expect(find.text('Send'), findsOneWidget);
   });
 
   testWidgets('shows why a link does not work', (tester) async {
@@ -825,7 +837,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ScanScreen), findsNothing);
     expect(find.byType(PairScreen), findsNothing);
-    expect(find.text('Send files'), findsOneWidget);
+    expect(find.text('Send'), findsOneWidget);
     expect(camera.calls, ['open', 'close']);
   });
 
@@ -995,11 +1007,11 @@ void main() {
     const gone = Device(id: 'id1', name: 'Phone', removedUs: true);
     const laptop = Device(id: 'id2', name: 'Laptop');
     final engine = await open(tester, paired: [phone, laptop]);
-    final removed = find.text('Removed you. Pair again to send files.');
+    final removed = find.text('Removed you');
     expect(removed, findsNothing);
 
     // Also if it was already chosen.
-    await tester.tap(find.text('Send to several devices'));
+    await tester.tap(find.text('Send to several'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(CheckboxListTile, 'Phone'));
     engine.paired = [gone, laptop];
@@ -1011,7 +1023,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(removed, findsOneWidget);
-    final send = find.widgetWithText(FilledButton, 'Send files');
+    final send = find.widgetWithText(FilledButton, 'Send');
     final buttons = tester.widgetList<FilledButton>(send);
     // The laptop comes first, by name.
     expect(buttons.map((b) => b.onPressed != null), [true, false]);
@@ -1045,7 +1057,7 @@ void main() {
       expect(find.byIcon(icon), findsOneWidget);
     }
     // In words too, since not everyone knows each icon.
-    expect(find.text('Android · not seen nearby'), findsOneWidget);
+    expect(find.text('Android · not seen yet'), findsOneWidget);
     expect(find.text('New'), findsOneWidget);
     final here = event(
       EventKind.reachable,
@@ -1061,11 +1073,6 @@ void main() {
     expect(find.text('Android'), findsOneWidget);
     expect(find.text('0.1.0-rc.2'), findsOneWidget);
     expect(find.text('Not known yet'), findsNothing);
-  });
-
-  testWidgets('shows the version on the main screen', (tester) async {
-    await open(tester, paired: []);
-    expect(find.text('Sharelink 0.1.1 (build 1234567)'), findsOneWidget);
   });
 
   testWidgets('reduces animations at once', (tester) async {
@@ -1581,43 +1588,48 @@ void main() {
 
     final evening = DateTime(2026, 12, 24, 18);
     for (final (at, time, text) in [
-      (evening, DateTime(2026, 12, 24, 14, 5), 'Last seen at 2:05 PM'),
-      (evening, DateTime(2026, 12, 24), 'Last seen at 12:00 AM'),
-      (evening, DateTime(2026, 12, 23, 23, 59), 'Last seen yesterday'),
-      (evening, DateTime(2026, 12, 23), 'Last seen yesterday'),
-      (evening, DateTime(2026, 12, 22, 23, 59), 'Last seen on Tue, Dec 22'),
+      (evening, DateTime(2026, 12, 24, 14, 5), '2:05 PM'),
+      (evening, DateTime(2026, 12, 24), '12:00 AM'),
+      (evening, DateTime(2026, 12, 23, 23, 59), 'Yesterday'),
+      (evening, DateTime(2026, 12, 23), 'Yesterday'),
+      (evening, DateTime(2026, 12, 22, 23, 59), 'Dec 22'),
       // Just after midnight, and over the start of a year.
       (
         DateTime(2026, 12, 25, 0, 1),
         DateTime(2026, 12, 24, 23, 59),
-        'Last seen yesterday',
+        'Yesterday',
       ),
-      (DateTime(2027), DateTime(2026, 12, 31, 9), 'Last seen yesterday'),
+      (DateTime(2027), DateTime(2026, 12, 31, 9), 'Yesterday'),
       // Days that are not 24 hours long in many places.
-      (
-        DateTime(2026, 3, 30, 0, 30),
-        DateTime(2026, 3, 29, 0, 10),
-        'Last seen yesterday',
-      ),
+      (DateTime(2026, 3, 30, 0, 30), DateTime(2026, 3, 29, 0, 10), 'Yesterday'),
       (
         DateTime(2026, 10, 26, 0, 30),
         DateTime(2026, 10, 25, 0, 10),
-        'Last seen yesterday',
+        'Yesterday',
       ),
     ]) {
       await shows(at, time, text);
     }
+
+    // In full for a screen reader and in "Details".
+    final semantics = tester.ensureSemantics();
+    await shows(evening, DateTime(2026, 12, 22, 23, 59), 'Dec 22');
+    expect(
+      find.bySemanticsLabel(RegExp('Last seen on Tue, Dec 22')),
+      findsOneWidget,
+    );
+    semantics.dispose();
+    await openDetails(tester);
+    expect(find.text('Last seen on Tue, Dec 22'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
 
     engine.paired = [
       const Device(id: 'id1', name: 'Phone', system: DeviceSystem.linux),
     ];
     await emit(tester, engine, event(EventKind.devicesChanged));
     now = evening;
-    await shows(
-      evening,
-      DateTime(2026, 12, 23, 12),
-      'Linux · last seen yesterday',
-    );
+    await shows(evening, DateTime(2026, 12, 23, 12), 'Linux · yesterday');
     engine.paired = [
       const Device(
         id: 'id1',
@@ -1627,7 +1639,7 @@ void main() {
       ),
     ];
     await emit(tester, engine, event(EventKind.devicesChanged));
-    expect(find.textContaining('Linux · Removed you.'), findsOneWidget);
+    expect(find.text('Linux · Removed you'), findsOneWidget);
   });
 
   testWidgets('looks for devices when the app is shown again', (tester) async {
@@ -1976,7 +1988,7 @@ void main() {
 
   testWidgets('shows which devices are nearby', (tester) async {
     final engine = await open(tester);
-    expect(find.text('Not seen nearby'), findsOneWidget);
+    expect(find.text('Not seen yet'), findsOneWidget);
     bool dot() => tester.widget<DeviceIcon>(find.byType(DeviceIcon)).reachable;
     expect(dot(), false);
     for (final (medium, details) in [
@@ -2003,11 +2015,11 @@ void main() {
       await tester.pumpAndSettle();
     }
     await emit(tester, engine, event(EventKind.reachable));
-    expect(find.text('Not seen nearby'), findsOneWidget);
+    expect(find.text('Not seen yet'), findsOneWidget);
     expect(dot(), false);
-    await tester.tap(find.text('Not seen nearby'));
+    await tester.tap(find.text('Not seen yet'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('on another network'), findsOneWidget);
+    expect(find.textContaining('another network'), findsOneWidget);
   });
 
   testWidgets('shows how a transfer is connected, also when that changes', (
@@ -2040,9 +2052,9 @@ void main() {
       await emit(tester, engine, started);
     }
     await connected(1, Medium.wifi, '192.168.1.20');
-    expect(find.text('via Wi-Fi · 4.3 ms · 0.1% lost'), findsOneWidget);
+    expect(find.text('Wi-Fi · 4.3 ms'), findsOneWidget);
     expect(find.text('Connected'), findsOneWidget);
-    expect(find.text('Not seen nearby'), findsOneWidget, reason: 'the twin');
+    expect(find.text('Not seen yet'), findsOneWidget, reason: 'the twin');
     await tester.tap(find.byTooltip('More for Phone').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Details'));
@@ -2057,17 +2069,16 @@ void main() {
     // The path changes, and the transfer goes on.
     await emit(tester, engine, event(EventKind.progress, number: 1, bytes: 9));
     await connected(1, Medium.cable, '192.168.1.21');
-    expect(find.text('via cable · 4.3 ms · 0.1% lost'), findsOneWidget);
-    expect(find.text('9 B of 1.0 kB'), findsOneWidget);
+    expect(find.text('cable · 4.3 ms'), findsOneWidget);
+    expect(find.text('To Phone · 9 B of 1.0 kB'), findsOneWidget);
 
-    // A receiver does not know the loss.
     await connected(2, Medium.unknown, '192.168.1.20');
-    expect(find.text('via local network · 4.3 ms'), findsOneWidget);
+    expect(find.text('4.3 ms'), findsOneWidget);
 
     await emit(tester, engine, event(EventKind.finished, number: 1));
     await emit(tester, engine, event(EventKind.waiting, number: 2));
     await connected(2, Medium.wifi, '192.168.1.20');
-    expect(find.textContaining('via '), findsNothing);
+    expect(find.textContaining(' ms'), findsNothing);
     expect(find.textContaining('Connected'), findsNothing);
   });
 
@@ -2078,7 +2089,7 @@ void main() {
       Device(id: 'id3', name: 'Laptop'),
     ];
     final engine = await open(tester, paired: others);
-    await tester.tap(find.text('Send to several devices'));
+    await tester.tap(find.text('Send to several'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Choose files'));
     await tester.pumpAndSettle();
@@ -2108,7 +2119,8 @@ void main() {
     now = now.add(const Duration(seconds: 2));
     await progress(20000000);
     expect(find.text('20.00%'), findsOneWidget);
-    expect(find.text('10 MB/s · 8 s left'), findsOneWidget);
+    expect(find.text('10 MB/s'), findsOneWidget);
+    expect(find.text('8 s left'), findsOneWidget);
 
     // What it was before an interruption says nothing.
     await emit(tester, engine, event(EventKind.waiting, number: 1));
@@ -2136,7 +2148,11 @@ void main() {
       ),
     );
     // Without a number, since only the other device knows it by now.
-    expect(find.text('Interrupted, since the app was closed'), findsOneWidget);
+    expect(find.text('To Phone · the app was closed'), findsOneWidget);
+    expect(
+      find.byTooltip('Interrupted, since the app was closed'),
+      findsOneWidget,
+    );
     await tester.tap(find.byTooltip('Continue a.jpg'));
     expect(engine.calls, ['resume 1']);
   });
@@ -2154,7 +2170,7 @@ void main() {
       await emit(tester, engine, next);
     }
     expect(
-      find.text('Interrupted at 500 kB of 2.0 MB, since $why'),
+      find.byTooltip('Interrupted at 500 kB of 2.0 MB, since $why'),
       findsOneWidget,
     );
   });
@@ -2244,7 +2260,7 @@ void main() {
     expect(kept.last, ['/copy/2']);
 
     // The core does not know files that are just being chosen.
-    await tester.tap(find.text('Send files'));
+    await tester.tap(find.text('Send'));
     await tester.pump();
     await emit(tester, engine, done);
     expect(kept, hasLength(2));
@@ -2271,12 +2287,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('a.jpg'), findsOneWidget);
     expect(kept, isEmpty, reason: 'the copy is still needed');
-    await tester.tap(find.text('Send'));
+    // The one in the sheet, in front of the one of the device.
+    await tester.tap(find.text('Send').last);
     await tester.pump();
     expect(engine.calls, isEmpty, reason: 'no device chosen yet');
     await tester.tap(find.widgetWithText(CheckboxListTile, 'Phone'));
     await tester.pump();
-    await tester.tap(find.text('Send'));
+    await tester.tap(find.text('Send').last);
     await tester.pumpAndSettle();
     expect(engine.calls, ['send id1 [/copy/1/a.jpg]']);
     expect(find.text('Send to'), findsNothing);
@@ -2571,7 +2588,7 @@ void main() {
       expect(published.last, paths);
     }
     expect(
-      find.text('1.0 kB received, in Downloads/Sharelink'),
+      find.text('From Phone · 1.0 kB, in Downloads/Sharelink'),
       findsOneWidget,
     );
     expect(find.textContaining('the storage is full'), findsOneWidget);
@@ -2618,7 +2635,7 @@ void main() {
     );
     // Everything arrived, so it must not look like it is still arriving.
     expect(
-      find.text('1.0 kB received. Saving in Downloads/Sharelink'),
+      find.text('From Phone · saving in Downloads/Sharelink'),
       findsOneWidget,
     );
     expect(find.byType(Percent), findsNothing);
@@ -2631,7 +2648,7 @@ void main() {
     saved.complete();
     await tester.pumpAndSettle();
     expect(
-      find.text('1.0 kB received, in Downloads/Sharelink'),
+      find.text('From Phone · 1.0 kB, in Downloads/Sharelink'),
       findsOneWidget,
     );
     expect(find.byType(LinearProgressIndicator), findsNothing);

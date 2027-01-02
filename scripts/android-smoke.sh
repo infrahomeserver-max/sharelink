@@ -514,7 +514,7 @@ adb shell cmd statusbar collapse
 adb shell am start -W -n "$APP/.MainActivity" > /dev/null
 # A screen reader also gets the number of active transfers and "Tab 2 of 2" from it.
 tap 'content-desc="Transfers'
-expect "Paused at" "and the app shows it"
+expect "Paused" "and the app shows it"
 if grep -q "$APP" <<< "$(adb shell dumpsys notification --noredact | grep 'NotificationRecord(')"; then
   echo "FAIL  a notification is left over"
   exit 1
@@ -551,7 +551,7 @@ leave_and_return() {
 sharp on
 for mode in light dark; do
   phone_mode "$mode"
-  expect "Paused at" "the app is still there in $mode"
+  expect "Paused" "the app is still there in $mode"
   bars "$mode" "the icons in the bars follow a phone that gets $mode"
   picture "app-$mode"
 done

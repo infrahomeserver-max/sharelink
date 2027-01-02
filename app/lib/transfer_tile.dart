@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
+import 'compact.dart';
 import 'connection_info.dart';
 import 'home_screen.dart';
 import 'progress.dart';
@@ -14,9 +15,7 @@ String transferStatus(Transfer transfer) {
   final interrupted = transfer.done == 0
       ? 'Interrupted'
       : 'Interrupted at $done';
-  final skipped = transfer.skipped == 0
-      ? ''
-      : '. ${transfer.skipped} links or special files were left out';
+  final skipped = _skipped(transfer);
   return switch (transfer.status) {
     TransferStatus.running => '$done$skipped',
     TransferStatus.waiting => '$interrupted. Waiting for ${transfer.peer}',
@@ -36,6 +35,34 @@ String transferStatus(Transfer transfer) {
           : '$size sent$skipped',
     TransferStatus.failed => 'Stopped: ${transfer.message}',
   };
+}
+
+String _skipped(Transfer transfer) => transfer.skipped == 0
+    ? ''
+    : '. ${transfer.skipped} links or special files were left out';
+
+/// The same for the last line of a card, which also has a percentage and says
+/// "Paused" already. With the other device.
+String transferDetails(Transfer transfer) {
+  // Names the sender already.
+  if (transfer.status == TransferStatus.paused &&
+      transfer.incoming &&
+      transfer.message.isNotEmpty) {
+    return transfer.message;
+  }
+  final size = formatBytes(transfer.total);
+  final done = '${formatBytes(transfer.done)} of $size';
+  final how = switch (transfer.status) {
+    TransferStatus.running => '$done${_skipped(transfer)}',
+    TransferStatus.paused when transfer.message.isNotEmpty => transfer.message,
+    TransferStatus.paused when transfer.incoming && !transfer.canResume =>
+      'continues when it is sent again',
+    TransferStatus.waiting || TransferStatus.paused => done,
+    TransferStatus.saving => 'saving in Downloads/Sharelink',
+    TransferStatus.finished => '$size${transfer.message}${_skipped(transfer)}',
+    TransferStatus.failed => 'stopped: ${transfer.message}',
+  };
+  return '${transfer.incoming ? 'From' : 'To'} ${transfer.peer} · $how';
 }
 
 /// The buttons for what can be done with a transfer now.
@@ -73,33 +100,13 @@ List<Widget> transferActions(
   ];
 }
 
-/// One transfer as a card, with its progress and what can be done with it.
+/// One transfer as a card of at most three short lines: its name, then the
+/// percentage with the speed or what it waits for, and then the details.
 class TransferTile extends StatelessWidget {
   const TransferTile({required this.state, required this.transfer, super.key});
 
   final AppState state;
   final Transfer transfer;
-
-  /// Speed and time left, as far as they are known. The speed stands out.
-  Widget? _pace(ThemeData theme, TextStyle? quiet) {
-    final speed = transfer.speed;
-    final left = transfer.timeLeft;
-    if (speed == null && left == null) return null;
-    return Text.rich(
-      TextSpan(
-        children: [
-          if (speed != null)
-            TextSpan(
-              text: '${formatBytes(speed.round())}/s',
-              style: theme.textTheme.headlineMedium,
-            ),
-          if (speed != null && left != null) const TextSpan(text: ' · '),
-          if (left != null) TextSpan(text: '${formatDuration(left)} left'),
-        ],
-      ),
-      style: quiet,
-    );
-  }
 
   Widget _icon(BuildContext context, ColorScheme colors) {
     final (icon, back, front) = switch (transfer.status) {
@@ -138,11 +145,81 @@ class TransferTile extends StatelessWidget {
       duration: Motion.of(context, Motion.change),
       child: CircleAvatar(
         key: ValueKey(transfer.status),
+        radius: Sizes.stateCircle,
         backgroundColor: back,
-        child: Icon(icon, color: front),
+        child: Icon(icon, size: Sizes.stateIcon, color: front),
       ),
     );
   }
+
+  /// The percentage, which stands out most, and what it does now.
+  Widget _pace(BuildContext context, TextStyle? quiet) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final running = transfer.status == TransferStatus.running;
+    final percent = Percent(
+      fraction: transfer.fraction,
+      style: theme.textTheme.displaySmall?.copyWith(
+        color: running ? colors.onSurface : colors.onSurfaceVariant,
+      ),
+    );
+    final speed = transfer.speed;
+    final next = switch (transfer.status) {
+      TransferStatus.running when speed == null => null,
+      TransferStatus.running => Text(
+        '${formatBytes(speed!.round())}/s',
+        style: theme.textTheme.headlineMedium,
+      ),
+      _ => Text(
+        transfer.status == TransferStatus.waiting
+            ? 'Waiting for ${transfer.peer}'
+            : 'Paused',
+        maxLines: shortLines(context),
+        overflow: TextOverflow.ellipsis,
+        style: quiet,
+      ),
+    };
+    return LayoutBuilder(
+      builder: (context, size) {
+        // Below each other rather than cut off.
+        if (shortLines(context) == null || size.maxWidth < Sizes.pace) {
+          return Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: Gap.small,
+            children: [percent, ?next],
+          );
+        }
+        return Row(
+          spacing: Gap.small,
+          children: [
+            percent,
+            if (next != null) Flexible(child: next),
+          ],
+        );
+      },
+    );
+  }
+
+  /// At the end of the last line: the time left, and how the devices are
+  /// connected if there is room for it.
+  String _end(double width) => [
+    if (transfer.status == TransferStatus.running)
+      if (transfer.timeLeft case final left?) '${formatDuration(left)} left',
+    if (width >= Sizes.roomy) ?connectionOf(transfer),
+  ].join(' · ');
+
+  Widget _details(BuildContext context, TextStyle? quiet, {int lines = 1}) =>
+      Tooltip(
+        message: transferStatus(transfer),
+        child: Text(
+          transferDetails(transfer),
+          maxLines: shortLines(context, lines),
+          overflow: TextOverflow.ellipsis,
+          style: transfer.status == TransferStatus.failed
+              ? quiet?.copyWith(color: Theme.of(context).colorScheme.error)
+              : quiet,
+        ),
+      );
 
   @override
   Widget build(BuildContext context) =>
@@ -154,124 +231,78 @@ class TransferTile extends StatelessWidget {
     final quiet = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
-    final running = transfer.status == TransferStatus.running;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          Gap.large,
-          Gap.medium,
-          Gap.small,
-          Gap.medium,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: Gap.small,
-          children: [
-            Row(
-              spacing: Gap.medium,
+    final started = transfer.canCancel;
+    return CompactCard(
+      main: Row(
+        spacing: Gap.small,
+        children: [
+          _icon(context, colors),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                _icon(context, colors),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        transfer.label,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      Text(
-                        '${transfer.incoming ? 'From' : 'To'} ${transfer.peer}',
-                        style: quiet,
-                      ),
-                    ],
-                  ),
+                Text(
+                  transfer.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium,
                 ),
-                Padding(
-                  // Ends where the bar ends. On phones, there is already some
-                  // space around each button, to make it easier to hit.
-                  padding: EdgeInsets.only(
-                    right:
-                        theme.materialTapTargetSize ==
-                            MaterialTapTargetSize.padded
-                        ? Gap.tiny
-                        : Gap.small,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: Gap.tiny,
-                    children: transferActions(context, state, transfer),
-                  ),
-                ),
+                if (started)
+                  _pace(context, quiet)
+                else
+                  _details(context, quiet, lines: 2),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.only(right: Gap.small),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          ),
+        ],
+      ),
+      actions: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: Gap.tiny,
+        children: transferActions(context, state, transfer),
+      ),
+      below: [
+        if (started) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: Gap.tiny),
+            child: ProgressBar(
+              fraction: transfer.fraction,
+              label: transfer.label,
+              moving: transfer.status == TransferStatus.running,
+            ),
+          ),
+          LayoutBuilder(
+            builder: (context, size) {
+              final end = _end(size.maxWidth);
+              return Row(
                 spacing: Gap.small,
                 children: [
-                  if (transfer.canCancel) ...[
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: Gap.medium,
-                      children: [
-                        Percent(
-                          fraction: transfer.fraction,
-                          style: theme.textTheme.displaySmall?.copyWith(
-                            color: running
-                                ? colors.onSurface
-                                : colors.onSurfaceVariant,
-                          ),
-                        ),
-                        if (running) ?_pace(theme, quiet),
-                      ],
-                    ),
-                    ProgressBar(
-                      fraction: transfer.fraction,
-                      label: transfer.label,
-                      moving: running,
-                    ),
-                  ],
-                  // How far saving is, is not known. The text says it too.
-                  if (transfer.status == TransferStatus.saving &&
-                      !MediaQuery.disableAnimationsOf(context))
-                    LinearProgressIndicator(
-                      minHeight: Sizes.bar,
-                      borderRadius: BorderRadius.circular(Sizes.smallCorner),
-                      semanticsLabel: transfer.label,
-                    ),
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    spacing: Gap.medium,
-                    children: [
-                      Text(
-                        transferStatus(transfer),
-                        style: transfer.status == TransferStatus.failed
-                            ? quiet?.copyWith(color: colors.error)
-                            : quiet,
+                  Expanded(child: _details(context, quiet)),
+                  if (end.isNotEmpty)
+                    Text(
+                      end,
+                      style: quiet?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
-                      if (connectionOf(transfer) case final connection?)
-                        Tooltip(
-                          message: 'What does this mean?',
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(
-                              Sizes.smallCorner,
-                            ),
-                            onTap: () => showConnectionInfo(context),
-                            child: Text(connection, style: quiet),
-                          ),
-                        ),
-                    ],
-                  ),
+                    ),
                 ],
-              ),
-            ),
-          ],
-        ),
-      ),
+              );
+            },
+          ),
+        ],
+        // How far saving is, is not known. The text says it too.
+        if (transfer.status == TransferStatus.saving &&
+            !MediaQuery.disableAnimationsOf(context))
+          LinearProgressIndicator(
+            minHeight: Sizes.bar,
+            borderRadius: BorderRadius.circular(Sizes.smallCorner),
+            semanticsLabel: transfer.label,
+          ),
+        if (started || transfer.status == TransferStatus.saving)
+          const SizedBox(height: Gap.tiny),
+      ],
     );
   }
 }

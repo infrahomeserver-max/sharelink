@@ -214,7 +214,12 @@ class _PairScreenState extends State<PairScreen> {
                 child: SingleChildScrollView(
                   controller: _scroll,
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(Gap.large),
+                  padding: const EdgeInsets.fromLTRB(
+                    Gap.medium,
+                    0,
+                    Gap.medium,
+                    Gap.large,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -287,7 +292,7 @@ class _Section extends StatelessWidget {
       // Otherwise, a screen reader takes the whole card for the text field or the device in it.
       semanticContainer: false,
       child: Padding(
-        padding: const EdgeInsets.all(Gap.large),
+        padding: const EdgeInsets.all(Gap.medium),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: children,

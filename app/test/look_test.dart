@@ -328,14 +328,14 @@ void main() {
       expect(material.color, expected, reason: action);
     }
 
-    await check('Send files', accent: false);
+    await check('Send', accent: false);
     await emit(
       tester,
       engine,
       event(EventKind.reachable, items: ['id1'], links: [link(Medium.wifi)]),
     );
     await tester.pumpAndSettle();
-    await check('Send files', accent: true);
+    await check('Send', accent: true);
     await check('Pair a device', accent: false);
 
     await open(tester, paired: []);
@@ -378,7 +378,7 @@ void main() {
   });
 
   testWidgets('empty lists say what to do next', (tester) async {
-    const noTransfers = 'No transfers yet. Send a file to get started.';
+    const noTransfers = 'No transfers yet. Send a file to start.';
     for (final width in [400.0, 1200.0]) {
       tester.view.physicalSize = Size(width, 900);
       tester.view.devicePixelRatio = 1;

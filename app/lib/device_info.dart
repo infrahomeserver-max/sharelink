@@ -30,6 +30,48 @@ IconData systemIcon(DeviceSystem? system) => switch (system) {
   null => Icons.devices,
 };
 
+/// The system of a device and whether it is there, in one short line such as
+/// "Linux · yesterday". A screen reader says it in full.
+class DeviceStatus extends StatelessWidget {
+  const DeviceStatus({required this.state, required this.device, super.key});
+
+  final AppState state;
+  final Device device;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final system = systemName(device.system);
+    final online = state.isOnline(device);
+    var status = shortPresence(context, state, device);
+    if (system == null) {
+      status = '${status[0].toUpperCase()}${status.substring(1)}';
+    }
+    return Text.rich(
+      TextSpan(
+        children: [
+          // Not every system has an icon that everyone knows.
+          if (system != null) TextSpan(text: '$system · '),
+          TextSpan(
+            text: status,
+            // Only the dot is green, since green text looks like a button.
+            style: online
+                ? TextStyle(color: colors.onSurface, fontWeight: strong)
+                : null,
+          ),
+        ],
+      ),
+      semanticsLabel: [?system, presence(context, state, device)].join(', '),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: colors.onSurfaceVariant,
+      ),
+    );
+  }
+}
+
 /// Shows the system a device runs, with a full green dot while it is on this
 /// network, and an empty grey ring otherwise. The text next to it says the
 /// same, for those who cannot see the difference.
@@ -87,7 +129,7 @@ class DeviceIcon extends StatelessWidget {
           : colors.surfaceContainerHighest,
       child: Icon(
         systemIcon(system),
-        semanticLabel: systemName(system),
+        size: Sizes.smallIcon,
         color: reachable ? colors.onPrimaryContainer : colors.onSurfaceVariant,
       ),
     );

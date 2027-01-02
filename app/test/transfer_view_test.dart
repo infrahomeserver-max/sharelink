@@ -246,6 +246,10 @@ void main() {
     expect(find.text('Pair a device'), findsOneWidget);
     expect(find.text('Clear finished'), findsNothing);
     await openTab(tester, 'Transfers');
+    expect(find.text('Clear finished'), findsNothing, reason: 'nothing to');
+    await _start(tester, engine, 1, 'a.jpg');
+    await emit(tester, engine, event(EventKind.finished, number: 1));
+    await tester.pumpAndSettle();
     expect(find.text('Clear finished'), findsOneWidget);
     expect(find.text('Pair a device'), findsNothing);
 
@@ -313,13 +317,15 @@ void main() {
     final engine = await _open(tester, const Size(320, 640));
     await _start(tester, engine, 1, 'a.jpg');
     await emit(tester, engine, event(EventKind.paused, number: 1));
-    expect(find.textContaining('Paused at'), findsNothing);
+    expect(find.text('Paused'), findsNothing);
     final tab = tester.getSemantics(find.widgetWithText(Tab, 'Transfers'));
     expect(tab.label, startsWith('Transfers'));
     expect(tab, isSemantics(hasTapAction: true));
     tester.semantics.tap(find.semantics.byLabel(RegExp('^Transfers')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Paused at'), findsOneWidget);
+    expect(find.text('Paused'), findsOneWidget);
+    // As one word in what the phone's screen reader gets.
+    expect(find.bySemanticsLabel(RegExp('Paused')), findsOneWidget);
     semantics.dispose();
   });
 

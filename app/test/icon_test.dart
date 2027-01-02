@@ -187,7 +187,7 @@ void main() {
           find.descendant(of: mark, matching: find.byType(DecoratedBox)),
           findsNothing,
         );
-        expect(tester.getSize(mark), Size.square(large ? 96 : 36));
+        expect(tester.getSize(mark), Size.square(large ? 80 : 28));
       }
 
       Finder inside(Type type) =>
@@ -201,7 +201,7 @@ void main() {
 
       await open(tester);
       shows(inside(AppBar), large: false);
-      shows(inside(EmptyHint), large: true);
+      shows(inside(EmptyHint), large: false);
       await openSettings(tester, 'Updates and About');
       shows(inside(About), large: false);
     });

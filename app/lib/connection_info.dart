@@ -25,6 +25,18 @@ String presence(BuildContext context, AppState state, Device device) {
       : 'Last seen ${_when(context, seen, state.now())}';
 }
 
+/// The same in a word or two, for a line that must not wrap. A dot next to it
+/// says whether the device is there, so a day or a time is enough.
+String shortPresence(BuildContext context, AppState state, Device device) {
+  if (device.removedUs) return 'Removed you';
+  if (state.linkOf(device) != null) return 'Connected';
+  if (state.reachable.contains(device.id)) return 'Nearby';
+  final seen = state.lastSeen[device.id];
+  return seen == null
+      ? 'not seen yet'
+      : _when(context, seen, state.now(), short: true);
+}
+
 /// The same, with how the device is reached.
 String presenceDetails(BuildContext context, AppState state, Device device) {
   final link = state.linkOf(device);
@@ -36,19 +48,26 @@ String presenceDetails(BuildContext context, AppState state, Device device) {
 }
 
 /// The time if it was today, and the day otherwise.
-String _when(BuildContext context, DateTime time, DateTime now) {
+String _when(
+  BuildContext context,
+  DateTime time,
+  DateTime now, {
+  bool short = false,
+}) {
   final words = MaterialLocalizations.of(context);
   // Not 24 hours less, since not every day has as many.
   final yesterday = DateTime(now.year, now.month, now.day - 1);
   if (DateUtils.isSameDay(time, yesterday)) return 'yesterday';
   if (!DateUtils.isSameDay(time, now)) {
-    return 'on ${words.formatMediumDate(time)}';
+    return short
+        ? words.formatShortMonthDay(time)
+        : 'on ${words.formatMediumDate(time)}';
   }
   final clock = words.formatTimeOfDay(
     TimeOfDay.fromDateTime(time),
     alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
   );
-  return 'at $clock';
+  return short ? clock : 'at $clock';
 }
 
 String _ms(double ms) => '${ms.toStringAsFixed(ms < 10 ? 1 : 0)} ms';
@@ -89,16 +108,12 @@ String measurementsOf(Link link, {required bool incoming}) {
   ].join('\n');
 }
 
-/// For example "via Wi-Fi · 4 ms · 0.1% lost". Null without a connection.
+/// For example "Wi-Fi · 4.3 ms". Null without a connection. Diagnostics shows
+/// more.
 String? connectionOf(Transfer transfer) {
   final link = transfer.link;
   if (link == null) return null;
-  return [
-    'via ${_mediumName(link.medium) ?? 'local network'}',
-    _ms(link.roundTripMs),
-    // A receiver cannot know how much of what was sent to it got lost.
-    if (!transfer.incoming) '${link.lostPercent.toStringAsFixed(1)}% lost',
-  ].join(' · ');
+  return [?_mediumName(link.medium), _ms(link.roundTripMs)].join(' · ');
 }
 
 /// Explains the words that describe a connection.
@@ -120,11 +135,11 @@ Future<void> showConnectionInfo(BuildContext context) =>
                     'You can send to it now.',
               ),
               _Explained(
-                'Last seen or not seen, with a grey dot',
-                'The device is off, on another network, or Sharelink is closed '
-                    'there. Some networks also hide devices from each other. '
-                    'If you send something, it waits for the device for a few '
-                    'minutes.',
+                'A day or a time, with a grey dot',
+                'The device was last seen then. Now it is off, on another '
+                    'network, or Sharelink is closed there. Some networks also '
+                    'hide devices from each other. If you send something, it '
+                    'waits for the device for a few minutes.',
               ),
               _Explained(
                 'Removed you',
@@ -140,16 +155,11 @@ Future<void> showConnectionInfo(BuildContext context) =>
                     'address.',
               ),
               _Explained(
-                'Wi-Fi or cable',
-                'What this device uses. The other device may use something '
-                    'else. If it is not certain, nothing or "local network" is '
-                    'shown.',
-              ),
-              _Explained(
-                'Milliseconds and % lost',
-                'How long a message takes there and back, and how much of what '
-                    'this device sent had to be sent again. High numbers mean '
-                    'a weak or busy network. Lost parts never damage a file.',
+                'Wi-Fi or cable, and milliseconds',
+                'On a transfer: what this device uses, and how long a message '
+                    'takes there and back. A high number means a weak or busy '
+                    'network. The other device may use something else. '
+                    'Diagnostics in Settings shows more.',
               ),
             ],
           ),

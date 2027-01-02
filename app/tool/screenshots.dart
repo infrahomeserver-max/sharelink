@@ -257,7 +257,7 @@ void main() {
                   child: Theme(
                     data: appTheme(brightness),
                     child: SizedBox(
-                      height: 56,
+                      height: Sizes.header,
                       child: AppBar(
                         title: const Row(
                           spacing: Gap.medium,
@@ -370,7 +370,7 @@ void main() {
   );
   _screen('send', _phone, (tester, engine) async {
     await _transfers(tester, engine);
-    await tester.tap(find.text('Send to several devices'));
+    await tester.tap(find.text('Send to several'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(CheckboxListTile, 'Pixel 9'));
   });

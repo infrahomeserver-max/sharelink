@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
-import 'connection_info.dart';
 import 'device_info.dart';
 import 'home_screen.dart';
 import 'theme.dart';
@@ -136,7 +135,7 @@ class _SendSheetState extends State<_SendSheet> {
                       reachable: state.isOnline(device),
                     ),
                     title: Text(device.name),
-                    subtitle: Text(presence(context, state, device)),
+                    subtitle: DeviceStatus(state: state, device: device),
                   ),
                 const SizedBox(height: Gap.medium),
                 FilledButton(
