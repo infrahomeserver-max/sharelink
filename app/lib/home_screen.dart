@@ -90,7 +90,7 @@ class HomeScreen extends StatelessWidget {
     return MediaQuery.sizeOf(context).width - edges >= Sizes.wideWindow;
   }
 
-  /// Devices, transfers and the history, where there is no room for two panes.
+  /// Devices and transfers, where there is no room for two panes.
   Widget _tabs(BuildContext context) {
     const padding = EdgeInsets.fromLTRB(
       Gap.large,
@@ -114,7 +114,6 @@ class HomeScreen extends StatelessWidget {
           padding: padding,
           children: _transfers(context, title: false),
         ),
-        HistoryScreen(state: state, isTab: true),
       ],
     );
   }
@@ -123,7 +122,6 @@ class HomeScreen extends StatelessWidget {
   Widget _tabRow() {
     final active = state.transfers.where((t) => t.active).length;
     return TabRow(
-      fill: true,
       tabs: [
         const ('Devices', null),
         (
@@ -136,7 +134,6 @@ class HomeScreen extends StatelessWidget {
                   child: Badge.count(count: active),
                 ),
         ),
-        const ('History', null),
       ],
     );
   }
@@ -306,7 +303,7 @@ class HomeScreen extends StatelessWidget {
     );
     // Around the panes too, so that the same tab is open after a phone was held
     // sideways.
-    return _isNew ? body : Tabs(count: 3, child: body);
+    return _isNew ? body : Tabs(count: 2, child: body);
   }
 
   @override
@@ -315,20 +312,14 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         title: const _Title(),
         actions: [
-          ListenableBuilder(
-            listenable: state,
-            // With tabs, the history is one of them.
-            builder: (context, _) => !_isNew && !_isWide(context)
-                ? const SizedBox.shrink()
-                : IconButton(
-                    tooltip: 'History',
-                    icon: const Icon(Icons.history),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => HistoryScreen(state: state),
-                      ),
-                    ),
-                  ),
+          IconButton(
+            tooltip: 'History',
+            icon: const Icon(Icons.history),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => HistoryScreen(state: state),
+              ),
+            ),
           ),
           ListenableBuilder(
             listenable: state,

@@ -148,4 +148,6 @@ Small decisions made without asking, one line each.
 - 2027-01-01: macOS gets the rounded icon, since only its newest version rounds icons itself. The square one is kept for iOS.
 - 2027-01-01: The logos in the app are 144 and 288 pixels wide, at least 3 pixels per dp, which keeps the app small.
 - 2027-01-02: The app's theme decides the icons in the phone's bars. Both Flutter and the activity ask Android for them, the activity again each time the app comes to the front, since Flutter asks only when something changes. In 0.2.1 the header was see-through, which Flutter takes for black, so the icons were light in light mode too. Dark icons in dark mode were seen on one phone only, and not in an emulator.
+- 2027-01-02 (owner): Settings has no tabs any more, and the main screen of a phone has only Devices and Transfers. The history is behind its icon again. This replaces the tabs of 2027-01-01.
+- 2027-01-02: Explanations in Settings that say what the row already says are gone. What "Connect by address" opens is still explained in full once it is on.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

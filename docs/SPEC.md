@@ -516,7 +516,7 @@ The logo has one picture for dark and one for light, straight on the page withou
 
 ### 9.8 Tabs and the view of transfers
 
-The main screen shows devices and transfers side by side from a width of 840 on. In a narrower window, and so on a phone held upright, it has the tabs Devices, Transfers and History instead. The Transfers tab shows how many transfers are active. Before the first device is paired, there are no tabs. Settings has the tabs General, Transfers, Network, Appearance, and Updates and About, on every system. A name that was typed in is saved when its tab is left.
+The main screen shows devices and transfers side by side from a width of 840 on. In a narrower window, and so on a phone held upright, it has the tabs Devices and Transfers instead. The Transfers tab shows how many transfers are active. Before the first device is paired, there are no tabs. The history is behind an icon in the header everywhere. Settings is one page on every system, with the groups Device, Look, Network, and Updates and About. A name that was typed in is saved when its field or the page is left.
 
 Settings has "Show transfers as", with Cards and Table. The choice is the line `transfers` in the file `settings`, with `cards` or `table`. If the line is missing, or has another word, it counts as `cards`. Versions before 0.2.2 ignore it, and drop it when they save.
 

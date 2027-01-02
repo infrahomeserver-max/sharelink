@@ -462,11 +462,12 @@ Future<void> openTab(WidgetTester tester, String name) async {
   await tester.pumpAndSettle();
 }
 
-/// Opens the settings at a tab.
-Future<void> openSettings(WidgetTester tester, String tab) async {
+/// Opens the settings and scrolls to a group.
+Future<void> openSettings(WidgetTester tester, String group) async {
   await tester.tap(find.byTooltip('Settings'));
   await tester.pumpAndSettle();
-  await openTab(tester, tab);
+  await tester.ensureVisible(find.text(group));
+  await tester.pumpAndSettle();
 }
 
 Future<void> openDiagnostics(WidgetTester tester) async {
@@ -1069,7 +1070,7 @@ void main() {
 
   testWidgets('reduces animations at once', (tester) async {
     await open(tester);
-    await openSettings(tester, 'Appearance');
+    await openSettings(tester, 'Look');
     await tester.ensureVisible(find.text('Reduce animations'));
     await tester.pump();
     await tester.tap(find.text('Reduce animations'));
@@ -1757,7 +1758,7 @@ void main() {
   testWidgets('checks for updates in Settings', (tester) async {
     final engine = await open(tester);
     await openSettings(tester, 'Updates and About');
-    expect(find.text('Installed: 0.1.1 (build 1234567)'), findsOneWidget);
+    expect(find.text('Sharelink 0.1.1 (build 1234567)'), findsOneWidget);
 
     Future<void> check(Object answer) async {
       engine.onGitHub = answer;
@@ -2586,7 +2587,7 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Downloads/Sharelink'), findsOneWidget);
-    expect(find.text('Choose another folder'), findsNothing);
+    expect(find.text('Change'), findsNothing);
   });
 
   testWidgets('on Android, says that a received file is being saved', (

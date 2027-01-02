@@ -295,7 +295,6 @@ class _UpdateSettingsState extends State<UpdateSettings> {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: Gap.small,
           children: [
-            Text('Installed: ${state.engine.version()}'),
             if (newer.isNotEmpty) Text(_isAvailable(state)),
             _Progress(state: state),
             if (_result.isNotEmpty) Text(_result),

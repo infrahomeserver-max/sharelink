@@ -22,17 +22,69 @@ class NameSetting extends StatelessWidget {
   final VoidCallback onDone;
 
   @override
-  Widget build(BuildContext context) => TextField(
-    controller: controller,
-    focusNode: focus,
-    maxLength: 64,
-    onSubmitted: (_) => onDone(),
-    decoration: const InputDecoration(
-      labelText: 'Name of this device',
-      helperText: 'Paired devices see a new name with the next transfer',
-      helperMaxLines: 2,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: Gap.small, bottom: Gap.tiny),
+    child: TextField(
+      controller: controller,
+      focusNode: focus,
+      maxLength: 64,
+      onSubmitted: (_) => onDone(),
+      decoration: const InputDecoration(
+        labelText: 'Name of this device',
+        border: fieldBorder,
+        isDense: true,
+        // Nobody needs to count letters here.
+        counterText: '',
+      ),
     ),
   );
+}
+
+/// A name with something next to it, which moves below if there is no room.
+class SettingRow extends StatelessWidget {
+  const SettingRow({
+    required this.title,
+    required this.child,
+    this.details,
+    super.key,
+  });
+
+  final String title;
+
+  /// In small letters below the title.
+  final String? details;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: Sizes.row),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runAlignment: WrapAlignment.center,
+        spacing: Gap.medium,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(title, style: theme.textTheme.bodyLarge),
+              if (details case final details?)
+                Text(
+                  details,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+          child,
+        ],
+      ),
+    );
+  }
 }
 
 class FolderSetting extends StatelessWidget {
@@ -48,25 +100,13 @@ class FolderSetting extends StatelessWidget {
   final VoidCallback onChoose;
 
   @override
-  Widget build(BuildContext context) {
-    final large = Theme.of(context).textTheme.bodyLarge;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Save received files in'),
-        if (!state.canChangeReceiveFolder)
-          Text('Downloads/Sharelink', style: large)
-        else ...[
-          Text(folder, style: large),
-          const SizedBox(height: Gap.small),
-          OutlinedButton(
-            onPressed: onChoose,
-            child: const Text('Choose another folder'),
-          ),
-        ],
-      ],
-    );
-  }
+  Widget build(BuildContext context) => SettingRow(
+    title: 'Save received files in',
+    details: state.canChangeReceiveFolder ? folder : 'Downloads/Sharelink',
+    child: state.canChangeReceiveFolder
+        ? OutlinedButton(onPressed: onChoose, child: const Text('Change'))
+        : const SizedBox.shrink(),
+  );
 }
 
 /// One of a few choices.
@@ -87,36 +127,23 @@ class ChoiceSetting<T> extends StatelessWidget {
   final ValueChanged<T> onChanged;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: Gap.small),
-    // The choices move below the title if there is no room next to it.
-    child: SizedBox(
-      width: double.infinity,
+  Widget build(BuildContext context) => SettingRow(
+    title: title,
+    child: Semantics(
+      label: title,
+      explicitChildNodes: true,
+      // Chips instead of one bar, since they wrap with large text.
       child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: Gap.large,
-        runSpacing: Gap.small,
+        spacing: Gap.small,
         children: [
-          Text(title, style: Theme.of(context).textTheme.bodyLarge),
-          Semantics(
-            label: title,
-            explicitChildNodes: true,
-            // Chips instead of one bar, since they wrap with large text.
-            child: Wrap(
-              spacing: Gap.small,
-              runSpacing: Gap.small,
-              children: [
-                for (final MapEntry(key: choice, value: name)
-                    in choices.entries)
-                  ChoiceChip(
-                    label: Text(name),
-                    selected: choice == chosen,
-                    onSelected: (_) => onChanged(choice),
-                  ),
-              ],
+          for (final MapEntry(key: choice, value: name) in choices.entries)
+            ChoiceChip(
+              label: Text(name),
+              // The color and the border say it too, and nothing moves.
+              showCheckmark: false,
+              selected: choice == chosen,
+              onSelected: (_) => onChanged(choice),
             ),
-          ),
         ],
       ),
     ),
@@ -137,7 +164,6 @@ class AnimationSetting extends StatelessWidget {
   Widget build(BuildContext context) => SwitchListTile(
     contentPadding: EdgeInsets.zero,
     title: const Text('Reduce animations'),
-    subtitle: const Text('Always on if your system is set to reduce them'),
     value: reduce,
     onChanged: onReduce,
   );
@@ -152,7 +178,6 @@ class DiagnosticsRow extends StatelessWidget {
   Widget build(BuildContext context) => ListTile(
     contentPadding: EdgeInsets.zero,
     title: const Text('Diagnostics'),
-    subtitle: const Text('How this device looks for others'),
     trailing: const Icon(Icons.chevron_right),
     onTap: () => Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => DiagnosticsScreen(state: state)),

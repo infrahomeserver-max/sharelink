@@ -68,7 +68,7 @@ void main() {
     expect(find.byType(TransferTile), findsOneWidget, reason: 'the default');
 
     for (final (choice, saved) in [('Table', ' table'), ('Cards', '')]) {
-      await openSettings(tester, 'Transfers');
+      await openSettings(tester, 'Look');
       await tester.tap(find.widgetWithText(ChoiceChip, choice));
       await tester.pumpAndSettle();
       expect(engine.calls.last, 'settings Desk /in false$saved');
@@ -232,43 +232,40 @@ void main() {
           await tester.ensureVisible(cancel);
           await tester.pumpAndSettle();
           expect(cancel.hitTestable(), findsOneWidget);
-          if (size.width < Sizes.wideWindow) {
-            await openTab(tester, 'History');
-          }
+          await tester.tap(find.byTooltip('History'));
+          await tester.pumpAndSettle();
         });
       }
     }
   }
 
-  testWidgets('a phone has tabs, and a computer two panes', (tester) async {
+  testWidgets('a phone has two tabs, and a computer two panes', (tester) async {
     final engine = await _open(tester, _phone);
     engine.ended = [ended('old.jpg', time: DateTime(2026, 12, 20))];
-    expect(find.byType(Tab), findsNWidgets(3));
-    expect(find.byTooltip('History'), findsNothing);
+    expect(find.byType(Tab), findsNWidgets(2));
     expect(find.text('Pair a device'), findsOneWidget);
     expect(find.text('Clear finished'), findsNothing);
     await openTab(tester, 'Transfers');
     expect(find.text('Clear finished'), findsOneWidget);
     expect(find.text('Pair a device'), findsNothing);
-    await openTab(tester, 'History');
-    expect(find.text('old.jpg'), findsOneWidget);
-    await tester.tap(find.text('Clear history'));
-    await tester.pumpAndSettle();
-    expect(engine.calls, isEmpty, reason: 'it asks first');
-    await tester.tap(find.text('Clear'));
-    await tester.pumpAndSettle();
-    expect(engine.calls, ['clear history']);
-    expect(find.text('Clear history'), findsNothing);
 
     tester.view.physicalSize = _computer;
     await tester.pumpAndSettle();
     expect(find.byType(Tab), findsNothing);
     expect(find.text('Pair a device'), findsOneWidget);
     expect(find.text('Clear finished'), findsOneWidget);
-    await tester.tap(find.byTooltip('History'));
-    await tester.pumpAndSettle();
-    expect(find.byType(HistoryScreen), findsOneWidget);
-    expect(find.byType(BackButton), findsOneWidget);
+
+    // The history is behind its icon on both.
+    for (final size in [_phone, _computer]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('History'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HistoryScreen), findsOneWidget);
+      expect(find.text('old.jpg'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('the tab says how many transfers are active', (tester) async {
@@ -299,7 +296,7 @@ void main() {
     await openTab(tester, 'Transfers');
     for (final (size, tabs) in [
       (const Size(860, 411), findsNothing),
-      (const Size(411, 860), findsNWidgets(3)),
+      (const Size(411, 860), findsNWidgets(2)),
     ]) {
       tester.view.physicalSize = size;
       await tester.pumpAndSettle();
@@ -328,7 +325,8 @@ void main() {
 
   testWidgets('an open history gets what ends meanwhile', (tester) async {
     final engine = await _open(tester, _phone);
-    await openTab(tester, 'History');
+    await tester.tap(find.byTooltip('History'));
+    await tester.pumpAndSettle();
     await _start(tester, engine, 1, 'a.jpg');
     engine.ended = [ended('a.jpg', time: DateTime(2026, 12, 20))];
     await emit(tester, engine, event(EventKind.finished, number: 1));

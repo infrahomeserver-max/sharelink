@@ -203,7 +203,7 @@ void main() {
       shows(inside(AppBar), large: false);
       shows(inside(EmptyHint), large: true);
       await openSettings(tester, 'Updates and About');
-      shows(inside(About), large: true);
+      shows(inside(About), large: false);
     });
   }
 

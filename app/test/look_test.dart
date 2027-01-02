@@ -222,7 +222,6 @@ void main() {
 
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
-      await openTab(tester, 'Updates and About');
       expect(tester.widget(check), isA<OutlinedButton>());
       expect(corners(check), expected);
       expect(heightOf(check), height);

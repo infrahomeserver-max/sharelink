@@ -394,7 +394,8 @@ void main() {
       ended('Song.flac', time: before, device: pixel, path: '/in/d'),
     ];
     await tester.pump();
-    await openTab(tester, 'History');
+    await tester.tap(find.byTooltip('History'));
+    await tester.pumpAndSettle();
   });
   _screen('pair', _phone, (tester, engine) async {
     await tester.pump();
@@ -428,21 +429,11 @@ void main() {
     await tester.pumpAndSettle();
   });
   Future<void> settings(WidgetTester tester, FakeEngine engine) =>
-      openSettings(tester, 'Appearance');
+      openSettings(tester, 'Device');
 
   const dark = Brightness.dark;
-  for (final (name, tab) in [
-    ('general', 'General'),
-    ('transfers', 'Transfers'),
-    ('network', 'Network'),
-    ('appearance', 'Appearance'),
-    ('updates', 'Updates and About'),
-  ]) {
-    for (final (where, size) in [('phone', _phone), ('desktop', _desktop)]) {
-      _screen('tab-$name-$where', size, brightness: dark, (tester, _) async {
-        await openSettings(tester, tab);
-      });
-    }
+  for (final (where, size) in [('phone', _phone), ('desktop', _desktop)]) {
+    _screen('settings-$where-dark', size, settings, brightness: dark);
   }
   _screen('settings-desktop', _desktop, settings);
   _screen('settings-small-window', _smallWindow, settings);
@@ -470,9 +461,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView).last, const Offset(0, -250));
     await tester.pumpAndSettle();
-  });
-  _screen('about-light', _desktop, (tester, _) async {
-    await openSettings(tester, 'Updates and About');
   });
   _screen('no-transfers', _desktop, (_, _) async {});
   _screen('no-transfers-dark', _desktop, (_, _) async {}, brightness: dark);

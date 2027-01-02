@@ -84,6 +84,9 @@ abstract final class Sizes {
   /// In a row of the table.
   static const thinBar = 4.0;
   static const tab = 48.0;
+
+  /// A row in the settings and in lists, at least.
+  static const row = 48.0;
   static const spinner = 20.0;
   static const spinnerLine = 2.0;
   static const menuLabel = 32.0;
@@ -216,6 +219,11 @@ ThemeData appTheme(Brightness brightness, {bool moving = true}) {
       indicatorColor: colors.primary,
       dividerColor: colors.outlineVariant,
       labelPadding: const EdgeInsets.symmetric(horizontal: Gap.medium),
+    ),
+    listTileTheme: const ListTileThemeData(
+      minTileHeight: Sizes.row,
+      minVerticalPadding: Gap.tiny,
+      horizontalTitleGap: Gap.medium,
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: colors.surfaceContainerHigh,

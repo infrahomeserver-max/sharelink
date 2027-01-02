@@ -11,7 +11,7 @@ String versionInfo(AppState state) =>
     '${state.version}\n'
     '${Platform.operatingSystem}: ${Platform.operatingSystemVersion}';
 
-/// Which version and build this is.
+/// Which version and build this is, in one row.
 class About extends StatefulWidget {
   const About({required this.state, super.key});
 
@@ -30,15 +30,14 @@ class _AboutState extends State<About> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: Gap.small,
+  Widget build(BuildContext context) => Row(
+    spacing: Gap.medium,
     children: [
-      const Mark.large(),
-      SelectableText(widget.state.version),
-      OutlinedButton.icon(
+      const Mark(),
+      Expanded(child: SelectableText(widget.state.version)),
+      IconButton.filledTonal(
+        tooltip: _copied ? 'Copied' : 'Copy version info',
         icon: Icon(_copied ? Icons.check : Icons.copy, size: Sizes.smallIcon),
-        label: Text(_copied ? 'Copied' : 'Copy version info'),
         onPressed: _copy,
       ),
     ],

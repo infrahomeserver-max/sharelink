@@ -88,8 +88,7 @@ class _LanSettingsState extends State<LanSettings> {
               contentPadding: EdgeInsets.zero,
               title: const Text('Connect by address'),
               subtitle: const Text(
-                'Only for networks where paired devices do not find each '
-                'other, such as some phone hotspots. Turn it on for both.',
+                'If paired devices do not find each other. Turn it on for both.',
               ),
               value: widget.enabled,
               onChanged: widget.onEnabled,

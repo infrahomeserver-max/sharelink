@@ -8,17 +8,9 @@ import 'theme.dart';
 
 /// Transfers that have ended, newest first and grouped by day.
 class HistoryScreen extends StatefulWidget {
-  const HistoryScreen({
-    required this.state,
-    this.device,
-    this.isTab = false,
-    super.key,
-  });
+  const HistoryScreen({required this.state, this.device, super.key});
 
   final AppState state;
-
-  /// Part of the main screen, and not a screen with a header of its own.
-  final bool isTab;
 
   /// Shows only transfers with this device, until the user chooses otherwise.
   final Device? device;
@@ -252,29 +244,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final canClear = _items?.isNotEmpty ?? false;
-    if (widget.isTab) {
-      return Column(
-        children: [
-          if (canClear)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  Gap.large,
-                  Gap.small,
-                  Gap.large,
-                  0,
-                ),
-                child: OutlinedButton(
-                  onPressed: _clear,
-                  child: const Text('Clear history'),
-                ),
-              ),
-            ),
-          Expanded(child: Center(child: _body(context))),
-        ],
-      );
-    }
     return Scaffold(
       appBar: AppBar(
         title: const Text('History'),

@@ -75,7 +75,7 @@ The device tests of 0.2.0 above stay open too.
 2. **Icon, logo and accent:** new artwork on every system and in the app, without a tile, and its green as the accent (SPEC 9.7).
 3. **Buttons:** no action is plain text any more, and all have the same corners.
 4. **Transfers as cards or as a table**, chosen in Settings (SPEC 9.8).
-5. **Tabs:** in Settings everywhere, and on the main screen of a phone (SPEC 9.8).
+5. **Two tabs** on the main screen of a phone, Devices and Transfers. Settings is one short page (SPEC 9.8).
 
 - [x] auto: contrast in both modes, no gradient, glow, blur or shadow except below dialogs, the accent only on the main button, and the same corners and height for buttons on phones and computers (`app/test/look_test.dart`).
 - [x] auto: icons and logos are the artwork, not moved, tinted or padded, and the logo fits the mode (`app/test/icon_test.dart`).
