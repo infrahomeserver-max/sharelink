@@ -91,7 +91,7 @@ The device tests of 0.2.0 above stay open too.
 - [x] auto: tabs and table fit phones and computers with text up to three times as large, the table has the buttons of the cards, and tabs change at once without animations (`app/test/transfer_view_test.dart`, `app/test/settings_page_test.dart`).
 - [x] auto: at least 11 devices or 7 transfers fit on a phone screen of 390x844, the status of a device never wraps, a transfer has at most three lines, and every button on a phone is at least 48 high to the finger (`app/test/compact_test.dart`).
 - [x] auto: one tap starts an update, the line shows each step, and an update goes on after the permission was given, also if the app was closed meanwhile (`app/test/update_test.dart`).
-- [ ] auto: the same in an Android emulator, with Android's real page and question (`scripts/android-smoke.sh update`).
+- [x] auto: the same in an Android emulator, with Android's real page and question (`scripts/android-smoke.sh update`, first passed at `f667c65`).
 - [ ] device **[HW]**: an update from 0.2.2 to the next version on a real phone, with the permission still missing.
 - [ ] device **[HW]**: the new look, the tabs and the table on a phone and on a computer, light and dark, outdoors too.
 
