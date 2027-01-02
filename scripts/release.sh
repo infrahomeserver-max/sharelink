@@ -107,9 +107,38 @@ publish() {
   verify "$files"
   signature "$files/sharelink-android.apk"
   text=$(notes "$tag")
+  # The pictures of this version, which stay as they are.
+  local images="https://raw.githubusercontent.com/infrahomeserver-max/sharelink/$tag/docs/images"
+  local newest="https://github.com/infrahomeserver-max/sharelink/releases/latest/download"
   mkdir -p target
   cat > target/release-notes.md << EOF
+**Android:** tap the button on the phone, or scan the code with its camera.
+
+<a href="https://github.com/infrahomeserver-max/sharelink/releases/latest/download/sharelink-android.apk"><img src="$images/download-android.png" alt="Download for Android" height="64" align="middle"></a>&nbsp;&nbsp;<img src="$images/qr-android.png" alt="QR code for the same download" width="148" align="middle">
+
+**Linux and macOS**, in a terminal:
+
+\`\`\`bash
+curl -fsSL https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.sh | sh
+\`\`\`
+
+**Windows**, in PowerShell:
+
+\`\`\`powershell
+irm https://raw.githubusercontent.com/infrahomeserver-max/sharelink/main/install.ps1 | iex
+\`\`\`
+
+<a href="$newest/sharelink-app-windows.zip"><img src="$images/download-windows.png" alt="Download for Windows" height="40"></a>&nbsp;<a href="$newest/sharelink-app-macos.zip"><img src="$images/download-macos.png" alt="Download for macOS" height="40"></a>
+
+**Installed already?** Tap **Update** in the app.
+
+These always get the newest version. The files of $tag are at the end of this page.
+
+## What is new
+
 $text
+
+## Files
 
 **Do not use it for sensitive files.** Its security has not been independently reviewed.
 
@@ -120,7 +149,7 @@ $text
 | macOS | \`sharelink-app-macos.zip\` | \`sharelink-macos.tar.gz\` |
 | Android | \`sharelink-android.apk\` | |
 
-The Windows and macOS builds are not signed, so these systems show a warning. The README says how to start them. On Android, remove a version older than 0.1.1 first, then pair again.
+The Windows and macOS builds are not signed, so these systems show a warning. [Installing in detail](https://github.com/infrahomeserver-max/sharelink/blob/main/docs/INSTALL.md) says how to start them. On Android, remove a version older than 0.1.1 first, then pair again.
 
 \`SHA256SUMS\` has the checksum of each file.
 EOF

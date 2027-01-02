@@ -19,6 +19,7 @@ Nobody but the owner runs, cancels or deletes a CI run. No script can check that
 
 ## Order
 
+0. **Pictures,** if the look has changed: `bash scripts/screenshots.sh`, then `bash scripts/readme-images.sh`. The README and the release page use them.
 1. **Check.** Everything for the release is committed, and `CHANGELOG.md` lists it under "Unreleased". After a change to the app, also run `bash scripts/app-check.sh`.
 
    ```bash

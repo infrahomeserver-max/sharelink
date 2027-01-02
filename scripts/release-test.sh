@@ -86,6 +86,10 @@ expect 1 "not as a draft or a pre-release" grep -qE -- "--(draft|prerelease)" gh
 expect 0 "only for a tag that exists" grep -qx -- --verify-tag gh-call
 expect 0 "with generated notes" grep -qx -- --generate-notes gh-call
 expect 0 "and the changelog" grep -qx -- "- This one" target/release-notes.md
+expect 0 "first the button for Android" bash -c "head -n 3 target/release-notes.md | grep -q 'latest/download/sharelink-android.apk.*v$VERSION/docs/images/download-android.png.*qr-android.png'"
+order() { grep -nE '^(curl |irm |\*\*Installed already|- This one|\| System )' target/release-notes.md | sed 's/^[0-9]*://' | cut -c1-5 | tr '\n' ' '; }
+expect 0 "then the commands, what is new and the files" test "$(order)" = "curl  irm h **Ins - Thi | Sys "
+expect 1 "without anything of the shell left in it" grep -nE '\\`|\$(images|newest|tag|text)' target/release-notes.md
 expect 0 "with 7 builds and the checksums" test "$(grep -c "^files/" gh-call)" = 8
 
 rm gh-call
