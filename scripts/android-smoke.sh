@@ -549,7 +549,8 @@ bars() { # bars <light|dark, the theme of the app> <what it proves>
   # Only the part about this window.
   window=$(adb shell dumpsys window windows | tr -d '\r' \
     | sed -n "/^ *Window #[0-9]* .*$APP.MainActivity}/,/^ *Window #/p")
-  asked=$(grep -oE 'LIGHT_(STATUS|NAVIGATION)_BARS' <<< "$(grep 'apr=' <<< "$window")" | sort -u | wc -l)
+  # Nothing found is the right answer in dark, and not an error.
+  asked=$({ grep 'apr=' <<< "$window" | grep -oE 'LIGHT_(STATUS|NAVIGATION)_BARS' || true; } | sort -u | wc -l)
   if grep -q 'mAttrs=' <<< "$window"; then
     if [ "$1" = light ] && [ "$asked" = 2 ]; then echo "PASS  $2"; return; fi
     if [ "$1" = dark ] && [ "$asked" = 0 ]; then echo "PASS  $2"; return; fi
