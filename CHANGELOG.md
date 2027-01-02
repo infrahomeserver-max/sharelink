@@ -7,6 +7,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 - On Android, the icons in the status bar and the navigation bar fit the theme of the app, also if the phone uses the other one. They could be dark on dark or white on light.
 - Much more fits on one screen: each device is one short row, each transfer has at most three lines, and headers, gaps and buttons are smaller.
 - An update needs one tap on "Update". The same slim line then shows the progress, "Restart" on computers, or why it did not work, with "Try again". On Android, the tap leads straight to the system's page for the permission if it is missing, and the update goes on by itself afterwards.
+- "Pair a device" has a new page, "Get Sharelink on another device": a QR code for the newest Android app, its link, and the commands for computers, each with a button to copy it.
 - A calmer, flat look in dark and in light, instead of glass and glow.
 - Settings is one short page. On a phone, the main screen has the tabs Devices and Transfers.
 - Transfers can be shown as a compact table instead of cards: Settings, "Show transfers as".

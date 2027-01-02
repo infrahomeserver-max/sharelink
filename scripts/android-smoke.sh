@@ -224,7 +224,8 @@ tap() { # tap <text or ID of a button>, scrolling down to it if needed
       adb shell "date +%T.%N; input tap $x $y; date +%T.%N"
       return
     fi
-    if grep -q "Nearby devices" <<< "$screen"; then adb shell input swipe 150 400 150 250 500; fi
+    # Both are on the pairing screen, and one of them stays in sight.
+    if grep -q "Nearby devices\|Pairing link" <<< "$screen"; then adb shell input swipe 150 400 150 250 500; fi
     sleep 2
   done
   echo "FAIL  there is no \"$1\" to tap"
@@ -333,6 +334,11 @@ expect "Pair your first device" "the start does not ask for the camera"
 tap "Pair a device"
 expect "Nearby devices" "nor does the pairing screen"
 if camera_allowed; then echo "FAIL  the camera is allowed without a question"; exit 1; fi
+tap "Get Sharelink on another device"
+expect "QR code with the link to the Android app" "it leads to a page for devices without Sharelink"
+picture get-sharelink
+adb shell input keyevent BACK
+expect "Nearby devices\|Pairing link" "and back"
 tap "Scan QR"
 tap "permission_deny_button"
 expect "may not use the camera" "refusing the camera is explained"
@@ -348,7 +354,7 @@ if ! camera_on; then
   exit 1
 fi
 adb shell input keyevent BACK
-expect "Nearby devices" "and can be left"
+expect "Nearby devices\|Pairing link" "and can be left"
 # The app closes it when the screen is left. Android then needs a moment to stop it.
 left=$(date +%s%N)
 until ! camera_on; do

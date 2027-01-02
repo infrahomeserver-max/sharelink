@@ -36,6 +36,9 @@ Future<void> _loadFonts() async {
     roboto.addFont(read('Roboto-$weight.ttf'));
   }
   await roboto.load();
+  // Stands in for the system's own font for commands, which tests do not have.
+  final code = FontLoader('monospace')..addFont(read('Roboto-Regular.ttf'));
+  await code.load();
   final icons = FontLoader('MaterialIcons')
     ..addFont(read('MaterialIcons-Regular.otf'));
   await icons.load();
@@ -408,6 +411,26 @@ void main() {
     engine.sink.add(event(EventKind.nearby, devices: found));
     await tester.pump();
   });
+  // The screen of the emulator in CI, without the system's bars, to see what
+  // scripts/android-smoke.sh has to scroll to.
+  _screen('pair-emulator', const Size(320, 568), (tester, engine) async {
+    await tester.tap(find.text('Pair a device'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+  }, paired: []);
+  for (final (end, size, brightness) in [
+    ('phone', _phone, Brightness.light),
+    ('phone-dark', _phone, Brightness.dark),
+    ('desktop', _desktop, Brightness.light),
+  ]) {
+    _screen('get-$end', size, brightness: brightness, (tester, engine) async {
+      await tester.tap(find.text('Pair a device'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Get Sharelink on another device'));
+      await tester.pumpAndSettle();
+    });
+  }
   _screen('help', _phone, (tester, engine) async {
     await tester.tap(find.text('Pair a device'));
     await tester.pump();

@@ -525,6 +525,10 @@ Settings has "Show transfers as", with Cards and Table. The choice is the line `
 
 The table has the columns name, device, direction, size, progress, speed and status, and the same buttons as a card. If there is no room, it leaves out direction, device, size, speed and status, in this order, and says them below the name. If that is not enough, as with very large text, it scrolls sideways.
 
+### 9.9 Getting Sharelink on another device
+
+"Pair a device" leads to a page for devices that do not have Sharelink. It shows a QR code for the newest Android app in GitHub's latest release, a button that copies this link, and the install command for Linux and macOS and the one for Windows, each with its own copy button. The page is fixed text: it contacts nobody. The README and every release page start with the same code, link and commands. The code is drawn by the same function as the pairing code, and the app draws the pictures for GitHub too (`scripts/readme-images.sh`). If the repository moves or the file gets another name, codes that were printed or shared stop working.
+
 ## 10. Open questions
 
 1. **What is Sharelink's license?** AGPL would allow the existing BLE transport. MIT or Apache would not. The answer also sets the CI license check.

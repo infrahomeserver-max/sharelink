@@ -151,6 +151,14 @@ abstract final class Columns {
   static const touchButton = Sizes.touch;
 }
 
+/// For commands, with the system's own font.
+const codeText = TextStyle(
+  fontFamily: 'monospace',
+  fontFamilyFallback: ['Menlo', 'Consolas', 'Courier New'],
+  fontSize: 12.5,
+  height: 1.4,
+);
+
 /// For names, headings and numbers that stand out.
 const strong = FontWeight.w600;
 

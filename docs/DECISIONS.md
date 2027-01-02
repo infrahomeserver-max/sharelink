@@ -159,4 +159,7 @@ Small decisions made without asking, one line each.
 - 2027-01-02: The first-run question about the daily check keeps both answers and says what GitHub sees, so on a phone it has two lines and its buttons below.
 - 2027-01-02: Android's launch screen is always dark, like the app's start screen. A light one would flash before the dark app, and Android cannot know the app's own theme that early.
 - 2027-01-02: The notification icon is the middle of the one-color layer of the app icon. The layer's clear edges, which launchers need, would make it tiny in the status bar.
+- 2027-01-02: The QR code for the README is saved as a picture and as text. The text lets the core's own reader check that it means exactly the address, without a package that opens pictures.
+- 2027-01-02: The install commands are constants in Dart too, since the core has only the one for its own system. A test compares them with the core, the README and `release.sh`.
+- 2027-01-02: The pictures on a release page come from its own tag, so that later changes to them do not alter older pages.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

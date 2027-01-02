@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 
 import 'app_state.dart';
+import 'get_screen.dart';
 import 'help_screen.dart';
 import 'refresh.dart';
 import 'scan_screen.dart';
@@ -143,9 +144,12 @@ class _PairScreenState extends State<PairScreen> {
           title: Text('Looking for devices...'),
           subtitle: Text('Both need to be on the same Wi-Fi or network.'),
         ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: HelpButton(state: widget.state),
+      Wrap(
+        spacing: Gap.small,
+        children: [
+          HelpButton(state: widget.state),
+          const GetButton(),
+        ],
       ),
     ];
   }
@@ -243,9 +247,9 @@ class _PairScreenState extends State<PairScreen> {
                             ),
                         ],
                       ),
-                      _Section(children: _nearby(heading)),
-                      _Section(children: _otherLink(heading)),
-                      _Section(
+                      PairSection(children: _nearby(heading)),
+                      PairSection(children: _otherLink(heading)),
+                      PairSection(
                         children: [
                           Text(
                             'Or let the other device use this one',
@@ -278,8 +282,9 @@ class _PairScreenState extends State<PairScreen> {
   }
 }
 
-class _Section extends StatelessWidget {
-  const _Section({required this.children});
+/// One way to do it, on a card.
+class PairSection extends StatelessWidget {
+  const PairSection({required this.children, super.key});
 
   final List<Widget> children;
 
@@ -318,7 +323,11 @@ class _OwnLink extends StatelessWidget {
     return Column(
       spacing: Gap.medium,
       children: [
-        QrView(data: link, size: Sizes.qr),
+        QrView(
+          data: link,
+          size: Sizes.qr,
+          label: 'QR code with the pairing link',
+        ),
         OutlinedButton.icon(
           icon: const Icon(Icons.copy),
           label: const Text('Copy link'),
@@ -336,16 +345,27 @@ class _OwnLink extends StatelessWidget {
 
 /// Always dark on white, since many scanners cannot read the reverse.
 class QrView extends StatelessWidget {
-  const QrView({required this.data, required this.size, super.key});
+  const QrView({
+    required this.data,
+    required this.size,
+    required this.label,
+    super.key,
+  });
 
   final String data;
   final double size;
 
+  /// What a screen reader says.
+  final String label;
+
+  static QrImage codeOf(String data) =>
+      QrImage(QrCode(payload: QrPayload.fromString(data)));
+
   @override
   Widget build(BuildContext context) {
-    final image = QrImage(QrCode(payload: QrPayload.fromString(data)));
+    final image = codeOf(data);
     return Semantics(
-      label: 'QR code with the pairing link',
+      label: label,
       image: true,
       child: CustomPaint(size: Size.square(size), painter: QrPainter(image)),
     );
@@ -358,12 +378,12 @@ class QrPainter extends CustomPainter {
   final QrImage image;
 
   /// Empty modules around the code, which the standard requires.
-  static const _margin = 4;
+  static const margin = 4;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = qrPaper);
-    final module = size.width / (image.moduleCount + 2 * _margin);
+    final module = size.width / (image.moduleCount + 2 * margin);
     final dark = Paint()
       ..color = qrInk
       // Smooth edges would leave thin lines between the modules.
@@ -371,8 +391,8 @@ class QrPainter extends CustomPainter {
     for (var row = 0; row < image.moduleCount; row++) {
       for (var col = 0; col < image.moduleCount; col++) {
         if (!image.isDark(row, col)) continue;
-        final left = (col + _margin) * module;
-        final top = (row + _margin) * module;
+        final left = (col + margin) * module;
+        final top = (row + margin) * module;
         canvas.drawRect(Rect.fromLTWH(left, top, module, module), dark);
       }
     }

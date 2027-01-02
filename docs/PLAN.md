@@ -79,6 +79,10 @@ The device tests of 0.2.0 above stay open too.
 6. **Compact layout:** one row per device, at most three lines per transfer, and one line for an empty list (SPEC 9.8).
 7. **Updates with one tap**, in one slim line from the offer to the restart (SPEC 9.6).
 
+8. **Getting Sharelink:** a page in the app, the top of the README and of each release page, with the same QR code and commands (SPEC 9.9).
+
+- [x] auto: the QR code means exactly the address of the newest APK (`crates/sharelink-core/tests/codes.rs`), and the app, the README and the release pages have the same addresses, commands and pictures (`app/test/get_test.dart`, `scripts/release-test.sh`).
+- [ ] device **[HW]**: the camera of a phone opens the download from the QR code on a screen and in the README.
 - [x] auto: contrast in both modes, no gradient, glow, blur or shadow except below dialogs, the accent only on the main button, and the same corners and height for buttons on phones and computers (`app/test/look_test.dart`).
 - [x] auto: icons and logos are the artwork, not moved, tinted or padded, and the logo fits the mode (`app/test/icon_test.dart`).
 - [x] auto: Android shows none of its own icons and no light launch screen (`app/test/icon_test.dart`).
