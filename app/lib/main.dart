@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'android_files.dart';
 import 'app_state.dart';
+import 'bars.dart';
 import 'home_screen.dart';
 import 'questions.dart';
 import 'send_sheet.dart';
@@ -102,6 +103,7 @@ Future<AppState> _startOnAndroid(StartAttempt attempt) async {
       takeShared: files.takeShared,
       camera: const AndroidCamera(),
       installer: const AndroidInstaller(),
+      tellTheme: files.showTheme,
     );
     files.listen(
       onShared: state.loadShared,
@@ -211,6 +213,7 @@ class _StartScreenState extends State<StartScreen> {
           darkTheme: appTheme(Brightness.dark),
           // The settings are not read yet, and the app is dark at first.
           themeMode: ThemeMode.dark,
+          builder: (_, child) => PhoneBars(child: child!),
           home: Scaffold(
             body: Center(
               child: ended && snapshot.hasError
@@ -259,7 +262,10 @@ class SharelinkApp extends StatelessWidget {
           // Questions appear above every screen.
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
-            child: QuestionLayer(state: state, child: child!),
+            child: PhoneBars(
+              tell: state.tellTheme,
+              child: QuestionLayer(state: state, child: child!),
+            ),
           ),
           home: home,
         );

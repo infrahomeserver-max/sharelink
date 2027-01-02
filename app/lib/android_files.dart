@@ -205,6 +205,10 @@ class AndroidFiles {
     }
   }
 
+  /// Makes the phone's bars and the window fit the app's theme.
+  Future<void> showTheme({required bool dark}) =>
+      _channel.invokeMethod<void>('showTheme', dark);
+
   /// Opens a page in the browser.
   Future<void> openPage(String url) async {
     try {

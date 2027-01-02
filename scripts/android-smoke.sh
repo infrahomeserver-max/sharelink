@@ -522,26 +522,62 @@ fi
 echo "PASS  no notification is left over"
 
 # The look, with a device and a transfer. The app follows the system, since no theme was chosen.
+phone_mode() { # phone_mode <light|dark>
+  adb shell cmd uimode night "$([ "$1" = dark ] && echo yes || echo no)"
+  sleep 4
+}
+# Whether the icons in the phone's bars fit the app's theme. Android names what the window asks for
+# in "apr=", and nothing there means light icons.
+bars() { # bars <light|dark, the theme of the app> <what it proves>
+  local window asked
+  # Only the part about this window.
+  window=$(adb shell dumpsys window windows | tr -d '\r' \
+    | sed -n "/^ *Window #[0-9]* .*$APP.MainActivity}/,/^ *Window #/p")
+  asked=$(grep -oE 'LIGHT_(STATUS|NAVIGATION)_BARS' <<< "$(grep 'apr=' <<< "$window")" | sort -u | wc -l)
+  if grep -q 'mAttrs=' <<< "$window"; then
+    if [ "$1" = light ] && [ "$asked" = 2 ]; then echo "PASS  $2"; return; fi
+    if [ "$1" = dark ] && [ "$asked" = 0 ]; then echo "PASS  $2"; return; fi
+  fi
+  echo "FAIL  $2: the phone's bars do not fit the $1 app"
+  echo "$window"
+  exit 1
+}
+leave_and_return() {
+  adb shell input keyevent HOME
+  sleep 2
+  adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+  sleep 3
+}
 sharp on
 for mode in light dark; do
-  adb shell cmd uimode night "$([ "$mode" = dark ] && echo yes || echo no)"
-  sleep 4
+  phone_mode "$mode"
   expect "Paused at" "the app is still there in $mode"
+  bars "$mode" "the icons in the bars follow a phone that gets $mode"
   picture "app-$mode"
 done
-# A chosen theme wins over the system, which is dark now.
-adb shell am force-stop "$APP"
-adb shell "sed 's/^\(theme.\).*/\1light/' $SETTINGS > /data/local/tmp/settings"
-adb shell "cat /data/local/tmp/settings > $SETTINGS"
-if ! grep -q "light" <<< "$(adb shell grep theme "$SETTINGS")"; then
-  echo "FAIL  the theme is not in the settings"
-  exit 1
-fi
-adb shell am start -W -n "$APP/.MainActivity" > /dev/null
-expect "laptop" "the app starts with a chosen theme"
-sleep 4
-picture app-light-on-dark
-adb shell cmd uimode night no
+# A chosen theme wins over the system, also after a restart and after another app.
+for mode in light dark; do
+  other=$([ "$mode" = light ] && echo dark || echo light)
+  phone_mode "$other"
+  adb shell am force-stop "$APP"
+  adb shell "sed 's/^\(theme.\).*/\1$mode/' $SETTINGS > /data/local/tmp/settings"
+  adb shell "cat /data/local/tmp/settings > $SETTINGS"
+  if ! grep -q "$mode" <<< "$(adb shell grep theme "$SETTINGS")"; then
+    echo "FAIL  the theme is not in the settings"
+    exit 1
+  fi
+  adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+  expect "laptop" "the app starts in $mode on a $other phone"
+  sleep 4
+  bars "$mode" "with fitting icons in the bars"
+  picture "app-$mode-on-$other"
+  leave_and_return
+  bars "$mode" "also after returning from another app"
+  phone_mode "$mode"
+  phone_mode "$other"
+  bars "$mode" "and after the phone has changed its own theme"
+done
+phone_mode light
 
 # The icon among the other apps.
 adb shell input keyevent HOME

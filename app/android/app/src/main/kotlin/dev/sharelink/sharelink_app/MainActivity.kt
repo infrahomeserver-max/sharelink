@@ -8,6 +8,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -18,6 +19,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Log
+import android.view.View
+import android.view.WindowInsetsController
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -39,6 +42,9 @@ class MainActivity : FlutterActivity() {
     private var pressed: ((String, Int) -> Unit)? = null
     private var askingToNotify: MethodChannel.Result? = null
     private var allowing: MethodChannel.Result? = null
+
+    /** The app's own theme. It starts dark, until it has read its settings. */
+    private var dark = true
 
     /** Null unless the user is scanning a code. */
     private var camera: QrCamera? = null
@@ -111,6 +117,13 @@ class MainActivity : FlutterActivity() {
                 "takeShared" -> takeShared(result)
                 "clean" -> inBackground(result) { clean(call.arguments<List<String>>().orEmpty()) }
                 "showDownloads" -> showDownloads(result)
+                "showTheme" -> {
+                    dark = call.arguments<Boolean>() == true
+                    // Behind the app, for example while the keyboard opens.
+                    window.setBackgroundDrawableResource(if (dark) R.color.page_dark else R.color.page_light)
+                    showBars()
+                    result.success(null)
+                }
                 "openPage" -> openPage(call.arguments<String>().orEmpty(), result)
                 "openCamera" -> openCamera(result)
                 "nextPicture" -> camera?.next(result) ?: result.success(null)
@@ -138,6 +151,39 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /**
+     * Light icons in the phone's bars on the dark app, and dark ones on the light app. Flutter says so
+     * too, but only when something changes, and some phones fall back to their own theme in between.
+     */
+    @Suppress("DEPRECATION")
+    private fun showBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else both, both)
+        }
+        // Also on newer phones, where some makers still look only at this.
+        window.decorView.apply {
+            val both = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            systemUiVisibility = if (dark) systemUiVisibility and both.inv() else systemUiVisibility or both
+        }
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        showBars()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) showBars()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        showBars()
     }
 
     // Without this lock, Android drops the announcements that devices are found by.

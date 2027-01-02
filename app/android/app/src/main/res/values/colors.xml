@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The pages of the app, as in app/lib/theme.dart, which a test compares. -->
+<resources>
+    <color name="page_dark">#FF0A0A0B</color>
+    <color name="page_light">#FFF5F5F6</color>
+</resources>

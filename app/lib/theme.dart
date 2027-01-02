@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 /// The whole look of the app, the same on every system: flat, solid surfaces
@@ -169,6 +170,9 @@ ThemeData appTheme(Brightness brightness, {bool moving = true}) {
     appBarTheme: AppBarTheme(
       backgroundColor: colors.surface,
       scrolledUnderElevation: 0,
+      // Otherwise guessed from the color of the header. That was wrong in
+      // 0.2.1, whose header was see-through.
+      systemOverlayStyle: barStyle(colors),
     ),
     cardTheme: CardThemeData(
       elevation: 0,
@@ -274,6 +278,23 @@ ThemeData appTheme(Brightness brightness, {bool moving = true}) {
         ),
       ),
     ),
+  );
+}
+
+/// The phone's own bars: as the page below them, with icons that stand out.
+SystemUiOverlayStyle barStyle(ColorScheme colors) {
+  final icons = colors.brightness == Brightness.dark
+      ? Brightness.light
+      : Brightness.dark;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: icons,
+    // For iOS, which wants to know what is behind the icons.
+    statusBarBrightness: colors.brightness,
+    systemStatusBarContrastEnforced: false,
+    systemNavigationBarColor: colors.surface,
+    systemNavigationBarIconBrightness: icons,
+    systemNavigationBarContrastEnforced: false,
   );
 }
 

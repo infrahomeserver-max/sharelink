@@ -4,6 +4,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 
 ## Unreleased
 
+- On Android, the icons in the status bar and the navigation bar fit the theme of the app, also if the phone uses the other one. They could be dark on dark or white on light.
 - A calmer, flat look in dark and in light, instead of glass and glow. Percentage and speed are larger.
 - Settings has tabs instead of one long page. On a phone, the main screen has the tabs Devices, Transfers and History.
 - Transfers can be shown as a compact table instead of cards: Settings, Transfers, "Show transfers as".

@@ -164,6 +164,7 @@ class AppState extends ChangeNotifier {
     this.takeShared,
     this.camera,
     this.installer,
+    this.tellTheme,
     this.quit = _quit,
     this.now = DateTime.now,
   }) {
@@ -196,6 +197,9 @@ class AppState extends ChangeNotifier {
 
   /// Light, dark, or like the system.
   late final appearance = ValueNotifier(engine.settings().appearance);
+
+  /// Tells the phone whether the app is dark. Null on computers.
+  final Future<void> Function({required bool dark})? tellTheme;
 
   /// Transfers as cards or as a table.
   late final transferView = ValueNotifier(engine.settings().transferView);
