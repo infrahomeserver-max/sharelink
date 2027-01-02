@@ -1,6 +1,7 @@
 // The icons of all platforms, as made by scripts/icons.sh.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -100,6 +101,62 @@ void main() {
         432,
       );
     }
+  });
+
+  test('the notification icon is the whole artwork in one color', () async {
+    final icon = await _open('$_res/drawable-xxxhdpi/ic_notification.png');
+    expect((icon.width, icon.height), (96, 96));
+    final data = (await icon.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    ))!;
+    var (left, right, top, bottom) = (96, 0, 96, 0);
+    for (var i = 0; i < 96 * 96; i++) {
+      if (data.getUint8(i * 4 + 3) < 30) continue;
+      final (x, y) = (i % 96, i ~/ 96);
+      left = min(left, x);
+      right = max(right, x);
+      top = min(top, y);
+      bottom = max(bottom, y);
+    }
+    // Nothing is cut off, and it is not tiny.
+    expect(left, greaterThan(0));
+    expect(top, greaterThan(0));
+    expect(right, lessThan(95));
+    expect(bottom, lessThan(95));
+    expect(max(right - left, bottom - top), greaterThan(80));
+  });
+
+  test('Android shows only our own artwork and colors', () {
+    final sources = Directory('android/app/src/main')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.kt') || f.path.endsWith('.xml'))
+        .toList();
+    expect(sources.length, greaterThan(8));
+    final foreign = RegExp(
+      r'android\.R\.drawable|@android:color|Theme\.Light|colorBackground',
+    );
+    for (final file in sources) {
+      expect(
+        foreign.hasMatch(file.readAsStringSync()),
+        false,
+        reason: file.path,
+      );
+      expect(file.path, isNot(contains('-night')), reason: 'always dark');
+    }
+    String read(String name) => File('$_res/$name').readAsStringSync();
+    expect(
+      read('values-v31/styles.xml'),
+      contains('windowSplashScreenBackground">@color/page_dark<'),
+    );
+    final launch = read('drawable/launch_background.xml');
+    expect(launch, contains('@color/page_dark'));
+    expect(launch, contains('@drawable/ic_launcher_foreground'));
+    final accent = appTheme(Brightness.dark).colorScheme.primary.toARGB32();
+    expect(
+      read('values/colors.xml'),
+      contains('"accent">#${accent.toRadixString(16).toUpperCase()}<'),
+    );
   });
 
   test('macOS has every size it lists', () async {

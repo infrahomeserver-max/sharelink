@@ -85,7 +85,6 @@ object Notifications {
         val percent = note["percent"] as Int?
         // Without a sound, since the user knows of it.
         val builder = builder(context, TRANSFERS, "Transfers", NotificationManager.IMPORTANCE_LOW, note)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setProgress(100, percent ?: 0, percent == null)
@@ -105,7 +104,6 @@ object Notifications {
         // Someone who finds the phone locked must not accept files.
         if (Build.VERSION.SDK_INT >= 31) accept.setAuthenticationRequired(true)
         val builder = builder(context, OFFERS, "Files offered to you", NotificationManager.IMPORTANCE_HIGH, note)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
             .setStyle(Notification.BigTextStyle().bigText(short(note["text"])))
             .addAction(button(context, "Decline", "decline", number).build())
             .addAction(accept.build())
@@ -131,6 +129,8 @@ object Notifications {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?: Intent(context, MainActivity::class.java)
         return Notification.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(context.getColor(R.color.accent))
             .setContentTitle(short(note["title"]))
             .setContentText(short(note["text"]))
             .setContentIntent(PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE))

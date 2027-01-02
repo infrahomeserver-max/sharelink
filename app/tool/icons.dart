@@ -10,6 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 const _res = 'android/app/src/main/res';
 const _mac = 'macos/Runner/Assets.xcassets/AppIcon.appiconset';
 
+/// How much of the 1024 pixels of a layer the artwork fills, with a small edge.
+const notificationPart = 600;
+
 /// A square picture. Red, green and blue are multiplied by how opaque a pixel
 /// is, so that the invisible color of clear pixels does not bleed into edges.
 class _Picture {
@@ -51,6 +54,17 @@ class _Picture {
           );
         }
       }
+    }
+    return _Picture(to, result);
+  }
+
+  /// The square in the middle, for a picture with wide clear edges.
+  _Picture middle(int to) {
+    final edge = (size - to) ~/ 2;
+    final result = Uint8List(to * to * 4);
+    for (var y = 0; y < to; y++) {
+      final from = ((y + edge) * size + edge) * 4;
+      result.setRange(y * to * 4, (y + 1) * to * 4, pixels, from);
     }
     return _Picture(to, result);
   }
@@ -161,6 +175,14 @@ void main() {
         await picture.scaled(432).png(),
       );
     }
+
+    // 24 dp. A launcher cuts off the edges of the layer, and the status bar
+    // does not, so they are left out here. Android takes only its shape.
+    final mono = await _Picture.open('adaptive-monochrome.png');
+    await _write(
+      '$_res/drawable-xxxhdpi/ic_notification.png',
+      await mono.middle(notificationPart).scaled(96).png(),
+    );
 
     for (final size in [16, 32, 64, 128, 256, 512, 1024]) {
       await _write(

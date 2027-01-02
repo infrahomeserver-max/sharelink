@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From Android 12 on, the system shows the app's icon itself and only asks for the color. -->
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@color/page_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/page_dark</item>
+    </style>
+</resources>

@@ -157,4 +157,6 @@ Small decisions made without asking, one line each.
 - 2027-01-02: An update that Android has interrupted goes on only within an hour. Later, a download that starts by itself would be a surprise.
 - 2027-01-02: On computers, the app restarts only after a tap on "Restart". Builds for the update test in CI restart by themselves, as nothing can tap there.
 - 2027-01-02: The first-run question about the daily check keeps both answers and says what GitHub sees, so on a phone it has two lines and its buttons below.
+- 2027-01-02: Android's launch screen is always dark, like the app's start screen. A light one would flash before the dark app, and Android cannot know the app's own theme that early.
+- 2027-01-02: The notification icon is the middle of the one-color layer of the app icon. The layer's clear edges, which launchers need, would make it tiny in the status bar.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

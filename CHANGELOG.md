@@ -12,6 +12,7 @@ What changed for users, newest version first. New entries go under "Unreleased",
 - Transfers can be shown as a compact table instead of cards: Settings, "Show transfers as".
 - Actions that were plain text, such as "Check for updates", "Clear finished" and "Cancel", now look like buttons. So do pause, cancel and "Show in folder".
 - A new icon on every system, also as a round and a themed icon on Android. Its artwork is the logo in the app too.
+- On Android, the launch screen is dark with the new artwork instead of white, and notifications have the app's own icon.
 - The accent color is the green of the new icon instead of ice blue.
 - "Nearby" and "Connected" are in the color of other text, so that they do not look like buttons. The green dot stays.
 - Not tried on real devices yet: everything new in this version.
