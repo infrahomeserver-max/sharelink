@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/app_state.dart';
+import 'package:sharelink_app/app_update.dart';
+import 'package:sharelink_app/home_screen.dart';
 import 'package:sharelink_app/main.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 import 'package:sharelink_app/theme.dart';
@@ -487,6 +489,67 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save and try'));
     await tester.pumpAndSettle();
+  });
+  // The line about updates: offered, running, ready, failed and the question.
+  Future<void> newer(WidgetTester tester, FakeEngine engine) async {
+    await _transfers(tester, engine);
+    engine.onGitHub = const Updates(
+      automatic: true,
+      told: true,
+      newer: '0.2.3',
+      page: '',
+      canInstall: true,
+      installCommand: '',
+    );
+    final state = tester.widget<HomeScreen>(find.byType(HomeScreen)).state;
+    await state.checkForUpdate();
+    await tester.pump();
+  }
+
+  for (final (end, brightness) in [
+    ('', Brightness.light),
+    ('-dark', Brightness.dark),
+  ]) {
+    for (final (where, size) in [('phone', _phone), ('desktop', _desktop)]) {
+      _screen('update-$where$end', size, newer, brightness: brightness);
+    }
+  }
+  void step(String name, void Function(AppState state) change) =>
+      _screen('update-$name', _phone, brightness: dark, (tester, engine) async {
+        await newer(tester, engine);
+        change(tester.widget<HomeScreen>(find.byType(HomeScreen)).state);
+      });
+  step(
+    'downloading',
+    (state) => state.update
+      ..step = UpdateStep.downloading
+      ..done = 9000000
+      ..total = 24000000
+      ..failed(''),
+  );
+  step(
+    'ready',
+    (state) => state.update
+      ..step = UpdateStep.ready
+      ..failed(''),
+  );
+  step(
+    'failed',
+    (state) => state.update.failed('Sharelink may not install updates'),
+  );
+  step('question', (state) {
+    state
+      ..updates = const Updates(
+        automatic: true,
+        told: false,
+        newer: '',
+        page: '',
+        canInstall: false,
+        installCommand: '',
+      )
+      ..notice =
+          'Deleted 2 files (3.0 MB) that stopped arriving more than 7 days ago'
+      ..hideNewVersion();
   });
   _screen('code', _phone, (tester, engine) async {
     engine.sink.add(

@@ -321,7 +321,7 @@ class AppState extends ChangeNotifier {
       (t) => t.active && t.status != TransferStatus.paused,
     ),
     transfers: this,
-    restart: () async {
+    close: () async {
       await _close();
       quit();
     },
@@ -329,17 +329,30 @@ class AppState extends ChangeNotifier {
 
   Future<void> startUpdate() => update.run(newVersion);
 
+  /// Android may have closed the app while the user allowed it to install
+  /// updates. The tap on "Update" still counts then.
+  Future<void> _continueUpdate() async {
+    try {
+      final version = await installer?.allowedMeanwhile() ?? '';
+      if (_disposed || version.isEmpty || version != newVersion) return;
+      await startUpdate();
+    } catch (_) {
+      // The user can still tap "Update".
+    }
+  }
+
   /// Tells the core that this version works, which keeps it after an update.
   /// Tells the user if the last update did not work.
   Future<void> startedWell() async {
     final why = await engine.startedWell();
     if (engine.isUpdateTest() && newVersion.isNotEmpty) {
-      unawaited(startUpdate());
+      unawaited(update.run(newVersion, unattended: true));
+    } else {
+      unawaited(_continueUpdate());
     }
     if (why.isEmpty || _disposed) return;
     notice =
-        'The update was not installed: $why. This is still $version, and it '
-        'works as before.';
+        'The update was not installed: $why. The old version works as before.';
     notifyListeners();
   }
 
@@ -813,8 +826,7 @@ class AppState extends ChangeNotifier {
         final files = event.count == 1 ? '1 file' : '${event.count} files';
         notice =
             'Deleted $files (${formatBytes(event.bytes.toInt())}) that '
-            'stopped arriving more than 7 days ago. If they are sent again, '
-            'they start over.';
+            'stopped arriving more than 7 days ago';
     }
     notifyListeners();
   }

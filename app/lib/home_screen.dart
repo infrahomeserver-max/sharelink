@@ -266,21 +266,7 @@ class HomeScreen extends StatelessWidget {
     final body = Column(
       children: [
         if (tabs) _tabRow(),
-        UpdateBanner(
-          state: state,
-          onError: (action) => attempt(context, action),
-        ),
-        if (state.notice.isNotEmpty)
-          MaterialBanner(
-            leading: const Icon(Icons.info_outline),
-            content: Text(state.notice),
-            actions: [
-              OutlinedButton(
-                onPressed: state.dismissNotice,
-                child: const Text('OK'),
-              ),
-            ],
-          ),
+        Notices(state: state, onError: (action) => attempt(context, action)),
         Expanded(
           child: Center(
             child: ConstrainedBox(

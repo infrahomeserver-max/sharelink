@@ -1,220 +1,150 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'app_update.dart';
+import 'notice.dart';
 import 'theme.dart';
-
-/// Only where the app cannot install it, so that the user has to check it.
-const _checkFile = 'Check the SHA256SUMS on the release page.';
-const _whatGitHubSees =
-    'GitHub sees your IP address and the time, but nothing about this device.';
 
 bool _canInstall(AppState state) => state.updates?.canInstall ?? false;
 
-String _isAvailable(AppState state) {
-  final text = 'Version ${state.newVersion} is available.';
-  return _canInstall(state) ? text : '$text $_checkFile';
-}
-
-/// Starts the update. On Android, the first one needs a permission, which is
-/// explained before.
-Future<void> _update(BuildContext context, AppState state) async {
-  final installer = state.installer;
-  try {
-    if (installer != null && await installer.mustAllow()) {
-      if (!context.mounted) return;
-      final agreed = await showDialog<bool>(
-        context: context,
-        builder: (context) => const _AllowInstalling(),
-      );
-      if (agreed != true) return;
-      if (!await installer.allow()) {
-        throw 'Sharelink may not install updates. You can still use Download';
-      }
-    }
-  } catch (e) {
-    state.update.failed('$e');
-    return;
-  }
-  await state.startUpdate();
-}
-
-class _AllowInstalling extends StatelessWidget {
-  const _AllowInstalling();
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: const Text('Allow Sharelink to install its updates'),
-    content: const Text(
-      'Android needs your permission for this once. On the next page, turn on '
-      '"Allow from this source" and go back. If Sharelink closes, open it '
-      'again and tap Update again.\n\n'
-      'Sharelink uses this only for its own updates, and only after you tap '
-      'Update. Android also asks you before each one.',
-    ),
-    actions: [
-      OutlinedButton(
-        onPressed: () => Navigator.pop(context, false),
-        child: const Text('Not now'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, true),
-        child: const Text('Continue'),
-      ),
-    ],
-  );
-}
-
-/// What the update does, or why the last one failed. Nothing if there is
-/// neither.
-class _Progress extends StatelessWidget {
-  const _Progress({required this.state});
-
-  final AppState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final update = state.update;
-    final (done, total) = (update.done, update.total);
-    final text = switch (update.step) {
-      null when update.problem.isEmpty => '',
-      null => 'Not updated: ${update.problem}.',
-      UpdateStep.waiting => 'The update waits until the transfers have ended',
-      UpdateStep.downloading when total == 0 => 'Starting the download…',
-      UpdateStep.downloading =>
-        'Downloading ${formatBytes(done)} of ${formatBytes(total)}',
-      UpdateStep.reconnecting => 'The connection was lost. Trying again…',
-      UpdateStep.checking => 'Checking the download…',
-      UpdateStep.installing =>
-        state.installer == null
-            ? 'Sharelink closes now, and opens again with the new version'
-            : 'Android asks you next',
-    };
-    if (text.isEmpty) return const SizedBox.shrink();
-    final downloads =
-        update.step == UpdateStep.downloading ||
-        update.step == UpdateStep.reconnecting;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      spacing: Gap.small,
-      children: [
-        Text(text),
-        if (downloads && total > 0)
-          LinearProgressIndicator(
-            value: done / total,
-            semanticsLabel: 'Download of the update',
-          ),
-      ],
-    );
-  }
-}
-
-/// Tells about the automatic check before the first one, and about a new
-/// version. Shows nothing if there is nothing to tell.
-class UpdateBanner extends StatelessWidget {
-  const UpdateBanner({required this.state, required this.onError, super.key});
+/// A new version, and everything that happens from the tap on "Update" to the
+/// restart, in the same line. Nothing if there is nothing to tell.
+class UpdateLine extends StatelessWidget {
+  const UpdateLine({
+    required this.state,
+    required this.onError,
+    this.bare = false,
+    super.key,
+  });
 
   final AppState state;
 
   /// Runs an action, and shows the error if it fails.
   final void Function(Future<void> Function() action) onError;
 
-  @override
-  Widget build(BuildContext context) {
-    if (state.asksAboutUpdates) {
-      return _Banner(
-        icon: Icons.update,
-        content: const Text(
-          'Sharelink asks GitHub once a day whether there is a new version. '
-          '$_whatGitHubSees You can change this in Settings.',
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => onError(() => state.answerAboutUpdates(false)),
-            child: const Text('Turn off'),
-          ),
-          OutlinedButton(
-            onPressed: () => onError(() => state.answerAboutUpdates(true)),
-            child: const Text('OK'),
-          ),
-        ],
-      );
-    }
-    return ListenableBuilder(
-      listenable: state.update,
-      builder: (context, _) => _newVersion(context),
-    );
-  }
+  /// On the card in Settings, where a new version cannot be hidden.
+  final bool bare;
 
-  Widget _newVersion(BuildContext context) {
-    final step = state.update.step;
-    if (step == null && !state.showsNewVersion) return const SizedBox.shrink();
-    return _Banner(
-      icon: Icons.new_releases_outlined,
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: Gap.small,
-        children: [
-          Text(_isAvailable(state)),
-          _Progress(state: state),
-        ],
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([state, state.update]),
+    builder: (context, _) {
+      final step = state.update.step;
+      if (step != null) return _running(step);
+      if (state.update.problem.isNotEmpty) return _failed();
+      final shown = bare ? state.newVersion.isNotEmpty : state.showsNewVersion;
+      return shown ? _offer() : const SizedBox.shrink();
+    },
+  );
+
+  Widget _offer() => NoticeLine(
+    bare: bare,
+    text: 'Version ${state.newVersion} is available',
+    actions: [
+      if (_canInstall(state))
+        FilledButton(
+          onPressed: () => unawaited(state.startUpdate()),
+          child: const Text('Update'),
+        )
+      else
+        OutlinedButton(
+          onPressed: () => onError(state.showNewVersion),
+          child: const Text('Download'),
+        ),
+    ],
+    closeLabel: 'Later',
+    onClose: bare ? null : state.hideNewVersion,
+  );
+
+  Widget _failed() => NoticeLine(
+    bare: bare,
+    text: 'Not updated: ${state.update.problem}',
+    isError: true,
+    actions: [
+      OutlinedButton(
+        onPressed: () => unawaited(state.startUpdate()),
+        child: const Text('Try again'),
       ),
-      actions: step != null
-          ? [
-              OutlinedButton(
-                onPressed: step.canCancel
-                    ? () => onError(state.update.cancel)
-                    : null,
-                child: const Text('Cancel'),
-              ),
-            ]
-          : [
-              OutlinedButton(
-                onPressed: state.hideNewVersion,
-                child: const Text('Later'),
-              ),
-              OutlinedButton(
-                onPressed: () => onError(state.showNewVersion),
-                child: const Text('Download'),
-              ),
-              if (_canInstall(state))
-                FilledButton(
-                  onPressed: () => _update(context, state),
-                  child: const Text('Update'),
-                ),
-            ],
+    ],
+    onClose: () {
+      state.update.forgetProblem();
+      if (!bare) state.hideNewVersion();
+    },
+  );
+
+  Widget _running(UpdateStep step) {
+    final update = state.update;
+    final (done, total) = (update.done, update.total);
+    final downloads =
+        step == UpdateStep.downloading || step == UpdateStep.reconnecting;
+    return NoticeLine(
+      bare: bare,
+      text: switch (step) {
+        UpdateStep.allowing => 'Android asks for your permission',
+        UpdateStep.waiting => 'The update waits for the transfers to end',
+        UpdateStep.downloading when total == 0 => 'Starting the download…',
+        UpdateStep.downloading =>
+          'Downloading ${formatBytes(done)} of ${formatBytes(total)}',
+        UpdateStep.reconnecting => 'Connection lost. Trying again…',
+        UpdateStep.checking => 'Checking the download…',
+        UpdateStep.ready => 'Version ${state.newVersion} is ready',
+        UpdateStep.installing =>
+          state.installer == null ? 'Restarting…' : 'Android asks you next',
+      },
+      // The numbers would be read out again and again.
+      announce: step != UpdateStep.downloading,
+      progress: downloads && total > 0 ? done / total : null,
+      progressLabel: 'Download of the update',
+      actions: [
+        if (step == UpdateStep.ready)
+          FilledButton(onPressed: update.restart, child: const Text('Restart')),
+      ],
+      closeLabel: step == UpdateStep.ready ? 'Later' : 'Cancel the update',
+      onClose: !step.canCancel
+          ? null
+          : () {
+              onError(update.cancel);
+              if (step == UpdateStep.ready) state.hideNewVersion();
+            },
     );
   }
 }
 
-class _Banner extends StatelessWidget {
-  const _Banner({
-    required this.icon,
-    required this.content,
-    required this.actions,
-  });
+/// Everything that the main screen tells above its lists.
+class Notices extends StatelessWidget {
+  const Notices({required this.state, required this.onError, super.key});
 
-  final IconData icon;
-  final Widget content;
-  final List<Widget> actions;
+  final AppState state;
+  final void Function(Future<void> Function() action) onError;
 
-  /// With large text on a small screen, it scrolls and leaves room for the
-  /// devices.
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(
-      maxHeight: MediaQuery.sizeOf(context).height / 2,
-    ),
-    child: SingleChildScrollView(
-      child: MaterialBanner(
-        leading: Icon(icon),
-        content: content,
-        actions: actions,
-      ),
-    ),
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (state.asksAboutUpdates)
+        NoticeLine(
+          text:
+              'Sharelink asks GitHub once a day for a new version. GitHub sees '
+              'your IP address, but nothing about this device.',
+          actions: [
+            OutlinedButton(
+              onPressed: () => onError(() => state.answerAboutUpdates(false)),
+              child: const Text('Turn off'),
+            ),
+            OutlinedButton(
+              onPressed: () => onError(() => state.answerAboutUpdates(true)),
+              child: const Text('OK'),
+            ),
+          ],
+        )
+      else
+        UpdateLine(state: state, onError: onError),
+      if (state.notice.isNotEmpty)
+        NoticeLine(text: state.notice, onClose: state.dismissNotice),
+    ],
   );
 }
 
@@ -258,9 +188,9 @@ class _UpdateSettingsState extends State<UpdateSettings> {
     });
   }
 
-  Future<void> _download() async {
+  Future<void> _try(Future<void> Function() action) async {
     try {
-      await widget.state.showNewVersion();
+      await action();
     } catch (e) {
       if (mounted) setState(() => _result = '$e');
     }
@@ -282,51 +212,30 @@ class _UpdateSettingsState extends State<UpdateSettings> {
     return ListenableBuilder(
       listenable: Listenable.merge([state, state.update]),
       builder: (context, _) {
-        final newer = state.newVersion;
-        final step = state.update.step;
-        final canInstall = _canInstall(state);
         // Only on computers.
         final command = state.updates?.installCommand ?? '';
         final offersCommand =
-            newer.isNotEmpty &&
+            state.newVersion.isNotEmpty &&
             command.isNotEmpty &&
-            (!canInstall || state.update.problem.isNotEmpty);
+            (!_canInstall(state) || state.update.problem.isNotEmpty);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: Gap.small,
           children: [
-            if (newer.isNotEmpty) Text(_isAvailable(state)),
-            _Progress(state: state),
+            UpdateLine(
+              state: state,
+              bare: true,
+              onError: (action) => unawaited(_try(action)),
+            ),
             if (_result.isNotEmpty) Text(_result),
-            Wrap(
-              spacing: Gap.small,
-              runSpacing: Gap.small,
-              children: [
-                if (step != null)
-                  OutlinedButton(
-                    onPressed: step.canCancel ? state.update.cancel : null,
-                    child: const Text('Cancel'),
-                  )
-                else ...[
-                  if (canInstall)
-                    FilledButton(
-                      onPressed: () => _update(context, state),
-                      child: const Text('Update'),
-                    ),
+            if (state.update.step == null)
+              Wrap(
+                spacing: Gap.small,
+                children: [
                   OutlinedButton.icon(
                     icon: const Icon(Icons.refresh, size: Sizes.smallIcon),
                     label: Text(_busy ? 'Checking…' : 'Check for updates'),
                     onPressed: _busy ? null : _check,
                   ),
-                  if (newer.isNotEmpty)
-                    OutlinedButton.icon(
-                      icon: const Icon(
-                        Icons.open_in_new,
-                        size: Sizes.smallIcon,
-                      ),
-                      label: const Text('Download'),
-                      onPressed: _download,
-                    ),
                   if (offersCommand)
                     OutlinedButton.icon(
                       icon: const Icon(Icons.copy, size: Sizes.smallIcon),
@@ -334,8 +243,7 @@ class _UpdateSettingsState extends State<UpdateSettings> {
                       onPressed: _copy,
                     ),
                 ],
-              ],
-            ),
+              ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Check automatically, once a day at most'),

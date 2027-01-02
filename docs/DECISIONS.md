@@ -153,4 +153,8 @@ Small decisions made without asking, one line each.
 - 2027-01-02: The last line of a transfer card has the connection type and delay only where there is room, so not on a phone. Lost packets are only in Diagnostics now.
 - 2027-01-02: The main screen no longer shows the version at the bottom. It is in Settings. "Clear finished" is shown only if something has finished.
 - 2027-01-02: When a device was last seen is a plain time or date on its row, without "last seen", since the grey dot already says that it is not there now.
+- 2027-01-02 (owner): One tap on "Update" is enough. It opens Android's page for the permission directly, without an explanation before, and the update goes on by itself afterwards, also if Android has closed the app. This replaces the dialog and the second tap of 2026-12-31. "Download" is only shown where the app cannot update itself.
+- 2027-01-02: An update that Android has interrupted goes on only within an hour. Later, a download that starts by itself would be a surprise.
+- 2027-01-02: On computers, the app restarts only after a tap on "Restart". Builds for the update test in CI restart by themselves, as nothing can tap there.
+- 2027-01-02: The first-run question about the daily check keeps both answers and says what GitHub sees, so on a phone it has two lines and its buttons below.
 - 2026-12-26: The expected signing fingerprint is in a `.txt` file, not a `.md`, so that a change to it always runs CI. `release-check.sh` has its own copy of the check, because it runs outside the sandbox and should not run code from other scripts.

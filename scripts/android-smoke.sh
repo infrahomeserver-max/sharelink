@@ -264,31 +264,41 @@ if [ "$PART" = update ]; then
   before=$(key)
   serve "$OTHER"
 
+  # The switch on Android's page has no name that could be tapped here.
+  may_install() { adb shell appops set "$APP" REQUEST_INSTALL_PACKAGES "$1"; } # may_install <allow|default>
+
   open_app
+  picture update
   tap 'content-desc="Update"'
-  expect "Allow Sharelink to install its updates" "the app explains the permission first"
-  picture allow-installing
-  tap 'content-desc="Continue"'
-  expect "Allow from this source" "then Android shows its page"
+  expect "Allow from this source" "one tap leads to Android's page for the permission"
   if grep -q GET server.log; then echo "FAIL  something was downloaded before that"; exit 1; fi
   adb shell input keyevent BACK
   expect "may not install updates" "without the permission, the app says so"
+  picture update-refused
   if grep -q GET server.log; then echo "FAIL  it was downloaded anyway"; exit 1; fi
 
-  # The switch on that page has no name that could be tapped here.
+  tap 'content-desc="Try again"'
+  expect "Allow from this source" "the page can be opened again"
+  may_install allow
+  adb shell input keyevent BACK
+  expect "signed with another key" "the update goes on by itself, and one with another key is refused"
+  serve "$NEW"
+
+  # Android can close the app while its page is open.
   adb shell am force-stop "$APP"
-  adb shell appops set "$APP" REQUEST_INSTALL_PACKAGES allow
+  may_install default
   open_app
   tap 'content-desc="Update"'
-  expect "signed with another key" "an update with another key is refused"
-  serve "$NEW"
-  tap 'content-desc="Update"'
-  expect "update this app" "Android asks before it installs"
+  expect "Allow from this source" "the page opens once more"
+  adb shell am force-stop "$APP"
+  may_install allow
+  adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+  expect "update this app" "the update goes on by itself after Android has closed the app, and Android asks"
   picture install
   if [ "$(installed)" != versionName=9.9.8 ]; then echo "FAIL  it did not wait for the answer"; exit 1; fi
   tap 'text="Cancel"'
   expect "Not updated: it was cancelled" "a no is respected"
-  tap 'content-desc="Update"'
+  tap 'content-desc="Try again"'
   expect "update this app" "it can be tried again"
   tap 'text="Update"'
   for _ in $(seq 60); do if [ "$(installed)" = versionName=9.9.9 ]; then break; fi; sleep 1; done
@@ -521,7 +531,7 @@ if grep -q "$APP" <<< "$(adb shell dumpsys notification --noredact | grep 'Notif
 fi
 echo "PASS  no notification is left over"
 
-# The look, with a device and a transfer. The app follows the system, since no theme was chosen.
+# The look, with a device and a transfer.
 phone_mode() { # phone_mode <light|dark>
   adb shell cmd uimode night "$([ "$1" = dark ] && echo yes || echo no)"
   sleep 4
@@ -548,10 +558,27 @@ leave_and_return() {
   adb shell am start -W -n "$APP/.MainActivity" > /dev/null
   sleep 3
 }
+choose_theme() { # choose_theme <light|dark|system>: starts the app again with it
+  adb shell am force-stop "$APP"
+  adb shell "sed 's/^\(theme.\).*/\1$1/' $SETTINGS > /data/local/tmp/settings"
+  adb shell "cat /data/local/tmp/settings > $SETTINGS"
+  if ! grep -q "$1" <<< "$(adb shell grep theme "$SETTINGS")"; then
+    echo "FAIL  the theme is not in the settings"
+    exit 1
+  fi
+  adb shell am start -W -n "$APP/.MainActivity" > /dev/null
+  expect "laptop" "the app starts with the theme $1"
+  sleep 4
+}
 sharp on
+phone_mode light
+expect "Paused" "the transfer is still there"
+bars dark "a new app is dark, with fitting icons in the bars, on a light phone"
+picture app-transfer
+choose_theme system
 for mode in light dark; do
   phone_mode "$mode"
-  expect "Paused" "the app is still there in $mode"
+  expect "laptop" "the app is still there in $mode"
   bars "$mode" "the icons in the bars follow a phone that gets $mode"
   picture "app-$mode"
 done
@@ -559,17 +586,8 @@ done
 for mode in light dark; do
   other=$([ "$mode" = light ] && echo dark || echo light)
   phone_mode "$other"
-  adb shell am force-stop "$APP"
-  adb shell "sed 's/^\(theme.\).*/\1$mode/' $SETTINGS > /data/local/tmp/settings"
-  adb shell "cat /data/local/tmp/settings > $SETTINGS"
-  if ! grep -q "$mode" <<< "$(adb shell grep theme "$SETTINGS")"; then
-    echo "FAIL  the theme is not in the settings"
-    exit 1
-  fi
-  adb shell am start -W -n "$APP/.MainActivity" > /dev/null
-  expect "laptop" "the app starts in $mode on a $other phone"
-  sleep 4
-  bars "$mode" "with fitting icons in the bars"
+  choose_theme "$mode"
+  bars "$mode" "the icons in the bars fit the $mode app on a $other phone"
   picture "app-$mode-on-$other"
   leave_and_return
   bars "$mode" "also after returning from another app"

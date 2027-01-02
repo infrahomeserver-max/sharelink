@@ -119,6 +119,9 @@ abstract final class Sizes {
   /// A percentage and a speed next to it need this.
   static const pace = 130.0;
 
+  /// A notice with two buttons needs this to stay one line.
+  static const twoActions = 560.0;
+
   /// A card this wide has room for what is only nice to know.
   static const roomy = 400.0;
 
@@ -296,10 +299,16 @@ ThemeData appTheme(Brightness brightness, {bool moving = true}) {
         side: border,
       ),
     ),
-    snackBarTheme: const SnackBarThemeData(
+    // Like the notices at the top.
+    snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       elevation: 0,
-      shape: button,
+      backgroundColor: colors.surfaceContainerHigh,
+      contentTextStyle: _text.bodyMedium?.copyWith(color: colors.onSurface),
+      shape: RoundedRectangleBorder(
+        borderRadius: _round,
+        side: BorderSide(color: colors.outline),
+      ),
     ),
     // The chosen one has the accent, and a check mark for those who cannot
     // see it.

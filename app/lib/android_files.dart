@@ -81,16 +81,22 @@ class AndroidInstaller implements PhoneInstaller {
       false;
 
   @override
-  Future<bool> allow() async {
+  Future<bool> allow(String version) async {
     try {
       return await AndroidFiles._channel.invokeMethod<bool>(
             'allowInstalling',
+            version,
           ) ??
           false;
     } on PlatformException catch (e) {
       throw e.message ?? 'Android could not show the page';
     }
   }
+
+  @override
+  Future<String> allowedMeanwhile() async =>
+      await AndroidFiles._channel.invokeMethod<String>('allowedMeanwhile') ??
+      '';
 
   @override
   Future<void> install(String path, String version) async {

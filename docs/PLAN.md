@@ -77,6 +77,7 @@ The device tests of 0.2.0 above stay open too.
 4. **Transfers as cards or as a table**, chosen in Settings (SPEC 9.8).
 5. **Two tabs** on the main screen of a phone, Devices and Transfers. Settings is one short page (SPEC 9.8).
 6. **Compact layout:** one row per device, at most three lines per transfer, and one line for an empty list (SPEC 9.8).
+7. **Updates with one tap**, in one slim line from the offer to the restart (SPEC 9.6).
 
 - [x] auto: contrast in both modes, no gradient, glow, blur or shadow except below dialogs, the accent only on the main button, and the same corners and height for buttons on phones and computers (`app/test/look_test.dart`).
 - [x] auto: icons and logos are the artwork, not moved, tinted or padded, and the logo fits the mode (`app/test/icon_test.dart`).
@@ -84,6 +85,9 @@ The device tests of 0.2.0 above stay open too.
 - [x] auto: the choice is saved, read back and used at once, and older and unknown settings mean cards (`crates/sharelink-core/tests/core.rs`, `app/test/bridge_test.dart`, `app/test/transfer_view_test.dart`).
 - [x] auto: tabs and table fit phones and computers with text up to three times as large, the table has the buttons of the cards, and tabs change at once without animations (`app/test/transfer_view_test.dart`, `app/test/settings_page_test.dart`).
 - [x] auto: at least 11 devices or 7 transfers fit on a phone screen of 390x844, the status of a device never wraps, a transfer has at most three lines, and every button on a phone is at least 48 high to the finger (`app/test/compact_test.dart`).
+- [x] auto: one tap starts an update, the line shows each step, and an update goes on after the permission was given, also if the app was closed meanwhile (`app/test/update_test.dart`).
+- [ ] auto: the same in an Android emulator, with Android's real page and question (`scripts/android-smoke.sh update`).
+- [ ] device **[HW]**: an update from 0.2.2 to the next version on a real phone, with the permission still missing.
 - [ ] device **[HW]**: the new look, the tabs and the table on a phone and on a computer, light and dark, outdoors too.
 
 ## Progress (2026-12-24)

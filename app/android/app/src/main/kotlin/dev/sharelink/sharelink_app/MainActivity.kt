@@ -143,7 +143,8 @@ class MainActivity : FlutterActivity() {
                 "mustAskToNotify" -> result.success(mustAskToNotify())
                 "answerToNotify" -> answerToNotify(call.arguments<Boolean>() == true, result)
                 "mustAllowInstalling" -> result.success(!packageManager.canRequestPackageInstalls())
-                "allowInstalling" -> allowInstalling(result)
+                "allowInstalling" -> allowInstalling(call.arguments<String>().orEmpty(), result)
+                "allowedMeanwhile" -> result.success(allowedMeanwhile())
                 "install" -> {
                     val (path, version) = call.arguments<List<String>>()!!
                     inBackground(result) { install(File(path), version) }
@@ -290,18 +291,43 @@ class MainActivity : FlutterActivity() {
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY)
     }
 
-    /** Shows Android's own page. Only after the app has explained it and the user has agreed. */
-    private fun allowInstalling(result: MethodChannel.Result) {
+    /**
+     * Shows Android's own page, after the user has tapped "Update". Android can close the app while
+     * that page is open, so the version is written down for the next start.
+     */
+    private fun allowInstalling(version: String, result: MethodChannel.Result) {
         if (allowing != null) return result.error("files", "the page is already open", null)
         allowing = result
+        // At once, since the app may be gone a moment later.
+        getSharedPreferences("files", Context.MODE_PRIVATE).edit()
+            .putString(UPDATE, version)
+            .putLong(UPDATE_ASKED, System.currentTimeMillis())
+            .commit()
         val page = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
         try {
             @Suppress("DEPRECATION")
             startActivityForResult(page, INSTALL)
         } catch (e: android.content.ActivityNotFoundException) {
             allowing = null
+            forgetUpdate()
             result.error("files", "this phone does not let apps install updates", null)
         }
+    }
+
+    private fun forgetUpdate() {
+        getSharedPreferences("files", Context.MODE_PRIVATE).edit().remove(UPDATE).remove(UPDATE_ASKED).commit()
+    }
+
+    /**
+     * The version that the user wanted when Android closed the app, if it may be installed now. Only
+     * once, and not long after: the user has forgotten it by then.
+     */
+    private fun allowedMeanwhile(): String {
+        val store = getSharedPreferences("files", Context.MODE_PRIVATE)
+        val version = store.getString(UPDATE, null) ?: return ""
+        val age = System.currentTimeMillis() - store.getLong(UPDATE_ASKED, 0)
+        forgetUpdate()
+        return if (age in 0..UPDATE_WAITS && packageManager.canRequestPackageInstalls()) version else ""
     }
 
     private fun install(file: File, version: String) {
@@ -348,10 +374,12 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == INSTALL) {
-            // The page returns no answer of its own.
-            allowing?.success(packageManager.canRequestPackageInstalls())
+            // Null if this screen is a new one. The app then asks for allowedMeanwhile.
+            val result = allowing ?: return
             allowing = null
-            return
+            forgetUpdate()
+            // The page returns no answer of its own.
+            return result.success(packageManager.canRequestPackageInstalls())
         }
         if (requestCode != PICK && requestCode != PICK_FOLDER) {
             @Suppress("DEPRECATION")
@@ -582,5 +610,10 @@ class MainActivity : FlutterActivity() {
         const val BUFFER = 1 shl 20
         const val WAITING = "waiting"
         const val ASKED = "asked to notify"
+        const val UPDATE = "update to"
+        const val UPDATE_ASKED = "update asked at"
+
+        /** An hour, in milliseconds. */
+        const val UPDATE_WAITS = 3_600_000L
     }
 }

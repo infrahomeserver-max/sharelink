@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'about.dart';
 import 'app_state.dart';
 import 'lan.dart';
+import 'notice.dart';
 import 'settings_rows.dart';
 import 'src/rust/api/engine.dart';
 import 'theme.dart';
@@ -170,7 +171,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return PopScope(
       onPopInvokedWithResult: (_, _) => unawaited(_saveName()),
       child: Scaffold(
@@ -182,9 +182,10 @@ class _SettingsPageState extends State<SettingsPage> {
               // Above the groups, where it is always in sight.
               if (_error case final error?)
                 Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(Gap.medium),
-                    child: Text(error, style: TextStyle(color: colors.error)),
+                  child: NoticeLine(
+                    text: error,
+                    isError: true,
+                    onClose: () => setState(() => _error = null),
                   ),
                 ),
               Expanded(

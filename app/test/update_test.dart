@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sharelink_app/app_state.dart';
 import 'package:sharelink_app/app_update.dart';
 import 'package:sharelink_app/main.dart';
+import 'package:sharelink_app/notice.dart';
 import 'package:sharelink_app/src/rust/api/engine.dart';
 
 import 'app_test.dart' show FakeEngine, emit, event;
@@ -55,8 +56,10 @@ class _Engine extends FakeEngine {
   @override
   Future<String> startedWell() async => failedBefore;
 
+  bool updateTest = false;
+
   @override
-  bool isUpdateTest() => false;
+  bool isUpdateTest() => updateTest;
 }
 
 class _Installer implements PhoneInstaller {
@@ -65,13 +68,23 @@ class _Installer implements PhoneInstaller {
   bool allows = true;
   String? problem;
 
+  /// What was being updated when Android closed the app.
+  String meanwhile = '';
+
   @override
   Future<bool> mustAllow() async => !allowed;
 
   @override
-  Future<bool> allow() async {
-    calls.add('allow');
+  Future<bool> allow(String version) async {
+    calls.add('allow $version');
     return allowed = allows;
+  }
+
+  @override
+  Future<String> allowedMeanwhile() async {
+    final version = meanwhile;
+    meanwhile = '';
+    return version;
   }
 
   @override
@@ -92,10 +105,12 @@ void main() {
     PhoneInstaller? installer,
     bool settings = false,
     String failedBefore = '',
+    bool updateTest = false,
   }) async {
     quits = 0;
     engine = _Engine()
       ..known = _known(canInstall: canInstall)
+      ..updateTest = updateTest
       ..failedBefore = failedBefore;
     state = AppState(engine, installer: installer, quit: () => quits++);
     addTearDown(state.dispose);
@@ -133,8 +148,24 @@ void main() {
     await open(tester);
     await tester.pump(const Duration(days: 2));
     expect(engine.calls, isEmpty);
-    expect(find.text('Version 9.0.1 is available.'), findsOneWidget);
-    expect(find.textContaining('SHA256SUMS'), findsNothing);
+    expect(find.text('Version 9.0.1 is available'), findsOneWidget);
+    expect(find.text('Download'), findsNothing);
+  });
+
+  testWidgets('a notice is one slim line on a phone', (tester) async {
+    // The letters of the test font are twice as wide as those of a phone.
+    tester.view.physicalSize = const Size(720, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await open(tester, installer: _Installer());
+    double height() => tester.getSize(find.byType(NoticeLine)).height;
+    expect(height(), lessThanOrEqualTo(60));
+    await tap(tester, 'Update');
+    await tell(
+      tester,
+      _progress(UpdateStage.download, done: 5000000, total: 20000000),
+    );
+    expect(height(), lessThanOrEqualTo(64));
   });
 
   for (final settings in [false, true]) {
@@ -153,31 +184,54 @@ void main() {
       expect(find.text('Downloading 5.0 MB of 20 MB'), findsOneWidget);
       expect(bar(tester), 0.25);
       await tell(tester, _progress(UpdateStage.waiting));
-      expect(
-        find.text('The connection was lost. Trying again…'),
-        findsOneWidget,
-      );
+      expect(find.text('Connection lost. Trying again…'), findsOneWidget);
       expect(bar(tester), 0.25, reason: 'what arrived is still there');
+      expect(find.byTooltip('Cancel the update'), findsOneWidget);
       await tell(tester, _progress(UpdateStage.checking));
       expect(find.text('Checking the download…'), findsOneWidget);
-      final cancel = find.ancestor(
-        of: find.text('Cancel'),
-        matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
-      );
-      expect(tester.widget<ButtonStyleButton>(cancel).enabled, false);
-      expect(quits, 0);
+      expect(find.byTooltip('Cancel the update'), findsNothing);
 
+      // The user says when.
       await tell(tester, _progress(UpdateStage.ready, text: '/file'));
+      expect(find.text('Version 9.0.1 is ready'), findsOneWidget);
+      expect(engine.calls, ['get']);
+      expect(quits, 0);
+      await tap(tester, 'Restart');
       expect(engine.calls, ['get', 'begin update', 'stop']);
       expect(quits, 1);
     });
   }
 
+  testWidgets('the restart can wait', (tester) async {
+    await open(tester);
+    await tap(tester, 'Update');
+    await tell(tester, _progress(UpdateStage.ready, text: '/file'));
+    await tester.tap(find.byTooltip('Later'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NoticeLine), findsNothing);
+    expect(engine.calls, ['get']);
+    expect(quits, 0);
+    // It is still in Settings.
+    await tester.tap(find.byTooltip('Settings, new version available'));
+    await tester.pumpAndSettle();
+    expect(find.text('Update'), findsOneWidget);
+  });
+
+  // For scripts/ci-update-test.sh, where nobody can tap.
+  testWidgets('a test build updates and restarts by itself', (tester) async {
+    await open(tester, updateTest: true);
+    expect(engine.calls, ['get']);
+    await tell(tester, _progress(UpdateStage.ready, text: '/file'));
+    expect(engine.calls, ['get', 'begin update', 'stop']);
+    expect(quits, 1);
+  });
+
   testWidgets('a download can be cancelled and started again', (tester) async {
     await open(tester, settings: true);
     await tap(tester, 'Update');
     await tell(tester, _progress(UpdateStage.download, done: 1, total: 2));
-    await tap(tester, 'Cancel');
+    await tester.tap(find.byTooltip('Cancel the update'));
+    await tester.pumpAndSettle();
     expect(engine.calls, ['get', 'cancel update']);
     expect(find.textContaining('Not updated'), findsNothing);
     await tap(tester, 'Update');
@@ -192,7 +246,8 @@ void main() {
     expect(find.text('Copy install command'), findsNothing);
     await tap(tester, 'Update');
     await tell(tester, _progress(UpdateStage.failed, text: 'wrong checksum'));
-    expect(find.text('Not updated: wrong checksum.'), findsOneWidget);
+    expect(find.text('Not updated: wrong checksum'), findsOneWidget);
+    expect(find.text('Download'), findsNothing);
     expect(engine.calls, ['get']);
     expect(quits, 0);
 
@@ -208,16 +263,20 @@ void main() {
     );
     await tap(tester, 'Copy install command');
     expect(copied, _command);
-    await tap(tester, 'Download');
-    expect(engine.calls.last, 'open https://example.com/v9.0.1');
 
     // It can be tried again, and says nothing old then.
-    await tap(tester, 'Update');
+    await tap(tester, 'Try again');
     expect(find.textContaining('Not updated'), findsNothing);
     engine.refusal = 'the helper did not start';
     await tell(tester, _progress(UpdateStage.ready));
-    expect(find.text('Not updated: the helper did not start.'), findsOneWidget);
+    await tap(tester, 'Restart');
+    expect(find.text('Not updated: the helper did not start'), findsOneWidget);
     expect(quits, 0);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Not updated'), findsNothing);
+    expect(find.text('Update'), findsOneWidget);
   });
 
   testWidgets('a download that just ends is a failure', (tester) async {
@@ -225,7 +284,7 @@ void main() {
     await tap(tester, 'Update');
     await engine.download!.close();
     await tester.pumpAndSettle();
-    expect(find.text('Not updated: the update has stopped.'), findsOneWidget);
+    expect(find.text('Not updated: the update has stopped'), findsOneWidget);
   });
 
   testWidgets('without a way to install, there is only the download', (
@@ -233,9 +292,9 @@ void main() {
   ) async {
     await open(tester, canInstall: false, settings: true);
     expect(find.text('Update'), findsNothing);
-    expect(find.textContaining('Check the SHA256SUMS'), findsOneWidget);
-    expect(find.text('Download'), findsOneWidget);
     expect(find.text('Copy install command'), findsOneWidget);
+    await tap(tester, 'Download');
+    expect(engine.calls, ['open https://example.com/v9.0.1']);
   });
 
   testWidgets('waits until the transfers have ended', (tester) async {
@@ -249,7 +308,7 @@ void main() {
     );
     await emit(tester, engine, started(1));
     await tap(tester, 'Update');
-    const waits = 'The update waits until the transfers have ended';
+    const waits = 'The update waits for the transfers to end';
     expect(find.text(waits), findsOneWidget);
     expect(engine.calls, isEmpty);
     await emit(tester, engine, event(EventKind.progress, number: 1, bytes: 50));
@@ -261,6 +320,7 @@ void main() {
     // One that begins during the download holds up the restart.
     await emit(tester, engine, started(2));
     await tell(tester, _progress(UpdateStage.ready));
+    await tap(tester, 'Restart');
     expect(find.text(waits), findsOneWidget);
     expect(engine.calls, ['get']);
     // One that is paused goes on after the next start.
@@ -278,54 +338,79 @@ void main() {
       event(EventKind.started, number: 1, items: ['id1'], bytes: 100),
     );
     await tap(tester, 'Update');
-    // The transfer has a button of that name too, below this one.
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel').first);
+    await tester.tap(find.byTooltip('Cancel the update'));
     await tester.pumpAndSettle();
     expect(find.text('Update'), findsOneWidget);
     expect(engine.calls, isNot(contains('get')));
   });
 
-  testWidgets('on Android, explains the permission first', (tester) async {
+  testWidgets('on Android, one tap leads to the permission and on', (
+    tester,
+  ) async {
     final installer = _Installer();
     await open(tester, installer: installer);
     await tap(tester, 'Update');
-    const title = 'Allow Sharelink to install its updates';
-    expect(find.text(title), findsOneWidget);
-    expect(installer.calls, isEmpty);
-    await tap(tester, 'Not now');
-    expect(installer.calls, isEmpty);
-    expect(engine.calls, isEmpty);
-
-    await tap(tester, 'Update');
-    await tap(tester, 'Continue');
-    expect(installer.calls, ['allow']);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(installer.calls, ['allow 9.0.1']);
     expect(engine.calls, ['get']);
     await tell(tester, _progress(UpdateStage.ready, text: '/a.part'));
-    expect(installer.calls, ['allow', 'install /a.part 9.0.1']);
+    expect(installer.calls, ['allow 9.0.1', 'install /a.part 9.0.1']);
     expect(engine.calls, ['get'], reason: 'Android closes the app');
     expect(quits, 0);
 
     // The user says no to Android.
     state.update.failed('it was cancelled');
     await tester.pumpAndSettle();
-    expect(find.text('Not updated: it was cancelled.'), findsOneWidget);
+    expect(find.text('Not updated: it was cancelled'), findsOneWidget);
 
     // The next time, there is nothing to allow.
     installer.problem = 'signed with another key';
-    await tap(tester, 'Update');
-    expect(find.text(title), findsNothing);
+    installer.calls.clear();
+    await tap(tester, 'Try again');
     await tell(tester, _progress(UpdateStage.ready, text: '/a.part'));
-    expect(find.text('Not updated: signed with another key.'), findsOneWidget);
+    expect(installer.calls, ['install /a.part 9.0.1']);
+    expect(find.text('Not updated: signed with another key'), findsOneWidget);
+  });
+
+  testWidgets('on Android, goes on if the app was closed meanwhile', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      installer: _Installer()
+        ..allowed = true
+        ..meanwhile = '9.0.1',
+    );
+    expect(engine.calls, ['get']);
+    expect(find.text('Starting the download…'), findsOneWidget);
+  });
+
+  testWidgets('a tap on an older version does not count any more', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      installer: _Installer()
+        ..allowed = true
+        ..meanwhile = '9.0.0',
+    );
+    expect(engine.calls, isEmpty);
+    expect(find.text('Update'), findsOneWidget);
   });
 
   testWidgets('without the permission, nothing is downloaded', (tester) async {
     final installer = _Installer()..allows = false;
     await open(tester, installer: installer);
     await tap(tester, 'Update');
-    await tap(tester, 'Continue');
-    expect(find.textContaining('may not install updates'), findsOneWidget);
+    expect(
+      find.text('Not updated: Sharelink may not install updates'),
+      findsOneWidget,
+    );
     expect(engine.calls, isEmpty);
-    expect(find.text('Download'), findsOneWidget);
+    installer.allows = true;
+    await tap(tester, 'Try again');
+    expect(installer.calls, ['allow 9.0.1', 'allow 9.0.1']);
+    expect(engine.calls, ['get']);
   });
 
   testWidgets('tells after the start that the last update failed', (
@@ -347,7 +432,6 @@ void main() {
     await open(tester, settings: true, installer: _Installer());
     await tap(tester, 'Update');
     expect(tester.takeException(), isNull);
-    await tap(tester, 'Continue');
     await tell(tester, _progress(UpdateStage.download, done: 1, total: 3));
     expect(tester.takeException(), isNull);
   });

@@ -41,10 +41,7 @@ object Updater {
         val (newKeys, ownKeys) = keys(new) to keys(own)
         // Some systems cannot read them from a file. Android then still compares them itself.
         if (newKeys.isNotEmpty() && newKeys != ownKeys) {
-            throw IOException(
-                "it is signed with another key than this app. Android then needs this app removed " +
-                    "first, which also removes the paired devices. Test builds always have another key",
-            )
+            throw IOException("it is signed with another key than this app, as test builds are")
         }
     }
 

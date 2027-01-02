@@ -9,6 +9,7 @@ import 'package:sharelink_app/device_info.dart';
 import 'package:sharelink_app/device_list.dart';
 import 'package:sharelink_app/help_screen.dart';
 import 'package:sharelink_app/main.dart';
+import 'package:sharelink_app/notice.dart';
 import 'package:sharelink_app/notifications.dart';
 import 'package:sharelink_app/pair_screen.dart';
 import 'package:sharelink_app/progress.dart';
@@ -656,7 +657,7 @@ void main() {
     final removed = event(EventKind.removedOld, count: 2, bytes: 3000000);
     await emit(tester, engine, removed);
     expect(find.textContaining('Deleted 2 files (3.0 MB)'), findsOneWidget);
-    await tester.tap(find.text('OK'));
+    await tester.tap(find.byTooltip('Close'));
     await tester.pump();
     expect(find.textContaining('Deleted'), findsNothing);
   });
@@ -1723,7 +1724,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(engine.calls, ['automatic updates false']);
     expect(engine.asked, 0);
-    expect(find.byType(MaterialBanner), findsNothing);
+    expect(find.byType(NoticeLine), findsNothing);
   });
 
   testWidgets('the notice about updates fits a small screen with large text', (
@@ -1749,13 +1750,12 @@ void main() {
     await tester.pump();
     final settings = find.byTooltip('Settings, new version available');
     expect(settings, findsOneWidget);
-    expect(find.textContaining('Check the SHA256SUMS'), findsOneWidget);
     await tester.tap(find.text('Download'));
     await tester.pump();
     expect(engine.calls, ['open https://example.com/v0.1.4']);
-    await tester.tap(find.text('Later'));
+    await tester.tap(find.byTooltip('Later'));
     await tester.pump();
-    expect(find.byType(MaterialBanner), findsNothing);
+    expect(find.byType(NoticeLine), findsNothing);
     expect(settings, findsOneWidget, reason: 'the dot stays');
   });
 
@@ -1763,7 +1763,7 @@ void main() {
     final engine = await open(tester, onGitHub: 'GitHub cannot be reached');
     await tester.pumpAndSettle();
     expect(engine.asked, 1);
-    expect(find.byType(MaterialBanner), findsNothing);
+    expect(find.byType(NoticeLine), findsNothing);
     expect(find.textContaining('GitHub'), findsNothing);
   });
 

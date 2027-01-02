@@ -9,8 +9,14 @@ abstract interface class PhoneInstaller {
   /// Whether the user still has to allow Sharelink to install apps.
   Future<bool> mustAllow();
 
-  /// Shows Android's page for that. Returns whether it is allowed then.
-  Future<bool> allow();
+  /// Shows Android's page for that, and remembers [version] in case Android
+  /// closes the app meanwhile. Returns whether it is allowed then.
+  Future<bool> allow(String version);
+
+  /// The version that [allow] was called for, if Android closed the app before
+  /// it could return, and if it is allowed now. Otherwise empty, and so is a
+  /// second answer.
+  Future<String> allowedMeanwhile();
 
   /// Checks that the file is this app in that version, and has Android ask the
   /// user. If it fails later, `AppState.updateFailed` is called.
@@ -18,14 +24,23 @@ abstract interface class PhoneInstaller {
 }
 
 enum UpdateStep {
+  /// Android shows its page for the permission.
+  allowing,
+
   /// Files are being transferred, which an update would interrupt.
   waiting,
   downloading,
   reconnecting,
   checking,
+
+  /// On computers, the user says when the app restarts.
+  ready,
   installing;
 
-  bool get canCancel => index < checking.index;
+  bool get canCancel => switch (this) {
+    waiting || downloading || reconnecting || ready => true,
+    allowing || checking || installing => false,
+  };
 }
 
 /// An update that the user has started. The core does the work, and this tells
@@ -36,7 +51,7 @@ class AppUpdate extends ChangeNotifier {
     required this.installer,
     required this.isTransferring,
     required this.transfers,
-    required this.restart,
+    required this.close,
   });
 
   final AppEngine engine;
@@ -50,7 +65,7 @@ class AppUpdate extends ChangeNotifier {
   final Listenable transfers;
 
   /// Closes the app, which is what the core's helper waits for.
-  final Future<void> Function() restart;
+  final Future<void> Function() close;
 
   /// Null if none is running.
   UpdateStep? step;
@@ -59,7 +74,9 @@ class AppUpdate extends ChangeNotifier {
 
   /// Why the last one failed. Empty if it did not.
   String problem = '';
+  bool _running = false;
   bool _cancelled = false;
+  bool _restart = false;
   bool _disposed = false;
 
   void _go(UpdateStep? to) {
@@ -67,33 +84,58 @@ class AppUpdate extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> run(String version) async {
-    if (step != null) return;
+  /// With [unattended], it also restarts by itself.
+  Future<void> run(String version, {bool unattended = false}) async {
+    if (_running) return;
+    _running = true;
     _cancelled = false;
+    _restart = unattended;
     problem = '';
     done = total = 0;
     try {
+      final installer = this.installer;
+      if (installer != null && await installer.mustAllow()) {
+        _go(UpdateStep.allowing);
+        if (!await installer.allow(version)) {
+          throw 'Sharelink may not install updates';
+        }
+      }
       await _transfersEnd();
       if (_cancelled) return;
       _go(UpdateStep.downloading);
       final path = await _download();
       if (path == null) return;
+      if (installer == null) await _restartWanted();
       // One may have begun meanwhile. The download is kept.
-      await _transfersEnd();
+      if (!_cancelled) await _transfersEnd();
       if (_cancelled) return;
       _go(UpdateStep.installing);
-      final installer = this.installer;
       if (installer != null) {
         await installer.install(path, version);
       } else {
         await engine.beginUpdate();
-        await restart();
+        await close();
       }
     } catch (e) {
       problem = '$e';
     } finally {
+      _running = false;
       _go(null);
     }
+  }
+
+  Future<void> _restartWanted() async {
+    if (_restart) return;
+    _go(UpdateStep.ready);
+    while (!_restart && !_cancelled) {
+      await _next(this);
+    }
+  }
+
+  /// Once it is ready, closes the app and opens it again with the new version.
+  void restart() {
+    _restart = true;
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> _transfersEnd() async {
@@ -135,10 +177,12 @@ class AppUpdate extends ChangeNotifier {
   }
 
   Future<void> cancel() async {
-    if (!(step?.canCancel ?? false)) return;
+    final now = step;
+    if (now == null || !now.canCancel) return;
     _cancelled = true;
     if (!_disposed) notifyListeners();
-    await engine.cancelUpdate();
+    // The core is done by then.
+    if (now != UpdateStep.ready) await engine.cancelUpdate();
   }
 
   /// Android tells this after it has asked the user.
@@ -146,6 +190,9 @@ class AppUpdate extends ChangeNotifier {
     problem = why;
     if (!_disposed) notifyListeners();
   }
+
+  /// The user has read why it failed.
+  void forgetProblem() => failed('');
 
   @override
   void dispose() {
